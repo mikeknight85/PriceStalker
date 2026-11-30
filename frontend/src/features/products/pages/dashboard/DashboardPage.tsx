@@ -90,11 +90,46 @@ const Dashboard: React.FC = () => {
     }
   }, [queryView]);
 
+  /*
+   * The route's tag outranks the remembered one -- but only when the route says
+   * something. A bare `/products` is "no instruction", not "no filter", so the
+   * remembered tag survives a back-navigation the way the search box and the
+   * stock filter do. `useProductFilters` drops it if no product carries it any
+   * more (issue #259), which is what stops a stale tag stranding anyone on an
+   * empty list.
+   *
+   * `activeTag` is deliberately absent from the dependency list. With it there,
+   * this effect and that guard fight each other for as long as the page is
+   * open: the guard clears a tag no product carries, this one restores it from
+   * the route, and neither wins. Measured on `/products?tag=<removed>`, that is
+   * ~5,000 DOM mutations a second with the filter bar flickering between the
+   * stale pill and All.
+   */
   useEffect(() => {
-    if (tag !== undefined && tag !== activeTag) {
+    if (tag !== undefined) {
       setActiveTag(tag);
     }
-  }, [activeTag, tag, setActiveTag]);
+  }, [tag, setActiveTag]);
+
+  /*
+   * The guard clears the filter state but cannot reach the address bar, so the
+   * route keeps naming a tag that no longer exists -- and a reload, a shared
+   * link or the back button feeds it straight back in. Drop it, replacing the
+   * entry rather than pushing one, so Back does not land on the stale address
+   * it was just rescued from.
+   *
+   * A tag badge on a detail page links to `?tag=<name>`; removing that tag is
+   * all it takes for the link to outlive it.
+   */
+  useEffect(() => {
+    if (tag !== undefined && products.length > 0 && !tags.includes(tag)) {
+      navigate({
+        to: '/products',
+        search: (prev: any) => ({ ...prev, tag: undefined }),
+        replace: true,
+      });
+    }
+  }, [tag, products.length, tags, navigate]);
 
   const handleTagClick = (next: string | null) => {
     setActiveTag(next);
