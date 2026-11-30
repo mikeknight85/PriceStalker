@@ -45,6 +45,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   UTC and logging a false-positive warning that the timezone was unrecognised.
   The timestamp formatter now resolves dynamically against `process.env.TZ` in
   the backend, and the scraper's mirrored timestamp utility is kept in step (#310).
+- Scraper price extraction: Prevent recommendation carousels and accessory containers from hijacking primary product prices on Amazon and multi-seller marketplace pages. The DOM denoiser guarantees recommendation and sponsored widgets are never preserved when broad selectors match inside them while preserving product gallery carousels and bundle products, preference arbitration enforces a deterministic total order prioritizing candidate groups within plausible anchor drift, and auto-mapping rejects bare un-scoped utility classes like `.a-offscreen`. Migration 027 seeds recommendation container exclusions, marketplace out-of-stock buying options phrases, and repairs Amazon price selectors with rollback snapshotting (#236, #283).
 
 ## [2.2.0-beta.3] - 2026-11-15
 
