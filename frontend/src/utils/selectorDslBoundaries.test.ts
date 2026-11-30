@@ -79,4 +79,32 @@ describe('Selector DSL Boundaries & Syntax Resiliency', () => {
       });
     });
   });
+
+  describe('normalizeSelector leaves non-CSS selectors alone', () => {
+    /*
+     * The tilde and bang passthroughs in `normalizeSelector` are load-bearing
+     * precisely because `|` is the DSL's own shorthand for an attribute: without
+     * them, `normalizeSelector('~(a|b)~')` rewrites an alternation group into
+     * `~(a::attr(b)~)` and silently breaks a working regex rule. A regex without
+     * a `|` or `@` passes through unchanged either way, so only a pattern that
+     * contains one actually covers the branch.
+     */
+    it('passes a regex containing an alternation through untouched', () => {
+      expect(normalizeSelector('~(a|b)~')).toBe('~(a|b)~');
+      expect(normalizeSelector('~price|sale~')).toBe('~price|sale~');
+      expect(normalizeSelector('~data@value~')).toBe('~data@value~');
+    });
+
+    it('passes an html selector through untouched', () => {
+      expect(normalizeSelector('!div.price|content')).toBe('!div.price|content');
+    });
+
+    it('still rewrites the pipe shorthand on an ordinary CSS selector', () => {
+      expect(normalizeSelector('meta[name="price"]|content')).toBe('meta[name="price"]::attr(content)');
+    });
+
+    it('leaves an empty selector as it is', () => {
+      expect(normalizeSelector('')).toBe('');
+    });
+  });
 });

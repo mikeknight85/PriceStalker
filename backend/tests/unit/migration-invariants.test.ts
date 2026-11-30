@@ -16,11 +16,36 @@ describe('Repository & Migration Invariants (AGENTS.md)', () => {
     }
   });
 
-  it('migration sequence numbers are contiguous and start at 000', () => {
+  /*
+   * Unique and increasing, deliberately not gapless.
+   *
+   * Gapless cannot be maintained and cannot be repaired. Numbers are claimed by
+   * open pull requests, so a migration written while 028-030 are reserved takes
+   * 031, and if those branches are abandoned the gap is permanent. Closing it
+   * would mean renaming a migration -- which CLAUDE.md forbids once one has
+   * shipped, because the runner records applied migrations by filename: a rename
+   * makes every existing install re-run it under the new name. For a migration
+   * that snapshots rows for its own rollback, the second run captures the
+   * already-migrated values as the originals and the rollback is then wrong.
+   *
+   * Gaps are harmless to the runner, which globs the directory and sorts. What
+   * actually matters is that no two migrations share a number -- that *would*
+   * make the apply order depend on the rest of the filename.
+   */
+  it('migration sequence numbers are unique and strictly increasing', () => {
     const numbers = migrationFiles.map(f => parseInt(f.slice(0, 3), 10));
-    for (let i = 0; i < numbers.length; i++) {
-      expect(numbers[i]).toBe(i);
+
+    expect(new Set(numbers).size, `duplicate migration numbers in ${migrationFiles.join(', ')}`)
+      .toBe(numbers.length);
+
+    for (let i = 1; i < numbers.length; i++) {
+      expect(numbers[i], `${migrationFiles[i]} must sort after ${migrationFiles[i - 1]}`)
+        .toBeGreaterThan(numbers[i - 1]);
     }
+  });
+
+  it('starts at 000', () => {
+    expect(migrationFiles[0]).toMatch(/^000_/);
   });
 
   it('every migration exports an "up" function and a "down" function', async () => {
