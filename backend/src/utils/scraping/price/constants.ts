@@ -25,6 +25,37 @@ export const CURRENCY_MAP: Record<string, string> = {
   'CNY': 'CNY',
 };
 
+/**
+ * A locale to fall back on when a retailer has a configured currency but no
+ * usable locale hint, used *only* to tell a thousands separator from a decimal
+ * point (issue #293). `retailer_configs.currency_hint` is set by an admin, so
+ * it is a reliable signal, and on the JSON-LD path it is frequently the only
+ * one available.
+ *
+ * Every ISO code produced by `CURRENCY_MAP` has an entry, because a partial map
+ * would make the fallback silently locale-dependent.
+ *
+ * The one place this can mislead is a dot-decimal euro market: an Irish price
+ * written `1,299` reads as 1.30 under `de-DE`. Comma-decimal usage dominates
+ * the euro area by a wide margin and the alternative -- reading a German
+ * `1.299` as 1.30 -- is the error #293 was filed for, so the map accepts that
+ * trade. A retailer in such a market should carry a locale hint, which wins.
+ */
+export const CURRENCY_FALLBACK_LOCALE: Record<string, string> = {
+  USD: 'en-US',
+  GBP: 'en-GB',
+  CAD: 'en-CA',
+  AUD: 'en-AU',
+  NZD: 'en-NZ',
+  SGD: 'en-SG',
+  HKD: 'en-HK',
+  JPY: 'ja-JP',
+  CNY: 'zh-CN',
+  INR: 'hi-IN',
+  EUR: 'de-DE',
+  CHF: 'de-CH',
+};
+
 // The fractional group is deliberately `\d+` rather than `\d{1,2}`. Capping it
 // at two digits makes the group unmatchable when a third decimal follows, so the
 // engine backtracks it to empty and `(?!\d)` is then satisfied by the separator

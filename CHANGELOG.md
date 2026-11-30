@@ -17,6 +17,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   them. Migration 031 restores each from the item's own listings, preferring the
   primary listing for the two prices and treating the restock flag as set if any
   listing had it. Items configured since are left untouched (#320).
+- Prices with a one-digit or three-digit fraction are no longer multiplied.
+  `normalizePrice` read a lone comma as a decimal point only when exactly two
+  digits followed it, so `1299,5` became 12995 and `1299,500` became 1299500 --
+  a wrong figure written to price history, a false "price increased"
+  notification, and a large fake drop on the next normal scrape. The separator's
+  role is now decided by whether the string can be grouped at all (groups run in
+  threes), which is locale-independent (#294).
+- Comma-decimal prices are no longer truncated under locales that group with
+  neither a comma nor a period. Switzerland groups with an apostrophe, so the
+  format checks could never fire and the comma reached `parseFloat`
+  unconverted: `de-CH` read `1'299,50` as 1299 and `0,50` as 0. The grouping
+  separator is no longer consulted at all; anything that is not a digit, a
+  comma or a period is discarded up front.
+- A repeated separator is now read as grouping rather than passed to
+  `parseFloat`, which stopped at the second one and read `1.234.567` as 1.23.
+- `currency_hint` now takes part in thousands/decimal disambiguation when no
+  usable locale hint is available, and the JSON-LD extractor passes the
+  retailer's locale through instead of hardcoding `undefined`. A German feed
+  emitting `1.299` was always read as 1.30 -- a 1000x error in the direction
+  that fires a price-drop alert. An explicit locale hint still wins (#293).
 
 ## [2.2.0-beta.4] - 2026-11-30
 
