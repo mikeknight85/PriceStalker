@@ -362,6 +362,61 @@ describe('parsePrice Robust Currency Normalisation Tests', () => {
     });
   });
 
+  describe('Indian lakh and crore grouping (#323)', () => {
+    // The pattern assumed every grouping separator is followed by exactly three
+    // digits. Indian numbering groups the last three and then in twos, so the
+    // repeating group failed immediately and the optional fraction group
+    // swallowed the first separator instead: `1,29,999` captured as `1,29`.
+    //
+    // The old answer depended on the surrounding text, which is how a 1000x
+    // error went unnoticed -- the same figure parsed as 1.29, 29999, 30 or
+    // 34.57 depending on whether a symbol, a currency code or trailing copy
+    // followed it.
+    it('parses lakh-grouped prices at full value', () => {
+      expect(parsePrice('₹1,29,999', 'INR', 'hi-IN')?.price).toBe(129999);
+      expect(parsePrice('₹12,34,567', 'INR', 'hi-IN')?.price).toBe(1234567);
+      expect(parsePrice('₹1,00,000', 'INR', 'hi-IN')?.price).toBe(100000);
+      expect(parsePrice('₹10,00,000', 'INR', 'hi-IN')?.price).toBe(1000000);
+      expect(parsePrice('₹1,00,00,000', 'INR', 'hi-IN')?.price).toBe(10000000);
+    });
+
+    it('keeps the fraction on a lakh-grouped price', () => {
+      expect(parsePrice('₹1,29,999.50', 'INR', 'hi-IN')?.price).toBe(129999.5);
+      expect(parsePrice('₹12,34,567.89', 'INR', 'hi-IN')?.price).toBe(1234567.89);
+    });
+
+    it('gives the same answer whatever surrounds the figure', () => {
+      const forms = [
+        '1,29,999',
+        '₹1,29,999',
+        'INR 1,29,999',
+        '1,29,999 INR',
+        'Now ₹1,29,999 in stock',
+        '₹1,29,999 per unit',
+      ];
+      for (const form of forms) {
+        expect(parsePrice(form, 'INR', 'hi-IN')?.price, form).toBe(129999);
+      }
+    });
+
+    it('still parses regular three-digit grouping, which lakh must not shadow', () => {
+      expect(parsePrice('₹99,999', 'INR', 'hi-IN')?.price).toBe(99999);
+      expect(parsePrice('$100,000', 'USD', 'en-US')?.price).toBe(100000);
+      expect(parsePrice('$1,000,000', 'USD', 'en-US')?.price).toBe(1000000);
+      expect(parsePrice('$1,234.56', 'USD', 'en-US')?.price).toBe(1234.56);
+      expect(parsePrice('€1.234,56', 'EUR', 'de-DE')?.price).toBe(1234.56);
+      expect(parsePrice("CHF 12'345'678.90", 'CHF', 'de-CH')?.price).toBe(12345678.9);
+      expect(parsePrice('1 234,56 EUR', 'EUR', 'fr-FR')?.price).toBe(1234.56);
+    });
+
+    it('leaves a malformed western figure reading as it did before', () => {
+      // Comma-only by design: the Indian alternative must not change how
+      // `1.23.456` or `1,23,45` are read.
+      expect(parsePrice('$1.23.456', 'USD', 'en-US')?.price).toBe(1.23);
+      expect(parsePrice('$1,23,45', 'USD', 'en-US')?.price).toBe(1.23);
+    });
+  });
+
   describe('Fr. resolves to CHF, not a bogus FR. code (#285)', () => {
     it('maps the Swiss franc prefix to an ISO currency code', () => {
       expect(parsePrice("Fr. 1'299.00")?.currency).toBe('CHF');

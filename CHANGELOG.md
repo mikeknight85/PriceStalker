@@ -31,6 +31,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
   Migration 032 applies the two settings changes to existing installs,
   preserving any phrases or selectors an admin has added.
+- Indian lakh and crore grouped prices are no longer read as a thousandth of
+  their value (#323). The price patterns assumed every grouping separator is
+  followed by exactly three digits, so `1,29,999` was captured as `1,29` and
+  parsed as 1.29 -- in the direction that fires a price-drop alert and writes a
+  near-zero figure into price history. The old answer also depended on the
+  surrounding text, which is how it went unnoticed: the same figure parsed as
+  1.29, 29999, 30 or 34.57 depending on whether a symbol, a currency code or
+  trailing copy followed it. Western, Swiss and French grouping are unaffected,
+  verified by differential over 5,936 inputs.
 - A product marked "coming soon" is no longer reported out of stock for a
   retailer that has narrowed its own pre-order phrases (#316). The phrase sat in
   both the pre-order and out-of-stock lists; because the two fall back to the
