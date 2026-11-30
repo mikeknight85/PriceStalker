@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Documentation highlighting PriceStalker's architecture, sub-second HTTP extraction engine, on-demand browser offloading, and low-resource homelab footprint in `README.md` and user guides.
+
 ### Fixed
 
 - Support Bearer token authentication in `NtfyProvider` when only an access token
