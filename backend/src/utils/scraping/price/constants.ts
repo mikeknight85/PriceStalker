@@ -56,23 +56,49 @@ export const CURRENCY_FALLBACK_LOCALE: Record<string, string> = {
   CHF: 'de-CH',
 };
 
+// The grouped integer part of a price, as one source of truth. It used to be
+// written out five times below, so a fix had to be applied five times and a
+// miss was invisible.
+//
+// Two alternatives, Indian first because it is the longer match where it
+// applies and the regex engine takes the first alternative that lets the whole
+// pattern succeed:
+//
+//   1. The Indian system groups the last three digits and then in twos --
+//      1,29,999 (a lakh and change), 12,34,567, 1,00,00,000. The western
+//      alternative cannot describe that: it looks for groups of three, finds
+//      none after the leading digit, and leaves the fraction group to swallow
+//      the first separator, so `₹1,29,999` was captured as `1,29` and parsed as
+//      1.29 -- roughly a thousandth of the price, in the direction that fires a
+//      price-drop alert (issue #323).
+//
+//      Deliberately comma-only. Indian numbering is written with commas, and
+//      admitting `.`, space or apostrophe here would change how malformed
+//      western input such as `1.23.456` is read for no real-world gain.
+//
+//   2. The western system groups in threes, with the separator optional so an
+//      unseparated `1299` still matches (issue #285).
+const GROUPED_INTEGER = String.raw`(?:\d{1,2}(?:,\d{2})+,\d{3}|\d{1,3}(?:[,.\s']?\d{3})*)`;
+
 // The fractional group is deliberately `\d+` rather than `\d{1,2}`. Capping it
 // at two digits makes the group unmatchable when a third decimal follows, so the
 // engine backtracks it to empty and `(?!\d)` is then satisfied by the separator
 // -- which floors the value ("$1.4599" -> 1, "$1,299.9900" -> 1299). How many
 // fraction digits are meaningful is a locale question, and `normalizePrice`
 // already owns it; the pattern's job is only to capture the whole number.
+const AMOUNT = String.raw`${GROUPED_INTEGER}(?:[.,]\d+)?`;
+
 export const PRICE_PATTERNS = [
   // AUD $29.99 or USD 29.99 (Prefix currency codes)
-  /(AUD|USD|GBP|EUR|CAD|JPY|INR|NZD|SGD|HKD|CHF)\s*([$€£¥₹])?\s*(\d{1,3}(?:[,.\s']?\d{3})*(?:[.,]\d+)?)(?!\d)/i,
+  new RegExp(String.raw`(AUD|USD|GBP|EUR|CAD|JPY|INR|NZD|SGD|HKD|CHF)\s*([$€£¥₹])?\s*(${AMOUNT})(?!\d)`, 'i'),
   // $29.99 or $29,99 or $ 29.99 or $1'234.56
-  /([$€£¥₹])\s*(\d{1,3}(?:[,.\s']?\d{3})*(?:[.,]\d+)?)(?!\d)/,
+  new RegExp(String.raw`([$€£¥₹])\s*(${AMOUNT})(?!\d)`),
   // CHF 29.99 or Fr. 29.99 (Swiss franc prefix)
-  /(CHF|Fr\.)\s*(\d{1,3}(?:[,.\s']?\d{3})*(?:[.,]\d+)?)(?!\d)/i,
+  new RegExp(String.raw`(CHF|Fr\.)\s*(${AMOUNT})(?!\d)`, 'i'),
   // 29.99 USD or 29,99 EUR or 29.99 CHF
-  /(\d{1,3}(?:[,.\s']?\d{3})*(?:[.,]\d+)?)(?!\d)\s*(USD|EUR|GBP|CAD|AUD|JPY|INR|CHF)/i,
+  new RegExp(String.raw`(${AMOUNT})(?!\d)\s*(USD|EUR|GBP|CAD|AUD|JPY|INR|CHF)`, 'i'),
   // Plain number with optional decimal (fallback)
-  /(\b\d{1,3}(?:[,.\s']?\d{3})*(?:[.,]\d+)?)(?!\d)/,
+  new RegExp(String.raw`(\b${AMOUNT})(?!\d)`),
 ];
 
 export const PAYMENT_DENY_LIST = [
