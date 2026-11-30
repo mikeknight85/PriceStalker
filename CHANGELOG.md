@@ -30,6 +30,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- CI now runs the backend suite against a real Postgres 16 and applies every
+  migration to a fresh database on each pull request. Some invariants are
+  invisible without one: the retailer upsert numbers its query parameters by
+  hand, so two branches that each append a field to the next free slot collide
+  silently -- the query is a template string and the bindings are a positional
+  array, so the typecheck passes and every unit test mocks the repository. That
+  collision reached a merge once already. The integration tests still skip
+  cleanly for anyone running the suite without a database.
+
 - **Reset to Defaults** now restores the two AI selector lists
   (`generic_ai_price_selectors`, `generic_ai_image_selectors`) as well (#264).
   Both are published as factory defaults, but neither appeared in any reset
