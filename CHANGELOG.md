@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-11-30
+
+The first release on the `stable` channel since 2.0.0. It consolidates the
+whole 2.1.0 and 2.2.0 beta lines -- 2.1.0 was never released as stable -- so
+upgrading from 2.0.0 brings everything in the `2.1.0-beta.*` and
+`2.2.0-beta.*` sections below as well as the entries here.
+
+Thirteen schema migrations (016-027 and 031) run on first boot when upgrading
+from 2.0.0, and they are not reversible. **Back up your database before
+upgrading.**
+
 ### Fixed
 
 - Alert settings lost on upgrade for grouped products are now recovered.
