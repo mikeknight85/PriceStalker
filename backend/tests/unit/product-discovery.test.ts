@@ -120,7 +120,10 @@ describe('ProductDiscoveryService Scrape Failure Reporting', () => {
       expect.any(Number),
       'in_stock',
       null,
-      null
+      null,
+      // The item to attach this listing to. Undefined here: these cases add a
+      // standalone product rather than a second store for an existing item.
+      undefined
     );
     expect(result.needsReview).toBe(false);
   });
@@ -150,7 +153,10 @@ describe('ProductDiscoveryService Scrape Failure Reporting', () => {
       expect.any(Number),
       'in_stock',
       null,
-      null
+      null,
+      // The item to attach this listing to. Undefined here: these cases add a
+      // standalone product rather than a second store for an existing item.
+      undefined
     );
     expect(result.needsReview).toBe(false);
   });
@@ -180,7 +186,10 @@ describe('ProductDiscoveryService Scrape Failure Reporting', () => {
       expect.any(Number),
       'in_stock',
       null,
-      null
+      null,
+      // The item to attach this listing to. Undefined here: these cases add a
+      // standalone product rather than a second store for an existing item.
+      undefined
     );
     expect(result.needsReview).toBe(false);
   });

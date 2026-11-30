@@ -98,7 +98,9 @@ describe('ProductDiscoveryService & ProductConfirmationService', () => {
         300,
         'in_stock',
         'verified',
-        'Tech'
+        'Tech',
+        // The item to attach to; undefined for a standalone add.
+        undefined
       );
       expect(productPersistenceService.saveScrapeResult).toHaveBeenCalledWith(
         10,
@@ -185,7 +187,8 @@ describe('ProductDiscoveryService & ProductConfirmationService', () => {
           expect.any(Number),
           'in_stock',
           'confirmed',
-          'Books'
+          'Books',
+          undefined
         );
         expect(productPersistenceService.saveScrapeResult).toHaveBeenCalledWith(
           25,
