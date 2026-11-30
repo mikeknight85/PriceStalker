@@ -138,6 +138,22 @@ export function checkSchemaStock($: CheerioAPI, targetUrl?: string): StockCandid
                 });
               }
             }
+
+            /*
+             * An AggregateOffer holds the real Offer entries in its own
+             * `offers` array and usually carries no `availability` itself, so
+             * the loop above finds nothing in it. The `key !== 'offers'` skip
+             * further down then stops the walker ever reaching them, which
+             * lost every candidate for the commonest multi-offer shape there
+             * is -- `Product > AggregateOffer > offers[]`, what any site
+             * showing a price range or a seller list emits.
+             *
+             * Descending here rather than relaxing that skip keeps its intent:
+             * offers already processed on the parent are still not re-walked.
+             */
+            if (o && o.offers) {
+              walk(o, depth + 1);
+            }
           }
         } else if (obj['@type'] === 'Offer' && obj.availability) {
           const status = parseAvailability(obj.availability);

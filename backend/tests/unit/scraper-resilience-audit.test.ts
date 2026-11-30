@@ -169,3 +169,85 @@ describe('JSON-LD multi-offer stock precedence (issue #169)', () => {
     expect(candidates[0]?.value).toBe('out_of_stock');
   });
 });
+
+describe('JSON-LD AggregateOffer still yields stock candidates (issue #169 review)', () => {
+  /*
+   * `Product > AggregateOffer > offers[]` is what any site showing a price
+   * range or a seller list emits, and it was the shape the precedence work
+   * broke: an AggregateOffer carries no `availability` of its own, so the
+   * offers loop found nothing in it, and the `key !== 'offers'` skip added to
+   * deduplicate then stopped the walker ever reaching the real Offer entries
+   * nested inside. The result was zero candidates -- `extractStock` silently
+   * lost its 0.99-confidence schema reading and fell through to text
+   * heuristics, with nothing in the trace to say why.
+   */
+  it('descends into offers nested inside an AggregateOffer', () => {
+    const $ = withJsonLd({
+      '@type': 'Product',
+      offers: {
+        '@type': 'AggregateOffer',
+        lowPrice: '99.00',
+        highPrice: '199.00',
+        offers: [
+          { '@type': 'Offer', price: '99.00', availability: 'https://schema.org/OutOfStock' },
+          { '@type': 'Offer', price: '199.00', availability: 'https://schema.org/InStock' },
+        ],
+      },
+    });
+
+    const candidates = checkSchemaStock($);
+    expect(candidates).toHaveLength(1);
+    // No seller names and no variant indicators, so the primary/buybox rule
+    // applies and the first nested offer wins -- the same precedence as a flat
+    // offers array, which is the point.
+    expect(candidates[0]?.value).toBe('out_of_stock');
+    expect(candidates[0]?.confidence).toBe(0.99);
+  });
+
+  it('honours an AggregateOffer that carries its own availability', () => {
+    const $ = withJsonLd({
+      '@type': 'Product',
+      offers: {
+        '@type': 'AggregateOffer',
+        lowPrice: '99.00',
+        availability: 'https://schema.org/InStock',
+      },
+    });
+
+    const candidates = checkSchemaStock($);
+    expect(candidates).toHaveLength(1);
+    expect(candidates[0]?.value).toBe('in_stock');
+  });
+
+  it('applies variant precedence to nested offers as it does to flat ones', () => {
+    // A Shopify-shaped AggregateOffer: same seller, sku per variant. On a base
+    // product URL any purchasable variant means the product is available.
+    const $ = withJsonLd({
+      '@type': 'Product',
+      offers: {
+        '@type': 'AggregateOffer',
+        offers: [
+          { '@type': 'Offer', sku: 'SHIRT-S', availability: 'https://schema.org/OutOfStock' },
+          { '@type': 'Offer', sku: 'SHIRT-M', availability: 'https://schema.org/InStock' },
+        ],
+      },
+    });
+
+    const candidates = checkSchemaStock($);
+    expect(candidates).toHaveLength(1);
+    expect(candidates[0]?.value).toBe('in_stock');
+  });
+
+  it('still deduplicates, rather than counting a flat offers array twice', () => {
+    // The skip this fix works around exists to stop offers being walked again
+    // as a child key. A flat array must still produce exactly one candidate.
+    const $ = withJsonLd({
+      '@type': 'Product',
+      offers: [
+        { '@type': 'Offer', availability: 'https://schema.org/InStock' },
+      ],
+    });
+
+    expect(checkSchemaStock($)).toHaveLength(1);
+  });
+});
