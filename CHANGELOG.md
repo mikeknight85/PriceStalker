@@ -31,6 +31,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
   Migration 032 applies the two settings changes to existing installs,
   preserving any phrases or selectors an admin has added.
+- A product marked "coming soon" is no longer reported out of stock for a
+  retailer that has narrowed its own pre-order phrases (#316). The phrase sat in
+  both the pre-order and out-of-stock lists; because the two fall back to the
+  global lists independently, such a retailer had its own pre-order list
+  consulted and missed, then the global out-of-stock list consulted and matched
+  at higher confidence. Out-of-stock nullifies the price, so the shop lost both
+  the price point and the pre-order state. "coming soon" describes a release,
+  not an absence of stock, and now appears only in the pre-order list.
+  Migration 033 removes it from existing installs, matching the exact phrase so
+  a longer admin-written one that merely contains it is kept.
 
 ## [2.2.0] - 2026-11-30
 
