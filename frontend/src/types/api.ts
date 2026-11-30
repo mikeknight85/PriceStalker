@@ -262,6 +262,8 @@ export interface RetailerConfig {
   name: string | null;
   status: string | null;
   use_proxy: boolean;
+  use_proxy_http?: boolean | null;
+  use_proxy_browser?: boolean | null;
   use_browser_scraper: boolean;
   currency_hint: string | null;
   name_selectors: string[];
@@ -292,6 +294,7 @@ export interface RetailerConfig {
   active: boolean;
   created_at: string;
   updated_at: string;
+  re_auto_map?: boolean;
   forceNameRemoval?: boolean;
   skip_denoising?: boolean;
   ai_selectors?: { price?: string[]; image?: string[] } | null;
@@ -318,6 +321,8 @@ export interface SystemSettings {
   browser_timeout?: number;
   browser_delay?: number;
   scraper_proxy?: string;
+  remote_scraper_proxy?: string;
+  http_proxy_all?: boolean | string;
   remote_scraper_url?: string;
   default_user_agent?: string;
   default_referrer?: string;
@@ -520,6 +525,7 @@ export interface ItemWithListings {
   price_spread: number | null;
   comparable_count: number;
   excluded_count: number;
+  out_of_stock_count: number;
   any_in_stock: boolean;
 }
 
