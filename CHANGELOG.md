@@ -7,6 +7,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Discounted Steam products are extracted correctly instead of appearing as
+  unpriced pre-orders (#291). Three defects stacked up:
+  - The denoiser treated `[aria-hidden="true"]` as structural noise and deleted
+    the visible sale price. aria-hidden means "hide from assistive technology",
+    not "invisible" -- Steam sets it on the price block precisely because the
+    screen-reader equivalent sits beside it. A DLC on sale was left with no
+    price at all; a game was left with the "Add all DLC to Cart" total standing
+    in as its price, which is worse because it looks like a successful scrape.
+    Genuinely invisible content (`[hidden]`, `.d-none`) and carousels are still
+    pruned.
+  - `'release date'` was treated as a pre-order phrase. It is a label printed on
+    released products everywhere, and the phrase scan returns before the
+    add-to-cart check, so every Steam page was reported as a pre-order whether
+    it was on sale, released and buyable or not.
+  - With the price block restored, the standard-price selectors reached the
+    wrapper element, whose text concatenates both children
+    ("CHF 27.99CHF 16.79") and parses to the struck-through price, outvoting the
+    sale price two to one. Steam's discount class is now recognised as a deal
+    price, which takes strict priority.
+
+  Migration 032 applies the two settings changes to existing installs,
+  preserving any phrases or selectors an admin has added.
+
 ## [2.2.0] - 2026-11-30
 
 The first release on the `stable` channel since 2.0.0. It consolidates the
