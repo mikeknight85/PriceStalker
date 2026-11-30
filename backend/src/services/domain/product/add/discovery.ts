@@ -1,6 +1,7 @@
 import { productRepository } from '../../../../models';
 import { scrapeProductWithVoting } from '../../../scraper';
 import { productPersistenceService } from '../ProductPersistenceService';
+import { sanitizeProductName } from '../utils';
 import { assertUrlIsSafe } from '../../../../utils/system/url-safety';
 import { FALLBACK_REFRESH_INTERVAL_SECONDS } from '../../../../utils/system/check-interval';
 import type { ScrapeFailureReason } from '../../../../types/scraper';
@@ -17,7 +18,7 @@ function describeScrapeFailure(reason?: ScrapeFailureReason, detail?: string, us
   switch (reason) {
     case 'bot_challenge':
       if (usedBrowserScraper) {
-        return `The retailer blocked the request${detail ? ` (${detail})` : ''}. The Browser Scraper was used, but the retailer presented a persistent challenge. Configure a proxy for this retailer under Admin -> Retailers, then try again.`;
+        return `The retailer blocked the request${detail ? ` (${detail})` : ''}. The Browser Scraper was used, but the retailer presented a persistent challenge. Configure a Browser Proxy for this retailer under Admin -> Retailers, then try again.`;
       }
       return `The retailer blocked the request${detail ? ` (${detail})` : ''}. Enable the Browser Scraper for this retailer under Admin -> Retailers, or configure a proxy, then try again.`;
     case 'page_unavailable':
@@ -36,7 +37,7 @@ export class ProductDiscoveryService {
   /**
    * Handles the "Auto-Track" vs "Review Required" logic for a new product.
    */
-  async initiateProductDiscovery(userId: number, url: string, category: string | null, refreshInterval?: number) {
+  async initiateProductDiscovery(userId: number, url: string, category: string | null, refreshInterval?: number, existingItemId?: number) {
     // Any signed-in user reaches this with a URL of their choosing, and the
     // server then fetches it (issue #165). The lenient policy still allows a
     // shop on the user's own LAN -- a thing self-hosters legitimately track --
@@ -59,12 +60,13 @@ export class ProductDiscoveryService {
       const product = await productRepository.create(
         userId,
         url,
-        scrapedData.name ? scrapedData.name.substring(0, 255) : null,
+        sanitizeProductName(scrapedData.name),
         scrapedData.imageUrl || null,
         refreshInterval || FALLBACK_REFRESH_INTERVAL_SECONDS,
         scrapedData.stockStatus as any,
         scrapedData.aiStatus || null,
-        category
+        category,
+        existingItemId
       );
 
       await productPersistenceService.saveScrapeResult(product.id, userId, scrapedData, 'manual-add');

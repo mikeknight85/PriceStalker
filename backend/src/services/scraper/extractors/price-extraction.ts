@@ -31,7 +31,8 @@ export function extractByRegex(html: string, patterns: string[]): string[] {
 export function extractJsonLdCandidates(
   $: CheerioAPI,
   currencyHint?: string,
-  jsonLdPriceKey: string = 'price'
+  jsonLdPriceKey: string = 'price',
+  localeHint?: string
 ): PriceCandidate[] {
   const candidates: PriceCandidate[] = [];
   $('script[type="application/ld+json"]').each((_, el) => {
@@ -54,7 +55,13 @@ export function extractJsonLdCandidates(
               currency = CURRENCY_MAP[currency] || currency;
             }
             
-            const p = parsePrice(String(val), currency, undefined);
+            // The retailer's locale is passed through rather than left
+            // undefined (issue #293). schema.org requires a dot decimal point
+            // and no readability separators, but non-compliant markup is
+            // common, and hardcoding `undefined` here meant a German site
+            // emitting "1.299" was always read as 1.30 -- a 1000x error in the
+            // direction that fires a price-drop alert.
+            const p = parsePrice(String(val), currency, localeHint);
             if (p && p.price > 0) {
               candidates.push({ 
                 price: p.price, 
@@ -82,7 +89,7 @@ export function extractJsonLdCandidates(
               const isMember = !!spec.validForMemberTier;
               const method = isMember ? 'member-price' : 'json-ld';
               
-              const p = parsePrice(String(specVal), currency, undefined);
+              const p = parsePrice(String(specVal), currency, localeHint);
               if (p && p.price > 0) {
                 candidates.push({
                   price: p.price,

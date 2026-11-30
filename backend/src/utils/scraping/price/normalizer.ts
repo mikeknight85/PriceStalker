@@ -1,103 +1,129 @@
+import { CURRENCY_FALLBACK_LOCALE } from './constants';
+
+/**
+ * Turns a retailer's price text into a number.
+ *
+ * The whole job is deciding what `.` and `,` mean in the string, because the
+ * two readings of `1.299` differ by a factor of a thousand. The order of
+ * authority is: what the string itself can possibly be, then the locale, then
+ * the configured currency (issue #293), then a documented default.
+ */
+
+/**
+ * The decimal separator a locale uses, or null when the locale is unusable.
+ *
+ * `Intl` accepts syntactically valid but unsupported locale tags by silently
+ * resolving them to the host default. That would make price parsing depend on
+ * the operating system's ICU data, so an unsupported tag counts as no locale.
+ *
+ * Only the decimal separator is read. The grouping separator is deliberately
+ * not consulted: the old code compared it against the input and skipped its
+ * format checks whenever the two did not match, which is why every
+ * comma-decimal price silently lost its fraction under `de-CH` (whose grouping
+ * separator is an apostrophe, so neither `groupSep === ','` branch could ever
+ * fire and the comma reached `parseFloat` unconverted -- `1'299,50` became
+ * 1299, `0,50` became 0).
+ */
+function localeDecimalSeparator(locale: string | undefined): ',' | '.' | null {
+  if (!locale) return null;
+  // The database stores locales with underscores (en_AU, zh_Hans_MO); Intl
+  // requires hyphens throughout, not just in the first position.
+  const clean = locale.replace(/_/g, '-');
+  try {
+    if (Intl.NumberFormat.supportedLocalesOf([clean]).length === 0) return null;
+    const sep = new Intl.NumberFormat(clean)
+      .formatToParts(1234.5)
+      .find(p => p.type === 'decimal')?.value;
+    return sep === ',' ? ',' : sep === '.' ? '.' : null;
+  } catch {
+    // RangeError on an ill-formed tag ("invalid-locale").
+    return null;
+  }
+}
+
+/**
+ * Decides whether the one `sep` in `core` is a decimal point or a thousands
+ * separator. `core` holds digits, `.` and `,` only.
+ */
+function isDecimalSeparator(
+  core: string,
+  sep: ',' | '.',
+  localeDecimal: ',' | '.' | null
+): boolean {
+  // Grouping runs in threes: the leading group is one to three digits and every
+  // later one is exactly three. A string that does not have that shape cannot
+  // be grouped, whatever the locale claims -- which is what makes `1299,5` a
+  // price of 1299.50 and not 12995 (issue #294). The old rule asked only
+  // whether the fraction was exactly two digits long, so one digit multiplied
+  // the price by ten and three digits by a thousand.
+  const groupingShape = sep === ',' ? /^\d{1,3}(?:,\d{3})+$/ : /^\d{1,3}(?:\.\d{3})+$/;
+  if (!groupingShape.test(core)) return true;
+
+  // The shape fits both readings -- `1.299` is 1299 in Berlin and 1.30 in
+  // Boston -- so only a locale can settle it.
+  if (localeDecimal) return sep === localeDecimal;
+
+  // Nothing to go on. Hold the historical default: a lone period is a decimal
+  // point, a lone comma groups. Do not "improve" this without a signal; the
+  // two answers are 1000x apart and both directions fire a false alert.
+  return sep === '.';
+}
+
 /**
  * Normalizes a price string using locale-aware separation logic.
+ *
+ * `currencyHint` is used only when `localeHint` is absent or unusable, so an
+ * explicit locale always wins (issue #293).
  */
-export function normalizePrice(priceStr: string, locale?: string): number | null {
+export function normalizePrice(
+  priceStr: string,
+  localeHint?: string,
+  currencyHint?: string
+): number | null {
   if (!priceStr) return null;
 
-  // Normalize locale: database often uses underscores (en_AU), JS requires hyphens (en-AU)
-  const cleanLocale = locale?.replace('_', '-');
+  // Reduce the input to digits and the two characters that can carry a role.
+  // Everything else is decoration (currency symbols, letters) or a thousands
+  // separator that cannot be anything else: spaces of every width, the ASCII
+  // apostrophe, the typographic one. Discarding them in one move is what lets
+  // the rest of this function ignore the locale's grouping separator entirely.
+  const core = priceStr.replace(/[^\d.,]/g, '');
+  if (!/\d/.test(core)) return null;
 
-  // Detect separators for the given locale
-  try {
-    // Intl accepts syntactically valid but unsupported locale tags by silently
-    // resolving them to the host default. That would make parsing depend on the
-    // operating system's ICU data, so use the locale-independent fallback instead.
-    if (!cleanLocale || Intl.NumberFormat.supportedLocalesOf([cleanLocale]).length === 0) {
-      throw new RangeError(`Unsupported locale: ${cleanLocale}`);
-    }
+  const localeDecimal =
+    localeDecimalSeparator(localeHint) ??
+    localeDecimalSeparator(
+      currencyHint ? CURRENCY_FALLBACK_LOCALE[currencyHint.trim().toUpperCase()] : undefined
+    );
 
-    const parts = new Intl.NumberFormat(cleanLocale).formatToParts(1234.5);
-    const decimalSep = parts.find(p => p.type === 'decimal')?.value || '.';
-    const groupSep = parts.find(p => p.type === 'group')?.value || ',';
+  const commas = (core.match(/,/g) || []).length;
+  const periods = (core.match(/\./g) || []).length;
 
-    // Verify format mismatch between the resolved locale separators and the actual price string
-    const lastComma = priceStr.lastIndexOf(',');
-    const lastPeriod = priceStr.lastIndexOf('.');
-    if (lastComma !== -1 && lastPeriod !== -1) {
-      const inputDecimalSep = lastComma > lastPeriod ? ',' : '.';
-      const inputGroupSep = inputDecimalSep === ',' ? '.' : ',';
-      if (decimalSep !== inputDecimalSep || groupSep !== inputGroupSep) {
-        throw new Error('Format mismatch: input separators differ from locale');
-      }
-    } else if (lastComma !== -1 && groupSep === ',' && decimalSep === '.') {
-      // Only comma exists, but resolved locale expects it to be grouping separator (,).
-      // If it's followed by 2 digits (e.g. 123,45) or anything other than 3, it's a decimal separator!
-      const cleanStr = priceStr.replace(/[^\d,]/g, '');
-      const splitParts = cleanStr.split(',');
-      const lastPart = splitParts[splitParts.length - 1];
-      if (lastPart.length !== 3) {
-        throw new Error('Format mismatch: comma is likely a decimal separator');
-      }
-    } else if (lastPeriod !== -1 && groupSep === '.' && decimalSep === ',') {
-      // Only period exists, but resolved locale expects it to be grouping separator (.).
-      // If it's followed by 2 digits (e.g. 123.45) or anything other than 3, it's a decimal separator!
-      const cleanStr = priceStr.replace(/[^\d.]/g, '');
-      const splitParts = cleanStr.split('.');
-      const lastPart = splitParts[splitParts.length - 1];
-      if (lastPart.length !== 3) {
-        throw new Error('Format mismatch: period is likely a decimal separator');
-      }
-    }
-
-    // Clean up: remove spaces and grouping separators
-    let normalized = priceStr.replace(/[\s']/g, '');
-    
-    // Escaping separator for regex
-    const escapedGroupSep = groupSep.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const escapedDecimalSep = decimalSep.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-
-    if (escapedGroupSep === escapedDecimalSep) {
-      const occurrences = (normalized.match(new RegExp(escapedDecimalSep, 'g')) || []).length;
-      if (occurrences === 1) {
-        normalized = normalized.replace(escapedDecimalSep, '.');
-      } else {
-        const lastIndex = normalized.lastIndexOf(decimalSep);
-        normalized = normalized.substring(0, lastIndex).replace(new RegExp(escapedGroupSep, 'g'), '') + 
-                     '.' + 
-                     normalized.substring(lastIndex + 1);
-      }
-    } else {
-      normalized = normalized.replace(new RegExp(escapedGroupSep, 'g'), '');
-      normalized = normalized.replace(new RegExp(escapedDecimalSep, 'g'), '.');
-    }
-
-    const price = parseFloat(normalized);
-    return isNaN(price) ? null : Math.round(price * 100) / 100;
-  } catch (e) {
-    // Smart fallback for invalid locales
-    let clean = priceStr.replace(/[^\d.,]/g, '');
-    const lastComma = clean.lastIndexOf(',');
-    const lastPeriod = clean.lastIndexOf('.');
-    
-    if (lastComma !== -1 && lastPeriod !== -1) {
-      if (lastComma > lastPeriod) {
-        // Format: 1.234,56 -> Decimal is comma, thousand separator is period
-        clean = clean.replace(/\./g, '').replace(/,/g, '.');
-      } else {
-        // Format: 1,234.56 -> Decimal is period, thousand separator is comma
-        clean = clean.replace(/,/g, '');
-      }
-    } else if (lastComma !== -1) {
-      // Only commas exist (e.g. 123,45 vs 1,000) - check fractional digits
-      const parts = clean.split(',');
-      if (parts[parts.length - 1].length === 2) {
-        clean = clean.replace(/,/g, '.'); // likely decimal
-      } else {
-        clean = clean.replace(/,/g, ''); // likely grouping
-      }
-    }
-    
-    const price = parseFloat(clean);
-    return isNaN(price) ? null : Math.round(price * 100) / 100;
+  let decimal: ',' | '.' | null = null;
+  if (commas > 0 && periods > 0) {
+    // Both appear, so the rightmost is the decimal point and the other groups.
+    // No locale overrides this: a number has at most one decimal point.
+    decimal = core.lastIndexOf(',') > core.lastIndexOf('.') ? ',' : '.';
+  } else if (commas > 1 || periods > 1) {
+    // One kind, repeated -- it has to be grouping. `parseFloat` used to be
+    // handed these untouched and stopped at the second separator, reading
+    // `1.234.567` as 1.23.
+    decimal = null;
+  } else if (commas === 1) {
+    decimal = isDecimalSeparator(core, ',', localeDecimal) ? ',' : null;
+  } else if (periods === 1) {
+    decimal = isDecimalSeparator(core, '.', localeDecimal) ? '.' : null;
   }
+
+  let normalized: string;
+  if (decimal === ',') {
+    normalized = core.replace(/\./g, '').replace(/,/g, '.');
+  } else if (decimal === '.') {
+    normalized = core.replace(/,/g, '');
+  } else {
+    normalized = core.replace(/[.,]/g, '');
+  }
+
+  const price = parseFloat(normalized);
+  return Number.isNaN(price) ? null : Math.round(price * 100) / 100;
 }

@@ -10,6 +10,290 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Model Context Protocol (MCP) server workspace (`pricestalker-mcp`) providing diagnostic and operational tools (including live URL debug extraction), 3 context resources, and a `debug-retailer` prompt over `stdio`, authenticated with scoped system API tokens and egress output scrubbing (#163, ADR 001).
+
+- Configurable, data-driven URL canonicalization rules for retailers under
+  Admin -> Extraction Rules (#289, generalizing #282). Normalizes product URLs
+  to canonical formats (rewriting Amazon ASINs, eBay item IDs, AliExpress item
+  IDs, and Shopify collection hierarchies) and strips non-essential path slugs
+  and tracking parameters while preserving product variation parameters like `th=1`.
+  Includes migration 029 with default rules, backend path rewrite execution,
+  and an interactive URL testing playground in the Admin interface.
+
+- Decoupled proxy routing for standard Axios HTTP fetches and remote browser
+  scraper sessions (#284). Retailers now configure proxy behavior via a clean
+  tri-state selector (`System Default`, `Always Proxy`, `Direct Only`) with
+  independent `use_proxy_http` and `use_proxy_browser` backend controls, allowing
+  local homelab backends to keep Axios egress on residential IPs while routing
+  remote cloud scrapers through proxies, and allowing cloud backends to route raw
+  HTTP fetches through residential tunnels without spinning up heavy Chromium
+  sessions. Adds migration 028, unified system proxy configuration with an optional
+  browser scraper proxy override, and intelligent proxy retry/fallback in
+  the auto-learning loop before escalating to browser rendering.
+
+### Fixed
+
+- CI now runs the backend suite against a real Postgres 16 and applies every
+  migration to a fresh database on each pull request. Some invariants are
+  invisible without one: the retailer upsert numbers its query parameters by
+  hand, so two branches that each append a field to the next free slot collide
+  silently -- the query is a template string and the bindings are a positional
+  array, so the typecheck passes and every unit test mocks the repository. That
+  collision reached a merge once already. The integration tests still skip
+  cleanly for anyone running the suite without a database.
+
+- **Reset to Defaults** now restores the two AI selector lists
+  (`generic_ai_price_selectors`, `generic_ai_image_selectors`) as well (#264).
+  Both are published as factory defaults, but neither appeared in any reset
+  scope, so resetting selectors silently skipped two of the sixteen lists it
+  appears to cover. A test now asserts that every published default is
+  reachable from the **all** scope, because the defaults dictionary is derived
+  automatically while the scopes are hand-written -- so the next list added
+  would have gone the same way.
+
+- The notification provider test suite no longer fails roughly one run in a
+  thousand. The check that an unavailable alert does not report a bogus `404`
+  matched the substring anywhere on the wire, and Discord's payload embeds an
+  ISO timestamp -- so a clock landing on `.404Z` failed it. The assertion is
+  now word-bounded, which still catches a real `404` in the rendered reason.
+
+- A heuristic (non-AI) re-map no longer deletes the parts of a retailer's
+  configuration it did not rediscover (#318). `retailer_configs` updates are
+  gated on presence rather than emptiness -- a field in the payload replaces the
+  stored value even when empty, which is how an admin clears a list (#32) -- and
+  this path named every field unconditionally. A sweep that recognised no
+  gallery markup, product heading, add-to-cart button or JSON-LD therefore wiped
+  the domain's learned image, name and stock selectors, its JSON-LD keys, its
+  currency hint and its **Prefer JSON-LD image** choice, the last of which was
+  pinned to off against the global default. The AI path has always omitted what
+  it has no values for; this one now does too.
+- A heuristic re-map no longer stores the global default price selectors as a
+  retailer's own rules (#318). Extraction runs a retailer's price selectors *or*
+  the global list, never both, so doing that switched the global pass off and
+  froze the domain on whichever defaults matched the one page that was re-mapped.
+  It also reclassified those matches from `generic-css` to `custom-css`,
+  raising their consensus weight from 0.2 to 1.5, which let a single loose
+  match such as `.price` decide a price on its own where five independent ones
+  were previously needed. The trace now names what matched and says why it was
+  not stored.
+
+- The dashboard no longer re-renders without stopping when the address names a
+  tag no product carries, such as `/products?tag=Kitchen` after the last Kitchen
+  product was deleted or retagged (#259). Two effects added at different times
+  disagreed: one cleared a tag nothing matched, the other restored it from the
+  address, and neither won. Nothing was thrown, so there was no error to notice
+  -- the filter bar simply flickered between the stale tag and **All** at around
+  5,000 DOM updates a second for as long as the page stayed open. The stale tag
+  is now also dropped from the address bar, so a reload or a shared link cannot
+  feed it back in.
+
+- The Swarm stack now sets `TZ` on all four services, matching
+  `docker-compose.yaml` (#312). The backend caches its log formatter against
+  `process.env.TZ`, so an unset `TZ` is not "use the host timezone" -- it is
+  "use UTC". Every Swarm deployment therefore timestamped its logs in UTC
+  regardless of the operator's setting, which is the deployment half of the
+  formatter fix in #311.
+
+- A winning pre-order price selector is now learned as a pre-order selector
+  instead of a standard one (#308). `auto-config.ts` compared the winning method
+  against `'preorder-price'` while the type spells it `'pre-order-price'`, so the
+  branch was dead and the selector fell through to `price_selectors`. A selector
+  there is a standard price rule that outranks the global defaults, so the next
+  scrape of that retailer read the pre-order price as the product's normal price,
+  for every product on the domain.
+- The out-of-stock price guardrail now judges the price that actually won
+  arbitration rather than the consensus group that lost it (#308). When consensus
+  failed and AI or the anchor price chose a candidate, the corroboration test
+  still used the pre-arbitration group's sources: an uncorroborated json-ld price
+  inherited another group's corroboration and survived the guardrail that exists
+  to stop exactly that, while a well-corroborated price could be nullified for
+  inheriting a single-source group. Arbitration runs precisely when consensus
+  failed, which is when the test matters most.
+
+### Added
+
+- Combined Product View (`/items/$itemId`): dedicated canonical product page
+  showing side-by-side price aggregates, dashboard-styled store listing cards
+  with per-store sparklines and status badges, a multi-store price history
+  comparison chart with store toggling, a synchronized multi-store stock
+  availability swimlane timeline, a live store stock comparison matrix, and
+  item-level alert settings.
+- Direct "Track New Store" and "Link Existing Store" actions on the Combined
+  Product View to attach multiple retailer URLs to a canonical product.
+- Navigation from the dashboard's "By product" view directly to the Combined
+  Product View, preserving view state when returning to the dashboard, and
+  cross-links from single-store listing pages.
+- Bi-directional category/tag synchronization between parent items and child
+  product listings on merge, attach, and product update.
+- Application-wide mobile layout override support: the User Settings
+  Appearance layout mode (`auto`, `desktop`, `mobile`) now applies across the
+  entire application, including the Products Dashboard, Product Cards, Product
+  Detail, and Combined Item Detail.
+- Retail stepped sparkline for dashboard product cards. Prices are drawn as
+  discrete step-after curves scaled across the 7-day window with high/low
+  micro-bounds, interactive mouse scrubber with price/date hover pill, and
+  endpoint halo indicators.
+- Detailed schedule tooltip on dashboard cards showing exact next scheduled check
+  timestamp and relative time since last check, relocated to the card's
+  bottom-left for improved balance beside the sparkline.
+- 2px primary cadence bar replacing the bottom rainbow gradient.
+
+### Fixed
+
+- Best price calculation across stores now prioritizes in-stock and purchasable
+  listings over cheaper out-of-stock stores, avoiding misleading lowest price badges
+  and phantom savings callouts. Grouped dashboard cards now qualify comparisons as
+  "best of X in stock" when stores are unavailable, list out-of-stock stores with
+  muted "(OOS)" indicators at the bottom, and separate stock status with a middle dot.
+- Modal overlay solid background styling in Combined Product View modals to
+  prevent transparent backdrop bleed-through.
+- Item detail overview mobile hierarchy: promoted product title and full-width
+  action buttons to the top on mobile viewports for immediate context.
+- Dashboard sparkline query now joins a `prior_anchor` CTE to fetch the most
+  recent price recorded prior to the 7-day window. Products whose price changed
+  during the week previously showed a flat single-point line and missing trend
+  badge because their prior baseline was outside the 7-day boundary.
+- Unchanged/steady products in the 7-day window now accurately calculate 0%
+  change rather than `null` and render a subtle dotted baseline.
+
+- Discounted Steam products are extracted correctly instead of appearing as
+  unpriced pre-orders (#291). Three defects stacked up:
+  - The denoiser treated `[aria-hidden="true"]` as structural noise and deleted
+    the visible sale price. aria-hidden means "hide from assistive technology",
+    not "invisible" -- Steam sets it on the price block precisely because the
+    screen-reader equivalent sits beside it. A DLC on sale was left with no
+    price at all; a game was left with the "Add all DLC to Cart" total standing
+    in as its price, which is worse because it looks like a successful scrape.
+    Genuinely invisible content (`[hidden]`, `.d-none`) and carousels are still
+    pruned.
+  - `'release date'` was treated as a pre-order phrase. It is a label printed on
+    released products everywhere, and the phrase scan returns before the
+    add-to-cart check, so every Steam page was reported as a pre-order whether
+    it was on sale, released and buyable or not.
+  - With the price block restored, the standard-price selectors reached the
+    wrapper element, whose text concatenates both children
+    ("CHF 27.99CHF 16.79") and parses to the struck-through price, outvoting the
+    sale price two to one. Steam's discount class is now recognised as a deal
+    price, which takes strict priority.
+
+  Migration 032 applies the two settings changes to existing installs,
+  preserving any phrases or selectors an admin has added.
+- ntfy username and password authentication can now be configured from the
+  notification settings (#317). The provider has supported both modes since
+  2.2.0 -- a username plus password sends Basic, a password alone sends Bearer
+  -- but the form offered only an access-token field, so the Basic mode was
+  reachable only by writing to the database. Anyone whose ntfy server wants an
+  account rather than a token filled their password into "Access Token", got
+  `Authorization: Bearer <password>`, and saw it rejected with nothing to
+  explain why. The field is now labelled "Access Token or Password" and sits
+  beside a new optional username. The username is ordinary data rather than a
+  withheld secret, so it is shown as stored.
+- Indian lakh and crore grouped prices are no longer read as a thousandth of
+  their value (#323). The price patterns assumed every grouping separator is
+  followed by exactly three digits, so `1,29,999` was captured as `1,29` and
+  parsed as 1.29 -- in the direction that fires a price-drop alert and writes a
+  near-zero figure into price history. The old answer also depended on the
+  surrounding text, which is how it went unnoticed: the same figure parsed as
+  1.29, 29999, 30 or 34.57 depending on whether a symbol, a currency code or
+  trailing copy followed it. Western, Swiss and French grouping are unaffected,
+  verified by differential over 5,936 inputs.
+- A product marked "coming soon" is no longer reported out of stock for a
+  retailer that has narrowed its own pre-order phrases (#316). The phrase sat in
+  both the pre-order and out-of-stock lists; because the two fall back to the
+  global lists independently, such a retailer had its own pre-order list
+  consulted and missed, then the global out-of-stock list consulted and matched
+  at higher confidence. Out-of-stock nullifies the price, so the shop lost both
+  the price point and the pre-order state. "coming soon" describes a release,
+  not an absence of stock, and now appears only in the pre-order list.
+  Migration 033 removes it from existing installs, matching the exact phrase so
+  a longer admin-written one that merely contains it is kept.
+
+## [2.2.0] - 2026-11-30
+
+The first release on the `stable` channel since 2.0.0. It consolidates the
+whole 2.1.0 and 2.2.0 beta lines -- 2.1.0 was never released as stable -- so
+upgrading from 2.0.0 brings everything in the `2.1.0-beta.*` and
+`2.2.0-beta.*` sections below as well as the entries here.
+
+Thirteen schema migrations (016-027 and 031) run on first boot when upgrading
+from 2.0.0, and they are not reversible. **Back up your database before
+upgrading.**
+
+### Fixed
+
+- Alert settings lost on upgrade for grouped products are now recovered.
+  Migration 020 renamed `product_groups` to `items` and then added
+  `target_price`, `price_drop_threshold` and `notify_back_in_stock` to it as
+  empty columns, so any install that used product groups silently lost those
+  values and stopped receiving price-drop and back-in-stock notifications for
+  them. Migration 031 restores each from the item's own listings, preferring the
+  primary listing for the two prices and treating the restock flag as set if any
+  listing had it. Items configured since are left untouched (#320).
+- Prices with a one-digit or three-digit fraction are no longer multiplied.
+  `normalizePrice` read a lone comma as a decimal point only when exactly two
+  digits followed it, so `1299,5` became 12995 and `1299,500` became 1299500 --
+  a wrong figure written to price history, a false "price increased"
+  notification, and a large fake drop on the next normal scrape. The separator's
+  role is now decided by whether the string can be grouped at all (groups run in
+  threes), which is locale-independent (#294).
+- Comma-decimal prices are no longer truncated under locales that group with
+  neither a comma nor a period. Switzerland groups with an apostrophe, so the
+  format checks could never fire and the comma reached `parseFloat`
+  unconverted: `de-CH` read `1'299,50` as 1299 and `0,50` as 0. The grouping
+  separator is no longer consulted at all; anything that is not a digit, a
+  comma or a period is discarded up front.
+- A repeated separator is now read as grouping rather than passed to
+  `parseFloat`, which stopped at the second one and read `1.234.567` as 1.23.
+- `currency_hint` now takes part in thousands/decimal disambiguation when no
+  usable locale hint is available, and the JSON-LD extractor passes the
+  retailer's locale through instead of hardcoding `undefined`. A German feed
+  emitting `1.299` was always read as 1.30 -- a 1000x error in the direction
+  that fires a price-drop alert. An explicit locale hint still wins (#293).
+
+## [2.2.0-beta.4] - 2026-11-30
+
+### Added
+
+- User-Agent presets matrix across Windows, macOS, Linux, Android, iOS, and iPadOS updated to Chrome 154, Edge 154, Safari 18.4, and Firefox 140, including an explicit "Use System Default (Inherit)" option in retailer configuration and admin debug controls (#262).
+- User-Agent diagnostic warnings on retailer configs: flags engine mismatches when Chromium Browser Scraper is paired with Safari/Firefox User-Agents, or when an outdated Chromium version (< v140) is configured.
+- Reset to System Defaults endpoint (`POST /api/admin/settings/system/reset`) and admin UI buttons on Global Selectors and System Settings, supporting `all`, `selectors`, `phrases`, and `network` scopes (#264).
+- Retailer `re_auto_map` toggle ("Re-map on next scrape") allowing users and admins to schedule auto-retailer rediscovery on the next scheduled scrape without manual URL testing (#265).
+- Heuristic non-AI auto-mapping fallback (`handleHeuristicAutoMapping`) for re-mapping runs when AI auto-mapping is disabled or produces no valid selectors (#265).
+- Scrapy `@attribute` syntax support outside brackets in CSS selector parsing and normalization (e.g. `meta[name="..."]@content`, `img@src`).
+- Auto-append `::attr(content)` for `<meta>` elements in selector normalization and AI auto-mapping to prevent empty text extractions (#262, #263).
+- Migration `026_repair_selectors_user_agent_and_remap.ts` to add `re_auto_map` to `retailer_configs`, update `default_user_agent` to canonical Chrome 154, repair Scrapy `@attr` and bare `<meta>` tags, strip corrupted image URLs (`/c_fill`, placeholder SVGs, trailing slashes), and backfill missing `items.image_url`. The migration snapshots every row it mutates into `_backup_026_*` tables first, so `down` restores the original selector arrays and image URLs rather than leaving the rewrite in place.
+
+### Changed
+
+- Synchronised scraper lifecycle documentation and visual Graphviz flowcharts
+  with the current v2.2 codebase: clarified secondary price separation
+  (member and original prices never compete as standard price), added saved
+  extraction preference evaluation, updated bidirectional anchor drift guardrail
+  (<50% or >250%), documented per-domain scheduler pacing (30s gap + jitter),
+  added product restoration and unreachable site notifications, and added
+  a cross-release pipeline evolution history (#221, #159, #167, #67).
+
+### Fixed
+
+- Hidden modal, dialog, and shopping cart alert text ("Cart limit reached", "Account limit reached") extracted as product titles instead of canonical catalog metadata on storefronts using Adobe Experience Manager and similar CMS platforms (#279).
+- Initial product discovery and manual confirmation writing un-sanitized generic noise into product and item records (#279).
+- AI auto-mapping validator rejecting Scrapy `::attr(...)` syntax due to Cheerio `css-select` pseudo-element syntax limitations (#262, #279).
+- AI auto-mapping and generic extraction picking up dialog/modal elements and cross-sell prices (`h2.explore-modal-title`, `.cross-sell-cell .product-price`, `.toc-menu-toggle`) as product titles and prices (#279).
+- Retailer configuration user-agent blank string overrides normalized to NULL to correctly inherit the system default User-Agent without losing custom user settings.
+- Canonical items `items.image_url` left blank or corrupted when product listings have valid image assets (#263).
+- Support Bearer token authentication in `NtfyProvider` when only an access token
+  is configured without a username (#258).
+- Backend console and disk log timestamps now correctly honour `TZ` configured in
+  `.env`. Previously, static ES module imports in `backend/src/index.ts` evaluated
+  before `dotenv` loaded the environment, permanently freezing the formatter to
+  UTC and logging a false-positive warning that the timezone was unrecognised.
+  The timestamp formatter now resolves dynamically against `process.env.TZ` in
+  the backend, and the scraper's mirrored timestamp utility is kept in step (#310).
+- Scraper price extraction: Prevent recommendation carousels and accessory containers from hijacking primary product prices on Amazon and multi-seller marketplace pages. The DOM denoiser guarantees recommendation and sponsored widgets are never preserved when broad selectors match inside them while preserving product gallery carousels and bundle products, preference arbitration enforces a deterministic total order prioritizing candidate groups within plausible anchor drift, and auto-mapping rejects bare un-scoped utility classes like `.a-offscreen`. Migration 027 seeds recommendation container exclusions, marketplace out-of-stock buying options phrases, and repairs Amazon price selectors with rollback snapshotting (#236, #283).
+
+## [2.2.0-beta.3] - 2026-11-15
+
+### Added
+
 - Anonymous heartbeat telemetry service via Cloudflare Worker and D1 database
   (`ps-telemetry.enuff.com`). Transmits minimal technical health metrics
   (version, OS, architecture, and coarse item/store/user buckets) once a day.

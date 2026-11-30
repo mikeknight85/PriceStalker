@@ -5,6 +5,10 @@ import { parseSelector } from '../core/selectors';
 // Target CSS selectors matching structural noise containers
 export const NOISE_CONTAINERS = [
   'header', 'footer', 'nav', 'aside',
+  'dialog', '[role="dialog"]', '[role="alertdialog"]',
+  'div[class*="modal" i]', 'section[class*="modal" i]', 'aside[class*="modal" i]',
+  'div[class*="popup" i]', 'section[class*="popup" i]', 'aside[class*="popup" i]',
+  '.d-none', '[hidden]',
   '[role="navigation"]', '[role="banner"]', '[role="contentinfo"]',
   'aside[class*="related" i]', 'section[class*="related" i]', 'div[class*="related-products" i]', 'div[class*="related-items" i]',
   'aside[class*="recommend" i]', 'section[class*="recommend" i]', 'div[class*="recommendations" i]', 'div[class*="recommended-products" i]',
@@ -20,10 +24,64 @@ export const NOISE_CONTAINERS = [
   'aside[class*="advertisement" i]', 'section[class*="advertisement" i]', 'div[class*="advertisement" i]',
   'div[class*="social" i]', 'div[class*="share" i]',
   'aside[class*="recently-viewed" i]', 'section[class*="recently-viewed" i]', 'div[class*="recently-viewed" i]',
+  'div[class*="similar-products" i]', 'section[class*="similar-products" i]', 'div[class*="similar-items" i]',
   '[id*="sponsored-products" i]', '[id*="customer-reviews" i]',
   '[id*="frequently-bought" i]', '[id*="dp-ads-" i]',
-  'template',
-  '[aria-hidden="true"]'
+  '[id*="recommendations" i]', '[id*="similarities" i]',
+  '#desktop-dp-sims_purchase-similarities-sims-feature', '#similarities_feature_div',
+  '#sp_detail', '#sp_detail2', '#rhf', '#huc-v2-subcart-feature-div',
+  'template'
+  // `[aria-hidden="true"]` is deliberately NOT here.
+  //
+  // aria-hidden means "hide this from assistive technology", not "this is
+  // invisible". It is routinely set on content that is perfectly visible,
+  // precisely when a screen-reader-friendly equivalent sits beside it. Steam
+  // does exactly that on every discounted product (issue #291):
+  //
+  //   <div class="discount_block" data-price-final="1679" data-discount="70">
+  //     <div class="discount_pct" aria-hidden="true">-70%</div>
+  //     <div class="discount_prices" aria-hidden="true">      <-- the visible price
+  //       <div class="discount_original_price">CHF 55.99</div>
+  //       <div class="discount_final_price">CHF 16.79</div>
+  //     </div>
+  //     <span class="discount_aria_label">70% off. CHF 55.99 normally,
+  //       discounted to CHF 16.79</span>                      <-- the SR version
+  //   </div>
+  //
+  // Pruning it deleted the sale price off every Steam page. A DLC on sale was
+  // left with zero price candidates; a game was left with the "Add all DLC to
+  // Cart" total standing in as its price, which is worse because it looks like
+  // a successful scrape.
+  //
+  // Genuinely invisible content is still pruned by `[hidden]` and `.d-none`
+  // above, and inactive carousel slides -- the other common use of aria-hidden
+  // -- are covered by the `[class*="carousel" i]` containers and by
+  // RECOMMENDATION_CONTAINERS (issues #236, #283). Do not add it back without
+  // a page where it is the only thing standing between the engine and a wrong
+  // price.
+].join(', ');
+
+// Strict recommendation and sponsored containers that never represent the primary product.
+// Elements matching selectors inside these containers must not be preserved, ensuring recommendation
+// and sponsored widgets do not survive noise pruning (issue #236).
+export const RECOMMENDATION_CONTAINERS = [
+  'aside[class*="recommend" i]', 'section[class*="recommend" i]', 'div[class*="recommendations" i]', 'div[class*="recommended-products" i]',
+  'aside[class*="sponsored" i]', 'section[class*="sponsored" i]', 'div[class*="sponsored" i]',
+  'aside[class*="advertisement" i]', 'section[class*="advertisement" i]', 'div[class*="advertisement" i]',
+  'aside[class*="recently-viewed" i]', 'section[class*="recently-viewed" i]', 'div[class*="recently-viewed" i]',
+  'div[class*="similar-products" i]', 'section[class*="similar-products" i]', 'div[class*="similar-items" i]',
+  'div[class*="related-products" i]', 'div[class*="related-items" i]',
+  '[id*="sponsored-products" i]',
+  '[id*="frequently-bought" i]',
+  '[id*="dp-ads-" i]',
+  '[id*="recommendations" i]',
+  '[id*="similarities" i]',
+  '#rhf',
+  '#sp_detail',
+  '#sp_detail2',
+  '#desktop-dp-sims_purchase-similarities-sims-feature',
+  '#similarities_feature_div',
+  '#huc-v2-subcart-feature-div'
 ].join(', ');
 
 /**
@@ -57,9 +115,11 @@ function getPreservedElements($: CheerioAPI, domainConfig?: Partial<RetailerConf
     }
   }
 
+  const noiseSelectorPattern = /(modal|dialog|popup|alertdialog|toc-menu|cross-sell|\.d-none|\[hidden\])/i;
+
   for (const selector of customSelectors) {
-    if (!selector || (selector.startsWith('~') && selector.endsWith('~'))) {
-      continue; // Skip empty selectors and custom regexes
+    if (!selector || (selector.startsWith('~') && selector.endsWith('~')) || noiseSelectorPattern.test(selector)) {
+      continue; // Skip empty selectors, custom regexes, and rogue noise selectors
     }
 
     try {
@@ -69,6 +129,12 @@ function getPreservedElements($: CheerioAPI, domainConfig?: Partial<RetailerConf
       if (!baseSelector) continue;
 
       $(baseSelector).each((_, el) => {
+        // If this element is inside a carousel, recommendation, or accessory container,
+        // it is not the primary product and must not preserve the noise container (issue #236).
+        if ($(el).closest(RECOMMENDATION_CONTAINERS).length > 0) {
+          return;
+        }
+
         // Add the element itself
         preserved.add(el);
         // Add all ancestors up to the root
@@ -161,6 +227,15 @@ export function denoiseDomForExtraction(
 
   // 4. Remove structural noise containers
   $(NOISE_CONTAINERS).each((_, el) => {
+    const tag = (el as any).tagName?.toLowerCase() || (el as any).name?.toLowerCase();
+    if (tag === 'html' || tag === 'body') return; // NEVER remove document root or body
+
+    // Do not remove responsive breakpoint containers visible on desktop (e.g. d-none d-md-block)
+    const classAttr = $(el).attr('class') || '';
+    if (/\bd-none\b/i.test(classAttr) && /\bd-(sm|md|lg|xl|xxl)-(block|inline|flex|grid|table)\b/i.test(classAttr)) {
+      return;
+    }
+
     if (!preservedElements.has(el)) {
       $(el).remove();
     }
