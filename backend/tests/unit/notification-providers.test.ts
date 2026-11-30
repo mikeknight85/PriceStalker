@@ -519,4 +519,42 @@ describe('ntfy authentication', () => {
     const headers = post.mock.calls[0][2]?.headers;
     expect(headers?.Authorization).toBeUndefined();
   });
+
+  // The provider has handled both modes since #305, but the username has to
+  // survive the whole chain to reach it: the repository SELECT, the settings
+  // type, and the registry's constructor call. The Basic mode was unreachable
+  // from the application until the form gained a username input (issue #317),
+  // so this pins the seam rather than the provider.
+  it('carries a configured username from settings through the registry', async () => {
+    const init = PROVIDER_REGISTRY.ntfy;
+    const provider = init({
+      ntfy_topic: 'deals',
+      ntfy_server_url: null,
+      ntfy_username: 'alice',
+      ntfy_password: 'secret',
+      ntfy_enabled: true,
+      ntfy_message_template: null,
+    } as any);
+
+    expect(provider).not.toBeNull();
+    await provider!.send(base);
+
+    const headers = post.mock.calls[0][2]?.headers;
+    expect(headers?.Authorization).toBe(`Basic ${Buffer.from('alice:secret').toString('base64')}`);
+  });
+
+  it('falls back to Bearer through the registry when no username is stored', async () => {
+    const init = PROVIDER_REGISTRY.ntfy;
+    const provider = init({
+      ntfy_topic: 'deals',
+      ntfy_server_url: null,
+      ntfy_username: null,
+      ntfy_password: 'tk_12345',
+      ntfy_enabled: true,
+      ntfy_message_template: null,
+    } as any);
+
+    await provider!.send(base);
+    expect(post.mock.calls[0][2]?.headers?.Authorization).toBe('Bearer tk_12345');
+  });
 });

@@ -31,6 +31,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
   Migration 032 applies the two settings changes to existing installs,
   preserving any phrases or selectors an admin has added.
+- ntfy username and password authentication can now be configured from the
+  notification settings (#317). The provider has supported both modes since
+  2.2.0 -- a username plus password sends Basic, a password alone sends Bearer
+  -- but the form offered only an access-token field, so the Basic mode was
+  reachable only by writing to the database. Anyone whose ntfy server wants an
+  account rather than a token filled their password into "Access Token", got
+  `Authorization: Bearer <password>`, and saw it rejected with nothing to
+  explain why. The field is now labelled "Access Token or Password" and sits
+  beside a new optional username. The username is ordinary data rather than a
+  withheld secret, so it is shown as stored.
 - Indian lakh and crore grouped prices are no longer read as a thousandth of
   their value (#323). The price patterns assumed every grouping separator is
   followed by exactly three digits, so `1,29,999` was captured as `1,29` and
