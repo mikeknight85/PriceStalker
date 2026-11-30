@@ -523,6 +523,63 @@ describe('acquireHtml decoupled proxy retry and learning loop', () => {
     expect(steps.some(s => s.includes('Success via HTTP Proxy. Learned use_proxy_http = true.'))).toBe(true);
   });
 
+  it('does not learn use_proxy_http when the proxy itself failed and the request went direct', async () => {
+    /*
+     * `strictProxy` exists for exactly this: the proxy retry must not quietly
+     * fall back to an unproxied request. Without it, a proxy that is down
+     * (ECONNREFUSED, a refused tunnel) sends the retry out direct, and if that
+     * direct request happens to come back clean, the engine records
+     * `use_proxy_http = true` -- learning "this domain needs the HTTP proxy"
+     * from a request that never touched one. Nothing ever clears that flag,
+     * so the domain is pinned to a proxy it was never shown to need.
+     *
+     * Removing `&& !strictProxy` broke no test before this one, which is how
+     * it was found: the surviving mutation, not a reading of the diff.
+     */
+    const proxyDown = new AxiosError('connect ECONNREFUSED 10.0.0.9:8888', 'ECONNREFUSED');
+    /*
+     * Driven by an implementation rather than a queue of `*Once` values.
+     * `vi.clearAllMocks()` in `beforeEach` resets call records but not pending
+     * `mockResolvedValueOnce` entries, so a test that queues a response its
+     * subject never requests hands it to whichever test runs next. This one
+     * cannot know how many times the proxied attempt is retried, so it answers
+     * by call index and clears up after itself.
+     */
+    let call = 0;
+    vi.mocked(axios.get).mockImplementation(async () => {
+      call += 1;
+      // Attempt 2: direct, blocked.
+      if (call === 1) throw httpStatusError(403, 'Forbidden');
+      // Attempt 2b: via the proxy, which is unreachable, however often it is
+      // retried.
+      if (call === 2) throw proxyDown;
+      // The unproxied retry `strictProxy` exists to prevent. It returns a
+      // perfectly good page, which is what makes the false lesson plausible.
+      return {
+        status: 200,
+        data: '<html><head><title>Clean Product Page</title></head><body><div class="price">$50</div></body></html>',
+        request: { res: { responseUrl: 'http://example.com/product' } }
+      } as any;
+    });
+
+    try {
+      const steps: string[] = [];
+      const result = await acquireHtml({
+        url: 'http://example.com/product',
+        domain: 'example.com',
+        extractionSteps: steps
+      });
+
+      expect(result.learnedFlags).not.toHaveProperty('use_proxy_http');
+      expect(steps.some(s => s.includes('Success via HTTP Proxy'))).toBe(false);
+      // And the original block is still what the caller is told about, so the
+      // browser fallback stays reachable.
+      expect(result.challengeReason).not.toBeNull();
+    } finally {
+      vi.mocked(axios.get).mockReset();
+    }
+  });
+
   it('escalates to browser fallback when HTTP proxy retry is also challenged', async () => {
     vi.mocked(axios.get)
       .mockRejectedValueOnce(httpStatusError(403, 'Forbidden'))
