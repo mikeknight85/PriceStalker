@@ -123,10 +123,22 @@ export function checkSchemaStock($: CheerioAPI, targetUrl?: string): StockCandid
               const status = parseAvailability(o.availability);
               if (status) {
                 const seller = extractSeller(o);
+                /*
+                 * `itemCondition` is deliberately not a variant indicator. It appears on
+                 * practically every marketplace offer -- NewCondition, UsedCondition,
+                 * RefurbishedCondition -- and describes the goods, not a purchasable
+                 * variant axis. Treating it as one sent any page that marks condition but
+                 * omits seller names down the variant branch, and that branch is
+                 * optimistic: a sold-out retail listing beside an in-stock used-condition
+                 * seller resolved to in_stock, which is issue #169's original bug intact.
+                 * `distinctSellers.size > 1` would have caught it, but only when both
+                 * offers name a seller, and seller is the field sites most often omit.
+                 *
+                 * `sku` and the `variant=`/`sku=` URL markers are the real signals.
+                 */
                 const hasVariantIndicator = Boolean(
                   o.sku ||
-                  (typeof o.url === 'string' && (o.url.includes('variant=') || o.url.includes('sku='))) ||
-                  o.itemCondition
+                  (typeof o.url === 'string' && (o.url.includes('variant=') || o.url.includes('sku=')))
                 );
                 jsonLdOffers.push({
                   value: status,
@@ -159,10 +171,22 @@ export function checkSchemaStock($: CheerioAPI, targetUrl?: string): StockCandid
           const status = parseAvailability(obj.availability);
           if (status) {
             const seller = extractSeller(obj);
+            /*
+             * `itemCondition` is deliberately not a variant indicator. It appears on
+             * practically every marketplace offer -- NewCondition, UsedCondition,
+             * RefurbishedCondition -- and describes the goods, not a purchasable
+             * variant axis. Treating it as one sent any page that marks condition but
+             * omits seller names down the variant branch, and that branch is
+             * optimistic: a sold-out retail listing beside an in-stock used-condition
+             * seller resolved to in_stock, which is issue #169's original bug intact.
+             * `distinctSellers.size > 1` would have caught it, but only when both
+             * offers name a seller, and seller is the field sites most often omit.
+             *
+             * `sku` and the `variant=`/`sku=` URL markers are the real signals.
+             */
             const hasVariantIndicator = Boolean(
               obj.sku ||
-              (typeof obj.url === 'string' && (obj.url.includes('variant=') || obj.url.includes('sku='))) ||
-              obj.itemCondition
+              (typeof obj.url === 'string' && (obj.url.includes('variant=') || obj.url.includes('sku=')))
             );
             jsonLdOffers.push({
               value: status,

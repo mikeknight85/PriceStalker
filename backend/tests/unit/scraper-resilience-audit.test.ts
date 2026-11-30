@@ -251,3 +251,47 @@ describe('JSON-LD AggregateOffer still yields stock candidates (issue #169 revie
     expect(checkSchemaStock($)).toHaveLength(1);
   });
 });
+
+describe('itemCondition is not a variant indicator (issue #169 review)', () => {
+  it('does not let a used-condition seller mark a sold-out retail listing available', () => {
+    /*
+     * `itemCondition` appears on practically every marketplace offer and
+     * describes the goods, not a purchasable variant axis. Counting it as one
+     * sent this payload down the variant branch, which is optimistic -- "any
+     * available variant means the product can be bought" -- and resolved it to
+     * in_stock. That is issue #169's original bug: the retail listing is sold
+     * out and a used-condition seller has it.
+     *
+     * `distinctSellers.size > 1` would have caught this, but only if both
+     * offers named a seller, and seller is the field sites most often omit --
+     * which is exactly why the condition field cannot stand in for it.
+     */
+    const $ = withJsonLd({
+      '@type': 'Product',
+      offers: [
+        { '@type': 'Offer', price: '99.00', itemCondition: 'https://schema.org/NewCondition', availability: 'https://schema.org/OutOfStock' },
+        { '@type': 'Offer', price: '79.00', itemCondition: 'https://schema.org/UsedCondition', availability: 'https://schema.org/InStock' },
+      ],
+    });
+
+    const candidates = checkSchemaStock($);
+    expect(candidates).toHaveLength(1);
+    expect(candidates[0]?.value).toBe('out_of_stock');
+  });
+
+  it('still treats a real variant axis as one, condition or not', () => {
+    // sku is a genuine variant signal, so the optimistic branch is correct
+    // here even though both offers also carry a condition.
+    const $ = withJsonLd({
+      '@type': 'Product',
+      offers: [
+        { '@type': 'Offer', sku: 'SHIRT-S', itemCondition: 'https://schema.org/NewCondition', availability: 'https://schema.org/OutOfStock' },
+        { '@type': 'Offer', sku: 'SHIRT-M', itemCondition: 'https://schema.org/NewCondition', availability: 'https://schema.org/InStock' },
+      ],
+    });
+
+    const candidates = checkSchemaStock($);
+    expect(candidates).toHaveLength(1);
+    expect(candidates[0]?.value).toBe('in_stock');
+  });
+});
