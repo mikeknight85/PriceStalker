@@ -160,7 +160,18 @@ describe('an unavailable alert says what actually happened', () => {
       await provider.send(payload);
       const wire = wireText();
       expect(wire.toLowerCase()).not.toContain('monitoring has been paused');
-      expect(wire).not.toContain('404');
+      /*
+       * Word-bounded, because the bare substring also matched the milliseconds
+       * of an ISO timestamp. Discord's payload carries one
+       * (`"timestamp":"2026-11-30T19:41:49.404Z"`), so this assertion failed
+       * for one run in a thousand -- whenever the clock happened to land on
+       * .404 -- and only for Discord, the one provider that embeds a time.
+       *
+       * `\b404\b` does not match `.404Z`: `.` to `4` is a boundary, but `4`
+       * to `Z` is not, since both are word characters. A real "404 Not Found"
+       * in the rendered reason still matches, which is what this is for.
+       */
+      expect(wire).not.toMatch(/\b404\b/);
     });
   }
 
