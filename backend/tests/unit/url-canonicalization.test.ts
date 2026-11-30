@@ -142,6 +142,79 @@ describe('URL Canonicalization Rules (#289, #282)', () => {
     });
   });
 
+  /*
+   * The rule-matching contract itself, rather than the four seeded rules.
+   *
+   * Found by mutation: removing the path guard, removing the `break`, and
+   * removing the `www.` strip each left all sixteen existing tests green. The
+   * seeded rules happen to be insensitive to all three -- `(?:^|\.)amazon\..*`
+   * matches `www.amazon.com` either way, and the generic Shopify rule's path
+   * pattern never matches a path another rule has already rewritten -- so the
+   * contract was being relied upon and not asserted. The moment an admin adds
+   * a rule with a broad domain or path, it matters.
+   */
+  describe('rule matching contract', () => {
+    const ORDERED: UrlCanonicalRule[] = [
+      {
+        domain_pattern: '.*',
+        path_match: '^/shop/(.+)$',
+        path_replacement: '/first/$1',
+        description: 'First matching rule'
+      },
+      {
+        domain_pattern: '.*',
+        path_match: '^/(?:shop|first)/(.+)$',
+        path_replacement: '/second/$1',
+        description: 'Would also match, and would match the first rule\'s output'
+      }
+    ];
+
+    it('applies the first matching rule and stops', () => {
+      // Without the `break`, the second rule rewrites the first rule's output
+      // and the result is /second/thing.
+      expect(cleanUrl('https://store.test/shop/thing', ORDERED)).toBe('https://store.test/first/thing');
+      expect(findMatchingCanonicalRule('https://store.test/shop/thing', ORDERED)?.path_replacement).toBe('/first/$1');
+    });
+
+    it('does not let a domain-only match stop a later rule from applying', () => {
+      const rules: UrlCanonicalRule[] = [
+        {
+          // Matches the domain but never this path.
+          domain_pattern: '.*',
+          path_match: '^/never-matches/(.+)$',
+          path_replacement: '/wrong/$1',
+          description: 'Domain matches, path does not'
+        },
+        {
+          domain_pattern: '.*',
+          path_match: '^/shop/(.+)$',
+          path_replacement: '/right/$1',
+          description: 'The rule that should win'
+        }
+      ];
+
+      // Without the path guard the first rule breaks out of the loop after a
+      // replace that changes nothing, and the second rule is never reached.
+      expect(cleanUrl('https://store.test/shop/thing', rules)).toBe('https://store.test/right/thing');
+    });
+
+    it('matches a domain pattern against the host without www.', () => {
+      const rules: UrlCanonicalRule[] = [
+        {
+          // Anchored at the start, so it only matches once `www.` is stripped.
+          domain_pattern: '^store\\.test$',
+          path_match: '^/shop/(.+)$',
+          path_replacement: '/canonical/$1',
+          description: 'Anchored domain pattern'
+        }
+      ];
+
+      expect(cleanUrl('https://www.store.test/shop/thing', rules)).toBe('https://www.store.test/canonical/thing');
+      expect(cleanUrl('https://store.test/shop/thing', rules)).toBe('https://store.test/canonical/thing');
+      expect(findMatchingCanonicalRule('https://www.store.test/shop/thing', rules)).not.toBeNull();
+    });
+  });
+
   describe('canonicalizeUrl alias', () => {
     it('produces the same result as cleanUrl', () => {
       const url = 'https://www.ebay.com/itm/Title/123456789012?utm_source=google';

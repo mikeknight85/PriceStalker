@@ -197,36 +197,6 @@ export const CANONICAL_SELECTOR_ARRAYS: Record<string, string[]> = {
     '[class*="slider" i] img',
     '.woocommerce-product-gallery__image img'
   ],
-  // Snake-cased to match the `system_settings` key this is read from
-  // (`url_canonical_rules`) and every sibling above. `CANONICAL_SYSTEM_DEFAULTS`
-  // is derived from this object, so a camelCase key here would publish a
-  // default under a name nothing reads.
-  url_canonical_rules: [
-    {
-      domain_pattern: '(?:^|\\.)amazon\\..*',
-      path_match: '(?:^|.*\\/)(?:dp|gp\\/product)\\/([A-Z0-9]{10})(?:\\/.*)?$',
-      path_replacement: '/dp/$1',
-      description: 'Amazon ASIN canonicalizer'
-    },
-    {
-      domain_pattern: '(?:^|\\.)ebay\\..*',
-      path_match: '^/itm/(?:.+/)?([0-9]{10,14})(?:/.*)?$',
-      path_replacement: '/itm/$1',
-      description: 'eBay Item ID canonicalizer'
-    },
-    {
-      domain_pattern: '(?:^|\\.)aliexpress\\..*',
-      path_match: '^/item/(?:.+/)?([0-9]+)\\.html(?:/.*)?$',
-      path_replacement: '/item/$1.html',
-      description: 'AliExpress Item ID canonicalizer'
-    },
-    {
-      domain_pattern: '.*',
-      path_match: '^/collections/[^/]+/products/([^/?#]+)$',
-      path_replacement: '/products/$1',
-      description: 'Shopify collection path canonicalizer'
-    }
-  ] as UrlCanonicalRule[],
   generic_in_stock_phrases: [
     'in stock', 'instock', 'add to cart', 'add to basket', 'add to bag',
     'buy now', 'available now', 'add to trolley', 'clearance', 'on sale',
@@ -279,6 +249,42 @@ export const CANONICAL_SELECTOR_ARRAYS: Record<string, string[]> = {
 };
 
 /**
+ * Canonical URL path rewrite rules (issue #289).
+ *
+ * Deliberately not part of `CANONICAL_SELECTOR_ARRAYS`: that object is typed
+ * `Record<string, string[]>` and holds selectors and phrases, while these are
+ * structured rules. It is published into `CANONICAL_SYSTEM_DEFAULTS` under its
+ * own `system_settings` key below, so Reset to Defaults can restore it like
+ * any other default.
+ */
+export const CANONICAL_URL_RULES: UrlCanonicalRule[] = [
+    {
+      domain_pattern: '(?:^|\\.)amazon\\..*',
+      path_match: '(?:^|.*\\/)(?:dp|gp\\/product)\\/([A-Z0-9]{10})(?:\\/.*)?$',
+      path_replacement: '/dp/$1',
+      description: 'Amazon ASIN canonicalizer'
+    },
+    {
+      domain_pattern: '(?:^|\\.)ebay\\..*',
+      path_match: '^/itm/(?:.+/)?([0-9]{10,14})(?:/.*)?$',
+      path_replacement: '/itm/$1',
+      description: 'eBay Item ID canonicalizer'
+    },
+    {
+      domain_pattern: '(?:^|\\.)aliexpress\\..*',
+      path_match: '^/item/(?:.+/)?([0-9]+)\\.html(?:/.*)?$',
+      path_replacement: '/item/$1.html',
+      description: 'AliExpress Item ID canonicalizer'
+    },
+    {
+      domain_pattern: '.*',
+      path_match: '^/collections/[^/]+/products/([^/?#]+)$',
+      path_replacement: '/products/$1',
+      description: 'Shopify collection path canonicalizer'
+    }
+  ];
+
+/**
  * Canonical dictionary mapping all configurable system settings to their factory defaults.
  */
 export const CANONICAL_SYSTEM_DEFAULTS: Record<string, string> = {
@@ -291,6 +297,7 @@ export const CANONICAL_SYSTEM_DEFAULTS: Record<string, string> = {
   jsonld_name_key: 'name',
   jsonld_price_key: 'price',
   prefer_jsonld_image: 'true',
+  url_canonical_rules: JSON.stringify(CANONICAL_URL_RULES),
   ...Object.fromEntries(
     Object.entries(CANONICAL_SELECTOR_ARRAYS).map(([k, arr]) => [k, JSON.stringify(arr)])
   )
@@ -316,7 +323,7 @@ const DEFAULT_CONFIG = {
   genericChallengePhrases: CANONICAL_SELECTOR_ARRAYS.generic_challenge_phrases,
   genericAIPriceSelectors: CANONICAL_SELECTOR_ARRAYS.generic_ai_price_selectors,
   genericAIImageSelectors: CANONICAL_SELECTOR_ARRAYS.generic_ai_image_selectors,
-  urlCanonicalRules: CANONICAL_SELECTOR_ARRAYS.url_canonical_rules,
+  urlCanonicalRules: CANONICAL_URL_RULES,
   browserTimeout: 60000,
   browserDelay: 3000,
 };

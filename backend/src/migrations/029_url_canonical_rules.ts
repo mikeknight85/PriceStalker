@@ -12,12 +12,22 @@ import { MigrationContext } from '../config/migrate';
  * preventing duplicate listings and keeping URLs clean without hardcoding
  * retailer-specific logic in core engine code.
  */
-export const up = async ({ context: pool }: { context: MigrationContext }) => {
-  const client = await pool.connect();
-  try {
-    await client.query('BEGIN');
+const SETTING_KEY = 'url_canonical_rules';
 
-    const defaultRules = JSON.stringify([
+/**
+ * The seeded value, shared by `up` and `down`.
+ *
+ * `down` removes the row only when it still holds exactly this. `up` inserts
+ * with ON CONFLICT DO NOTHING, so it never overwrites an existing value -- and
+ * an unconditional DELETE in `down` was therefore not its inverse: it deleted
+ * rules `up` had not written. Measured against Postgres 16, an admin who
+ * edited their rules in the admin UI and then rolled back lost them outright,
+ * and the next `up` reseeded the factory defaults over the gap.
+ *
+ * Leaving a diverged row in place on rollback is harmless -- an older image
+ * simply does not read the key -- while deleting hand-written rules is not.
+ */
+const DEFAULT_RULES = JSON.stringify([
       {
         domain_pattern: '(?:^|\\.)amazon\\..*',
         path_match: '(?:^|.*\\/)(?:dp|gp\\/product)\\/([A-Z0-9]{10})(?:\\/.*)?$',
@@ -42,15 +52,20 @@ export const up = async ({ context: pool }: { context: MigrationContext }) => {
         path_replacement: '/products/$1',
         description: 'Shopify collection path canonicalizer'
       }
-    ]);
+]);
+
+export const up = async ({ context: pool }: { context: MigrationContext }) => {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
 
     await client.query(
       `
       INSERT INTO system_settings (key, value, updated_at)
-      VALUES ('url_canonical_rules', $1, CURRENT_TIMESTAMP)
+      VALUES ($1, $2, CURRENT_TIMESTAMP)
       ON CONFLICT (key) DO NOTHING;
       `,
-      [defaultRules]
+      [SETTING_KEY, DEFAULT_RULES]
     );
 
     await client.query('COMMIT');
@@ -66,10 +81,17 @@ export const down = async ({ context: pool }: { context: MigrationContext }) => 
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    await client.query(`
+    // Exact text match, deliberately. A value the admin re-saved unchanged may
+    // serialise differently, and preserving a row in that case is the safe
+    // direction: the alternative deletes configuration this migration never
+    // wrote.
+    await client.query(
+      `
       DELETE FROM system_settings
-      WHERE key = 'url_canonical_rules';
-    `);
+      WHERE key = $1 AND value = $2;
+      `,
+      [SETTING_KEY, DEFAULT_RULES]
+    );
     await client.query('COMMIT');
   } catch (error) {
     await client.query('ROLLBACK');

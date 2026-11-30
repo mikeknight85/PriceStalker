@@ -240,6 +240,18 @@ export default function GlobalSelectorsSection() {
         outOfStockPhrases: parseList(settings.generic_out_of_stock_phrases),
         preOrderPhrases: parseList(settings.generic_pre_order_phrases),
         challengePhrases: parseList(settings.generic_challenge_phrases),
+        /*
+         * Preserved, not re-parsed. This resets the `selectors` scope, which
+         * does not include `url_canonical_rules` -- those are not selectors and
+         * sit in the `all` scope only. The response therefore carries no such
+         * key, and `parseRules(undefined)` returns `[]`, so parsing it here
+         * would blank the admin's canonicalization rules in the form and
+         * persist the empty array on the next Save.
+         */
+        urlCanonicalRules:
+          settings.url_canonical_rules !== undefined
+            ? parseRules(settings.url_canonical_rules)
+            : urlCanonicalRules,
       };
       setSavedData(newData);
       applySelectors(newData);

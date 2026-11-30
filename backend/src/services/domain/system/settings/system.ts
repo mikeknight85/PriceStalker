@@ -117,11 +117,25 @@ export class SystemSettingsService {
       DEFAULT_REFRESH_INTERVAL_SETTING_KEY,
     ];
 
+    /*
+     * Settings that belong to none of the three narrow scopes. They are still
+     * published as factory defaults, so `all` has to reach them or Reset to
+     * Defaults silently leaves them alone -- the invariant #264 asserts.
+     *
+     * URL canonicalization rules are not selectors, not phrases and not
+     * request tuning: they decide which URLs are the same product. A narrow
+     * scope of their own can be added when the admin UI groups them, rather
+     * than filing them under a heading they do not belong to.
+     */
+    const otherKeys = [
+      'url_canonical_rules',
+    ];
+
     let targetKeys: string[] = [];
     if (scope === 'selectors') targetKeys = selectorKeys;
     else if (scope === 'phrases') targetKeys = phraseKeys;
     else if (scope === 'network') targetKeys = networkKeys;
-    else targetKeys = [...selectorKeys, ...phraseKeys, ...networkKeys];
+    else targetKeys = [...selectorKeys, ...phraseKeys, ...networkKeys, ...otherKeys];
 
     const currentSettings = await systemSettingsRepository.getAll();
     const resetKeys: string[] = [];

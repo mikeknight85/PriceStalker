@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
-import { Pool } from 'pg';
+import { Pool, type PoolClient } from 'pg';
+import { acquireSchemaLock, releaseSchemaLock } from './helpers/schema-lock';
 
 /**
  * Every hand-numbered parameter in `retailerMutationRepository.upsert` binds to
@@ -36,6 +37,7 @@ const connectionString = process.env.TEST_DATABASE_URL;
 
 describe.skipIf(!connectionString)('retailer_configs upsert parameter binding', () => {
   let pool: Pool;
+  let lock: PoolClient | undefined;
   let upsertWith: (config: Record<string, unknown>, client?: unknown) => Promise<any>;
   /** Always executed against this test's pool, not the repository's module one. */
   const upsert = (config: Record<string, unknown>) => upsertWith(config, pool);
@@ -44,13 +46,17 @@ describe.skipIf(!connectionString)('retailer_configs upsert parameter binding', 
 
   beforeAll(async () => {
     pool = new Pool({ connectionString });
+    // Serialised against the other integration files; see helpers/schema-lock.
+    lock = await acquireSchemaLock(pool);
     ({ retailerMutationRepository: { upsert: upsertWith } } = await import(
       '../../src/services/domain/retailer/repositories/retailer-mutation.repository'
     ) as any);
   });
 
   afterAll(async () => {
+    // Released before the pool closes, or the unlock has no connection.
     await pool.query('DELETE FROM retailer_configs WHERE domain = $1', [DOMAIN]);
+    await releaseSchemaLock(lock);
     await pool.end();
   });
 
