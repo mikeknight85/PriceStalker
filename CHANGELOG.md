@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The notification provider test suite no longer fails roughly one run in a
+  thousand. The check that an unavailable alert does not report a bogus `404`
+  matched the substring anywhere on the wire, and Discord's payload embeds an
+  ISO timestamp -- so a clock landing on `.404Z` failed it. The assertion is
+  now word-bounded, which still catches a real `404` in the rendered reason.
+
 - A heuristic (non-AI) re-map no longer deletes the parts of a retailer's
   configuration it did not rediscover (#318). `retailer_configs` updates are
   gated on presence rather than emptiness -- a field in the payload replaces the
