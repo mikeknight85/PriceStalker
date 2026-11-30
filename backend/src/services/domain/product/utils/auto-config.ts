@@ -74,7 +74,13 @@ export async function runAutoRetailerConfig(params: {
       } else if (winningMethod === 'member-price') {
         targetArrayName = 'member_price_selectors';
         targetArray = memberPriceSelectors;
-      } else if (winningMethod === 'preorder-price') {
+      } else if (winningMethod === 'pre-order-price') {
+        // Two hyphens. `ExtractionMethod` spells it 'pre-order-price', so the
+        // old 'preorder-price' never matched and every winning or
+        // user-confirmed pre-order selector fell through to the default below
+        // -- learning it as a *standard* price selector, which made the
+        // pre-order price the product's normal price on the next scrape
+        // (issue #308).
         targetArrayName = 'pre_order_price_selectors';
         targetArray = preOrderPriceSelectors;
       } else if (winningMethod === 'original-price') {

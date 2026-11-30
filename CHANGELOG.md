@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A winning pre-order price selector is now learned as a pre-order selector
+  instead of a standard one (#308). `auto-config.ts` compared the winning method
+  against `'preorder-price'` while the type spells it `'pre-order-price'`, so the
+  branch was dead and the selector fell through to `price_selectors`. A selector
+  there is a standard price rule that outranks the global defaults, so the next
+  scrape of that retailer read the pre-order price as the product's normal price,
+  for every product on the domain.
+- The out-of-stock price guardrail now judges the price that actually won
+  arbitration rather than the consensus group that lost it (#308). When consensus
+  failed and AI or the anchor price chose a candidate, the corroboration test
+  still used the pre-arbitration group's sources: an uncorroborated json-ld price
+  inherited another group's corroboration and survived the guardrail that exists
+  to stop exactly that, while a well-corroborated price could be nullified for
+  inheriting a single-source group. Arbitration runs precisely when consensus
+  failed, which is when the test matters most.
+
 ### Added
 
 - Combined Product View (`/items/$itemId`): dedicated canonical product page

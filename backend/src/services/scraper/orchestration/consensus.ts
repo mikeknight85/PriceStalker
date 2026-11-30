@@ -143,6 +143,23 @@ export async function runConsensusPhase(
     
     if (arbResult.price) result.price = arbResult.price;
     if (arbResult.selectedMethod) result.selectedMethod = arbResult.selectedMethod;
+
+    // Re-derive the sources behind the price that actually won (issue #308).
+    //
+    // `winningGroupSources` still held the pre-arbitration consensus group, so
+    // the guardrails below graded a different candidate's evidence -- the exact
+    // mistake the preference branch above fixes for its own path. Arbitration
+    // runs when consensus failed, which is when the corroboration test matters
+    // most, and it could read either way: a lone arbitrated price inheriting a
+    // two-source group looked corroborated, while a well-corroborated one
+    // inheriting a single-source group did not.
+    if (arbResult.price) {
+      winningGroupSources = new Set(
+        allCandidates
+          .filter(c => pricesMatch(c.price, arbResult.price!.price))
+          .map(c => `${c.method}:${c.selector || ''}`)
+      );
+    }
     if (arbResult.aiStatus) result.aiStatus = arbResult.aiStatus;
     if (arbResult.needsReview) result.needsReview = arbResult.needsReview;
     if (arbResult.reviewReason) result.reviewReason = arbResult.reviewReason;
