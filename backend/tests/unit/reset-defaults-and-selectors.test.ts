@@ -117,6 +117,43 @@ describe('SystemSettingsService resetToDefaults Scoping', () => {
     expect(unreachable, 'published defaults no reset scope can restore').toEqual([]);
   });
 
+  /*
+   * The `searxng_engines` serialiser normalises on write (#287). Found by
+   * mutation: dropping the lowercase/trim and dropping the empty-entry filter
+   * each left every test green, in this file and in the branch's own, because
+   * nothing asserted the stored form -- only that a configured value reaches
+   * SearXNG unchanged.
+   *
+   * It matters because SearXNG engine names are lowercase. "Google" is not an
+   * engine, so an admin typing it would get silence from that engine rather
+   * than an error, and an empty entry from a trailing comma puts a nameless
+   * engine in the query string.
+   */
+  describe('searxng_engines is normalised on write', () => {
+    const storedValueFor = async (input: string) => {
+      const service = new SystemSettingsService();
+      mockClient.query.mockClear();
+      await service.updateSettings({ searxng_engines: input }, 1);
+      const call = mockClient.query.mock.calls.find(
+        (c: any[]) => typeof c[0] === 'string' && c[0].includes('INSERT INTO system_settings')
+      );
+      return call?.[1]?.[1];
+    };
+
+    it('lowercases and trims each engine', async () => {
+      expect(await storedValueFor('  Google , BING ,DuckDuckGo  ')).toBe('google,bing,duckduckgo');
+    });
+
+    it('drops empty entries from stray commas', async () => {
+      expect(await storedValueFor('google,,bing,')).toBe('google,bing');
+      expect(await storedValueFor(' , , ')).toBe('');
+    });
+
+    it('stores an empty string for no engines, meaning inherit the instance', async () => {
+      expect(await storedValueFor('')).toBe('');
+    });
+  });
+
   it('resets selectors scope without resetting network or phrases', async () => {
     const service = new SystemSettingsService();
     const { settings, reset_count } = await service.resetToDefaults('selectors', 1);
