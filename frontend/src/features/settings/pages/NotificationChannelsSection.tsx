@@ -49,6 +49,7 @@ interface ChannelSettings {
   pushover_message_template: string;
   ntfy_server_url: string;
   ntfy_topic: string;
+  ntfy_username: string;
   ntfy_password: string;
   ntfy_enabled: boolean;
   ntfy_message_template: string;
@@ -72,16 +73,37 @@ interface ChannelSettings {
   webhook_enabled: boolean;
 }
 
-const channelFields: Record<string, (keyof ChannelSettings)[]> = {
+/**
+ * Which draft fields belong to which channel card.
+ *
+ * Exported for `notificationChannelFields.test.ts`, which asserts that every
+ * field in the draft appears here exactly once. A field missing from this map
+ * is editable but invisible to `isChannelDirty`, so its card never goes dirty
+ * and Save stays disabled -- the user types a value and cannot keep it. That is
+ * how the ntfy username could have been added and still not worked (#317).
+ */
+export const channelFields: Record<string, (keyof ChannelSettings)[]> = {
   telegram: ['telegram_bot_token', 'telegram_chat_id', 'telegram_enabled', 'telegram_message_template'],
   discord: ['discord_webhook_url', 'discord_enabled', 'discord_message_template'],
   pushover: ['pushover_user_key', 'pushover_app_token', 'pushover_enabled', 'pushover_message_template'],
-  ntfy: ['ntfy_server_url', 'ntfy_topic', 'ntfy_password', 'ntfy_enabled', 'ntfy_message_template'],
+  ntfy: ['ntfy_server_url', 'ntfy_topic', 'ntfy_username', 'ntfy_password', 'ntfy_enabled', 'ntfy_message_template'],
   gotify: ['gotify_url', 'gotify_app_token', 'gotify_enabled', 'gotify_message_template'],
   apprise: ['apprise_url', 'apprise_config_key', 'apprise_urls', 'apprise_tag', 'apprise_enabled', 'apprise_message_template'],
   email: ['email_enabled', 'email_to', 'email_subject_template', 'email_body_template'],
   webhook: ['webhook_url', 'webhook_headers', 'webhook_payload_template', 'webhook_enabled'],
 };
+
+/** A blank draft. Exported so the field-coverage test can enumerate the keys. */
+export const emptyChannelSettings = (): ChannelSettings => ({
+  telegram_bot_token: '', telegram_chat_id: '', telegram_enabled: false, telegram_message_template: '',
+  discord_webhook_url: '', discord_enabled: false, discord_message_template: '',
+  pushover_user_key: '', pushover_app_token: '', pushover_enabled: false, pushover_message_template: '',
+  ntfy_server_url: '', ntfy_topic: '', ntfy_username: '', ntfy_password: '', ntfy_enabled: false, ntfy_message_template: '',
+  gotify_url: '', gotify_app_token: '', gotify_enabled: false, gotify_message_template: '',
+  apprise_url: '', apprise_config_key: '', apprise_urls: '', apprise_tag: '', apprise_enabled: false, apprise_message_template: '',
+  email_enabled: false, email_to: '', email_subject_template: '', email_body_template: '',
+  webhook_url: '', webhook_headers: '', webhook_payload_template: '', webhook_enabled: false
+});
 
 export default function NotificationChannelsSection() {
   const { showToast } = useToast();
@@ -90,16 +112,7 @@ export default function NotificationChannelsSection() {
   const [isTesting, setIsTesting] = useState<string | null>(null);
 
   const [savedSettings, setSavedSettings] = useState<ChannelSettings | null>(null);
-  const [draftSettings, setDraftSettings] = useState<ChannelSettings>({
-    telegram_bot_token: '', telegram_chat_id: '', telegram_enabled: false, telegram_message_template: '',
-    discord_webhook_url: '', discord_enabled: false, discord_message_template: '',
-    pushover_user_key: '', pushover_app_token: '', pushover_enabled: false, pushover_message_template: '',
-    ntfy_server_url: '', ntfy_topic: '', ntfy_password: '', ntfy_enabled: false, ntfy_message_template: '',
-    gotify_url: '', gotify_app_token: '', gotify_enabled: false, gotify_message_template: '',
-    apprise_url: '', apprise_config_key: '', apprise_urls: '', apprise_tag: '', apprise_enabled: false, apprise_message_template: '',
-    email_enabled: false, email_to: '', email_subject_template: '', email_body_template: '',
-    webhook_url: '', webhook_headers: '', webhook_payload_template: '', webhook_enabled: false
-  });
+  const [draftSettings, setDraftSettings] = useState<ChannelSettings>(emptyChannelSettings);
 
   /*
    * Which credentials the API reports stored. They are never returned, so this
@@ -151,6 +164,7 @@ export default function NotificationChannelsSection() {
         pushover_message_template: s.pushover_message_template || '',
         ntfy_server_url: s.ntfy_server_url || '',
         ntfy_topic: s.ntfy_topic || '',
+        ntfy_username: s.ntfy_username || '',
         ntfy_password: s.ntfy_password || '',
         ntfy_enabled: !!s.ntfy_enabled,
         ntfy_message_template: s.ntfy_message_template || '',
@@ -361,7 +375,24 @@ export default function NotificationChannelsSection() {
             <label>Topic</label>
             <input type="text" className="form-control" value={draftSettings.ntfy_topic} onChange={e => handleUpdateField('ntfy_topic', e.target.value)} placeholder="my_secret_topic" />
           </div>
-          <SecretField id="ntfy-access-token" label="Access Token (Optional)" isSet={secretFlags.ntfy_password} value={draftSettings.ntfy_password} onChange={value => handleUpdateField('ntfy_password', value)} placeholder="tk_..." />
+          {/*
+            ntfy has two auth modes and the provider picks between them by
+            whether a username is present: username + password sends Basic,
+            password alone sends Bearer. Without a username field the Basic
+            path was unreachable from the app, so anyone whose ntfy server
+            wants an account rather than a token filled their password into
+            "Access Token", got `Authorization: Bearer <password>`, and saw it
+            rejected with nothing to explain why (issue #317).
+          */}
+          <div className="form-group">
+            <label>Username (Optional)</label>
+            <input type="text" className="form-control" autoComplete="off" value={draftSettings.ntfy_username} onChange={e => handleUpdateField('ntfy_username', e.target.value)} placeholder="Leave empty when using an access token" />
+          </div>
+          <SecretField id="ntfy-access-token" label="Access Token or Password (Optional)" isSet={secretFlags.ntfy_password} value={draftSettings.ntfy_password} onChange={value => handleUpdateField('ntfy_password', value)} placeholder="tk_... or your account password" />
+          <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', marginTop: '0.5rem' }}>
+            Leave the username empty to authenticate with an access token. Fill both in to use
+            username and password, which a self-hosted ntfy behind basic auth expects.
+          </div>
           <div className="form-group">
             <label>Message Template</label>
             <textarea className="form-control" style={{ height: '80px', fontSize: '0.8rem' }} value={draftSettings.ntfy_message_template} onChange={e => handleUpdateField('ntfy_message_template', e.target.value)} placeholder="Optional custom template..." />

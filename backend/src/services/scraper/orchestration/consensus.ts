@@ -3,6 +3,7 @@ import { findPriceConsensus } from '../extractors/prices';
 import { selectPreferredCandidate } from '../arbitrators/preference';
 import { pricesMatch } from '../arbitrators/utils';
 import { performArbitration } from '../arbitration';
+import { PRICE_DRIFT_LOWER, PRICE_DRIFT_UPPER } from '../../../utils/scraping/price/constants';
 
 export interface ConsensusOptions {
   url: string;
@@ -64,7 +65,7 @@ export async function runConsensusPhase(
   // pure arbitration function and reordering its priority paths; putting it in
   // extraction would have meant a preference could not express "the JSON-LD
   // one, not the deal one" at all.
-  const preference = selectPreferredCandidate(allCandidates, preferredMethod);
+  const preference = selectPreferredCandidate(allCandidates, preferredMethod, anchorPrice);
 
   if (preference.status === 'secondary') {
     extractionSteps.push(
@@ -142,6 +143,23 @@ export async function runConsensusPhase(
     
     if (arbResult.price) result.price = arbResult.price;
     if (arbResult.selectedMethod) result.selectedMethod = arbResult.selectedMethod;
+
+    // Re-derive the sources behind the price that actually won (issue #308).
+    //
+    // `winningGroupSources` still held the pre-arbitration consensus group, so
+    // the guardrails below graded a different candidate's evidence -- the exact
+    // mistake the preference branch above fixes for its own path. Arbitration
+    // runs when consensus failed, which is when the corroboration test matters
+    // most, and it could read either way: a lone arbitrated price inheriting a
+    // two-source group looked corroborated, while a well-corroborated one
+    // inheriting a single-source group did not.
+    if (arbResult.price) {
+      winningGroupSources = new Set(
+        allCandidates
+          .filter(c => pricesMatch(c.price, arbResult.price!.price))
+          .map(c => `${c.method}:${c.selector || ''}`)
+      );
+    }
     if (arbResult.aiStatus) result.aiStatus = arbResult.aiStatus;
     if (arbResult.needsReview) result.needsReview = arbResult.needsReview;
     if (arbResult.reviewReason) result.reviewReason = arbResult.reviewReason;
@@ -204,7 +222,7 @@ export async function runConsensusPhase(
       // where the unit price belonged -- passed unchallenged while the same
       // magnitude of error downward was caught.
       const isExtremeDrift = !!anchorPrice &&
-        (resolvedPrice < anchorPrice * 0.5 || resolvedPrice > anchorPrice * 2.5);
+        (resolvedPrice < anchorPrice * PRICE_DRIFT_LOWER || resolvedPrice > anchorPrice * PRICE_DRIFT_UPPER);
       
       if (!isHighConfidence || isJsonLdWithoutCorroboration || isExtremeDrift) {
         let reason = '';

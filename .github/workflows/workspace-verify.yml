@@ -6,6 +6,39 @@ on:
 jobs:
   verify:
     runs-on: ubuntu-latest
+
+    # A real Postgres, because some invariants are invisible without one.
+    #
+    # The upsert in `retailer-mutation.repository.ts` numbers its parameters by
+    # hand, and new fields are appended to "the next two free slots". Two
+    # branches developed in parallel both append to the same slots, and nothing
+    # catches it: the query is a template string, the bindings are a positional
+    # array, so `tsc` sees nothing wrong, and every unit test mocks the
+    # repository. That exact collision reached a merge in #298, where it would
+    # have shipped a "Re-map on next scrape" toggle that could not be ticked --
+    # past a clean typecheck and 1,775 passing tests.
+    #
+    # Postgres 16 to match production (see deploy/swarm-stack.yml).
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: pricestalker_verify
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    env:
+      # Consumed by the migration step below and by the tests in
+      # backend/tests/integration, which skip when it is absent.
+      TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/pricestalker_verify
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6
@@ -29,11 +62,22 @@ jobs:
       - name: Build all workspaces
         run: pnpm run build:all
 
+      # Every migration, against a database that has never seen them. CLAUDE.md
+      # asks for this before committing; until now nothing enforced it, and a
+      # bad query fails at runtime rather than at `tsc`.
+      - name: Apply migrations to a fresh database
+        run: pnpm --filter pricestalker-backend run db:migrate:dev
+        env:
+          DATABASE_URL: ${{ env.TEST_DATABASE_URL }}
+
       - name: Run backend tests
-        run: pnpm --filter pricestalker-backend exec vitest run
+        run: pnpm --filter pricestalker-backend test
 
       - name: Run frontend unit tests
         run: pnpm --filter pricestalker-frontend test
+
+      - name: Run MCP server tests
+        run: pnpm --filter pricestalker-mcp test
 
       - name: Install Playwright Chromium
         run: pnpm --filter pricestalker-frontend exec playwright install --with-deps chromium

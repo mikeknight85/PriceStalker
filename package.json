@@ -13,26 +13,36 @@
   "workspaces": [
     "frontend",
     "backend",
-    "scraper"
+    "scraper",
+    "mcp"
   ],
   "scripts": {
     "install:all": "pnpm install",
     "build:backend": "pnpm --filter pricestalker-backend run build",
     "build:frontend": "pnpm --filter pricestalker-frontend run build",
     "build:scraper": "pnpm --filter stealth-scraper run build",
-    "build:all": "pnpm run build:backend && pnpm run build:frontend && pnpm run build:scraper",
+    "build:mcp": "pnpm --filter pricestalker-mcp run build",
+    "build:all": "pnpm run build:backend && pnpm run build:frontend && pnpm run build:scraper && pnpm run build:mcp",
     "start:backend": "pnpm --filter pricestalker-backend start",
     "start:frontend": "pnpm --filter pricestalker-frontend run dev",
+    "start:mcp": "pnpm --filter pricestalker-mcp start",
     "db:migrate": "pnpm --filter pricestalker-backend run db:migrate",
     "db:migrate:dev": "pnpm --filter pricestalker-backend run db:migrate:dev",
     "reset-password": "pnpm --filter pricestalker-backend run reset-password",
     "test:dev-env": "node --test scripts/create-local-env.test.mjs",
     "tree": "pnpm dlx tree-node-cli -I \"node_modules|build|dist|\\.git|\\.js\\.map|\\.d\\.ts\" -a",
+    "test:backend": "pnpm --filter pricestalker-backend test",
+    "test:frontend": "pnpm --filter pricestalker-frontend test",
+    "test:scraper": "pnpm --filter stealth-scraper test",
+    "test:mcp": "pnpm --filter pricestalker-mcp test",
+    "test:routes": "pnpm --filter pricestalker-frontend run test:routes",
+    "test:all": "pnpm run test:backend && pnpm run test:frontend && pnpm run test:scraper && pnpm run test:mcp",
     "lint": "node scripts/check-no-emoji.mjs",
     "reset-password:dev": "pnpm --filter pricestalker-backend run reset-password:dev"
   },
   "devDependencies": {
-    "@mermaid-js/mermaid-cli": "^11.12.0"
+    "@mermaid-js/mermaid-cli": "^11.12.0",
+    "@vitest/coverage-v8": "4.1.10"
   },
-  "version": "2.2.0-beta.3"
+  "version": "2.2.0"
 }

@@ -4,6 +4,7 @@ import { useToast } from '../../../../context/ToastContext';
 import LoadingSpinner from '../../../../components/LoadingSpinner';
 import CollapsibleCard from '../../../../components/CollapsibleCard';
 import ToggleSwitch from '../../../../components/ToggleSwitch';
+import ConfirmationModal from '../../../../components/ConfirmationModal';
 import {
   UnifiedSelectorManager,
   SettingsCacheNotice,
@@ -11,10 +12,12 @@ import {
   PriorityNote,
   FieldHelp
 } from '../../components';
+import UrlCanonicalRulesSection from './UrlCanonicalRulesSection';
 import Icon from '../../../../components/Icon';
 import { queryClient } from '../../../../api/queryClient';
 import { adminSystemSettingsQuery, queryKeys } from '../../../../api/queries';
 import { useExpandedSections } from '../../../../hooks';
+import { UrlCanonicalRule } from '../../../../types/api';
 
 interface SavedSelectors {
   priceSelectors: string[];
@@ -32,16 +35,28 @@ interface SavedSelectors {
   outOfStockPhrases: string[];
   preOrderPhrases: string[];
   challengePhrases: string[];
+  urlCanonicalRules: UrlCanonicalRule[];
 }
 
 const parseList = (val?: string | null): string[] => {
   try { return JSON.parse(val || '[]'); } catch { return []; }
 };
 
+const parseRules = (val?: string | null): UrlCanonicalRule[] => {
+  try {
+    const parsed = JSON.parse(val || '[]');
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+};
+
 export default function GlobalSelectorsSection() {
   const { showToast } = useToast();
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
+  const [isResetting, setIsResetting] = useState(false);
+  const [showResetModal, setShowResetModal] = useState(false);
   const [savedData, setSavedData] = useState<SavedSelectors | null>(null);
 
   // Global Selector states
@@ -66,6 +81,9 @@ export default function GlobalSelectorsSection() {
   const [globalPreOrderPhrases, setGlobalPreOrderPhrases] = useState<string[]>([]);
   const [globalChallengePhrases, setGlobalChallengePhrases] = useState<string[]>([]);
 
+  // URL Canonicalization state
+  const [urlCanonicalRules, setUrlCanonicalRules] = useState<UrlCanonicalRule[]>([]);
+
   const applySelectors = (data: SavedSelectors) => {
     setGlobalPriceSelectors(data.priceSelectors);
     setGlobalDealPriceSelectors(data.dealPriceSelectors);
@@ -82,9 +100,11 @@ export default function GlobalSelectorsSection() {
     setGlobalOutOfStockPhrases(data.outOfStockPhrases);
     setGlobalPreOrderPhrases(data.preOrderPhrases);
     setGlobalChallengePhrases(data.challengePhrases);
+    setUrlCanonicalRules(data.urlCanonicalRules || []);
   };
 
   const { expandedSections, toggleSection } = useExpandedSections({
+    sys_url_canonical: false,
     sys_sel_price: false,
     sys_sel_deal: false,
     sys_sel_member: false,
@@ -127,6 +147,7 @@ export default function GlobalSelectorsSection() {
         outOfStockPhrases: parseList(settings.generic_out_of_stock_phrases),
         preOrderPhrases: parseList(settings.generic_pre_order_phrases),
         challengePhrases: parseList(settings.generic_challenge_phrases),
+        urlCanonicalRules: parseRules(settings.url_canonical_rules),
       };
 
       applySelectors(data);
@@ -154,6 +175,7 @@ export default function GlobalSelectorsSection() {
     outOfStockPhrases: globalOutOfStockPhrases,
     preOrderPhrases: globalPreOrderPhrases,
     challengePhrases: globalChallengePhrases,
+    urlCanonicalRules,
   };
 
   const isDirty = Boolean(
@@ -179,6 +201,7 @@ export default function GlobalSelectorsSection() {
         generic_pre_order_phrases: JSON.stringify(globalPreOrderPhrases),
         generic_challenge_phrases: JSON.stringify(globalChallengePhrases),
         prefer_jsonld_image: preferJsonLdImage,
+        url_canonical_rules: JSON.stringify(urlCanonicalRules),
       };
 
       const updated = await AdminSystemService.updateSystemSettings(payload);
@@ -189,6 +212,53 @@ export default function GlobalSelectorsSection() {
       showToast('Failed to save extraction rules', 'error');
     } finally {
       setIsSaving(false);
+    }
+  };
+
+  const handleResetDefaults = async () => {
+    setIsResetting(true);
+    try {
+      const res = await AdminSystemService.resetSystemSettings('selectors');
+      const settings = res.settings;
+      const resetCount = res.reset_count;
+      showToast(`Reset ${resetCount} global selector settings to canonical defaults`, 'success');
+      setShowResetModal(false);
+      queryClient.invalidateQueries({ queryKey: queryKeys.adminSystemSettings });
+      const newData: SavedSelectors = {
+        priceSelectors: parseList(settings.generic_price_selectors),
+        dealPriceSelectors: parseList(settings.generic_deal_price_selectors),
+        memberPriceSelectors: parseList(settings.generic_member_price_selectors),
+        originalPriceSelectors: parseList(settings.generic_original_price_selectors),
+        preOrderPriceSelectors: parseList(settings.generic_pre_order_price_selectors),
+        nameSelectors: parseList(settings.generic_name_selectors),
+        retailerNameSelectors: parseList(settings.generic_retailer_name_selectors),
+        imageSelectors: parseList(settings.generic_image_selectors),
+        stockSelectors: parseList(settings.generic_stock_selectors),
+        exclusionSelectors: parseList(settings.generic_exclusion_selectors),
+        preferJsonLdImage: settings.prefer_jsonld_image === true || settings.prefer_jsonld_image === 'true',
+        inStockPhrases: parseList(settings.generic_in_stock_phrases),
+        outOfStockPhrases: parseList(settings.generic_out_of_stock_phrases),
+        preOrderPhrases: parseList(settings.generic_pre_order_phrases),
+        challengePhrases: parseList(settings.generic_challenge_phrases),
+        /*
+         * Preserved, not re-parsed. This resets the `selectors` scope, which
+         * does not include `url_canonical_rules` -- those are not selectors and
+         * sit in the `all` scope only. The response therefore carries no such
+         * key, and `parseRules(undefined)` returns `[]`, so parsing it here
+         * would blank the admin's canonicalization rules in the form and
+         * persist the empty array on the next Save.
+         */
+        urlCanonicalRules:
+          settings.url_canonical_rules !== undefined
+            ? parseRules(settings.url_canonical_rules)
+            : urlCanonicalRules,
+      };
+      setSavedData(newData);
+      applySelectors(newData);
+    } catch (err: any) {
+      showToast(err.message || 'Failed to reset settings', 'error');
+    } finally {
+      setIsResetting(false);
     }
   };
 
@@ -231,6 +301,18 @@ export default function GlobalSelectorsSection() {
       </p>
 
       <SettingsCacheNotice />
+
+      <RuleGroup
+        title="URL Canonicalization"
+        description="Rewrite product URLs into clean, deduplicated canonical forms (stripping localized title slugs and tracking paths)."
+      >
+        <UrlCanonicalRulesSection
+          rules={urlCanonicalRules}
+          onChange={setUrlCanonicalRules}
+          isExpanded={expandedSections.sys_url_canonical}
+          onToggle={toggleSection}
+        />
+      </RuleGroup>
 
       <RuleGroup
         title="Product information"
@@ -352,8 +434,17 @@ export default function GlobalSelectorsSection() {
         <button
           type="button"
           className="btn btn-secondary"
+          onClick={() => setShowResetModal(true)}
+          disabled={isSaving || isResetting}
+          style={{ marginRight: 'auto' }}
+        >
+          Reset to Defaults
+        </button>
+        <button
+          type="button"
+          className="btn btn-secondary"
           onClick={() => savedData && applySelectors(savedData)}
-          disabled={!isDirty || isSaving}
+          disabled={!isDirty || isSaving || isResetting}
         >
           Cancel
         </button>
@@ -361,11 +452,22 @@ export default function GlobalSelectorsSection() {
           type="button"
           className="btn btn-primary"
           onClick={handleSaveSelectors}
-          disabled={!isDirty || isSaving}
+          disabled={!isDirty || isSaving || isResetting}
         >
           {isSaving ? 'Saving...' : 'Save'}
         </button>
       </div>
+
+      <ConfirmationModal
+        isOpen={showResetModal}
+        title="Reset Global Selectors to Defaults"
+        message="This will restore all global selectors to canonical tuned defaults. Any custom selectors you have configured here will be overwritten. Proceed?"
+        confirmText={isResetting ? 'Resetting...' : 'Reset to Defaults'}
+        onConfirm={handleResetDefaults}
+        onClose={() => setShowResetModal(false)}
+        isDanger={true}
+        isLoading={isResetting}
+      />
     </div>
   );
 }

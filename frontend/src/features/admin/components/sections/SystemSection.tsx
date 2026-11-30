@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { AdminSystemService } from '../../services/AdminSystemService';
 import { SystemSettings, TelemetryStatusResponse } from '../../../../types/api';
 import { useToast } from '../../../../context/ToastContext';
@@ -6,7 +6,9 @@ import { apiErrorMessage } from '../../../../api/error';
 import LoadingSpinner from '../../../../components/LoadingSpinner';
 import CollapsibleCard from '../../../../components/CollapsibleCard';
 import ToggleSwitch from '../../../../components/ToggleSwitch';
+import ConfirmationModal from '../../../../components/ConfirmationModal';
 import Icon from '../../../../components/Icon';
+import { GROUPED_PRESET_USER_AGENTS, diagnoseRetailerUserAgent } from '../constants';
 import { queryClient } from '../../../../api/queryClient';
 import { adminSystemSettingsQuery, queryKeys } from '../../../../api/queries';
 import { useExpandedSections } from '../../../../hooks';
@@ -22,6 +24,12 @@ export default function SystemSection() {
   const [isLoading, setIsLoading] = useState(true);
   const [isSavingAdmin, setIsSavingAdmin] = useState(false);
   const [isTestingSearXNG, setIsTestingSearXNG] = useState(false);
+  const [enableProxy, setEnableProxy] = useState<boolean>(false);
+  const [showBrowserProxyOverride, setShowBrowserProxyOverride] = useState<boolean>(false);
+  const cachedProxyRef = useRef<string>('');
+  const cachedBrowserProxyRef = useRef<string>('');
+  const [isResetting, setIsResetting] = useState(false);
+  const [showResetModal, setShowResetModal] = useState(false);
 
   const { expandedSections, toggleSection } = useExpandedSections({
     sys_network: false,
@@ -47,6 +55,12 @@ export default function SystemSection() {
       setSavedSettings(res);
       setSystemSettings(res);
       setTelemetryStatus(tel);
+      const hasProxy = Boolean(res?.scraper_proxy || res?.http_proxy_all === true || res?.http_proxy_all === 'true');
+      setEnableProxy(hasProxy);
+      if (res?.scraper_proxy) cachedProxyRef.current = res.scraper_proxy;
+      const hasOverride = Boolean(res?.remote_scraper_proxy);
+      setShowBrowserProxyOverride(hasOverride);
+      if (res?.remote_scraper_proxy) cachedBrowserProxyRef.current = res.remote_scraper_proxy;
     } catch {
       showToast('Failed to load system settings', 'error');
     } finally {
@@ -93,8 +107,33 @@ export default function SystemSection() {
       setSavedSettings(res);
       setSystemSettings(res);
       queryClient.setQueryData(queryKeys.adminSystemSettings, res);
+      const hasProxy = Boolean(res?.scraper_proxy || res?.http_proxy_all === true || res?.http_proxy_all === 'true');
+      setEnableProxy(hasProxy);
+      if (res?.scraper_proxy) cachedProxyRef.current = res.scraper_proxy;
+      const hasOverride = Boolean(res?.remote_scraper_proxy);
+      setShowBrowserProxyOverride(hasOverride);
+      if (res?.remote_scraper_proxy) cachedBrowserProxyRef.current = res.remote_scraper_proxy;
       showToast('Admin settings saved', 'success');
     } catch { showToast('Save failed', 'error'); } finally { setIsSavingAdmin(false); }
+  };
+
+  const handleResetSystemDefaults = async () => {
+    setIsResetting(true);
+    try {
+      const res = await AdminSystemService.resetSystemSettings('all');
+      const settings = res.settings;
+      const resetCount = res.reset_count;
+      showToast(`Reset ${resetCount} system settings to defaults`, 'success');
+      setShowResetModal(false);
+      queryClient.setQueryData(queryKeys.adminSystemSettings, settings);
+      setSavedSettings(settings);
+      setSystemSettings(settings);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Failed to reset system settings';
+      showToast(msg, 'error');
+    } finally {
+      setIsResetting(false);
+    }
   };
 
   if (isLoading) return <LoadingSpinner centered />;
@@ -105,7 +144,91 @@ export default function SystemSection() {
         <h2 className="settings-card-title">Core System Settings</h2>
       
       <CollapsibleCard title="Network & Integration" leadingIcon={<Icon name="globe" />} id="sys_network" isExpanded={expandedSections.sys_network} onToggle={toggleSection}>
-        <div className="form-group"><label>Proxy URL/Port</label><input type="text" className="form-control" value={systemSettings?.scraper_proxy || ''} onChange={e => setSystemSettings(s => s ? { ...s, scraper_proxy: e.target.value } : null)} placeholder="http://proxy:port" /></div>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: enableProxy ? '0.75rem' : '1.25rem', background: 'var(--background)', padding: '0.75rem', borderRadius: '0.5rem' }}>
+          <div>
+            <div style={{ fontWeight: 600, fontSize: '0.875rem' }}>Enable Proxy</div>
+            <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '0.25rem' }}>
+              Route scraping requests through a proxy to bypass datacenter IP blocks.
+            </div>
+          </div>
+          <ToggleSwitch
+            active={enableProxy}
+            onToggle={() => {
+              if (enableProxy) {
+                if (systemSettings?.scraper_proxy) {
+                  cachedProxyRef.current = systemSettings.scraper_proxy;
+                }
+                setEnableProxy(false);
+                setShowBrowserProxyOverride(false);
+                setSystemSettings(s => s ? { ...s, scraper_proxy: '', remote_scraper_proxy: '', http_proxy_all: false } : null);
+              } else {
+                setEnableProxy(true);
+                setSystemSettings(s => s ? { ...s, scraper_proxy: cachedProxyRef.current || s.scraper_proxy || '', http_proxy_all: true } : null);
+              }
+            }}
+          />
+        </div>
+
+        {enableProxy && (
+          <div style={{ marginBottom: '1.25rem', paddingLeft: '0.25rem', paddingRight: '0.25rem' }}>
+            <div className="form-group" style={{ marginBottom: '0.75rem' }}>
+              <label>Proxy URL / Port</label>
+              <input
+                type="text"
+                className="form-control"
+                value={systemSettings?.scraper_proxy || ''}
+                onChange={e => setSystemSettings(s => s ? { ...s, scraper_proxy: e.target.value } : null)}
+                placeholder="http://proxy:port"
+              />
+              <small style={{ color: 'var(--text-muted)' }}>
+                Default proxy used for HTTP price checks and remote browser scraper sessions.
+              </small>
+            </div>
+
+            <div style={{ marginTop: '0.75rem' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: 'var(--surface-raised, rgba(255, 255, 255, 0.03))', padding: '0.625rem 0.75rem', borderRadius: '0.375rem', border: '1px solid var(--border)' }}>
+                <div>
+                  <div style={{ fontWeight: 500, fontSize: '0.8125rem' }}>Use a separate proxy for Browser Scraper</div>
+                  <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', marginTop: '0.125rem' }}>
+                    Optional override for the remote browser container when JavaScript rendering is required.
+                  </div>
+                </div>
+                <ToggleSwitch
+                  active={showBrowserProxyOverride}
+                  onToggle={() => {
+                    if (showBrowserProxyOverride) {
+                      if (systemSettings?.remote_scraper_proxy) {
+                        cachedBrowserProxyRef.current = systemSettings.remote_scraper_proxy;
+                      }
+                      setShowBrowserProxyOverride(false);
+                      setSystemSettings(s => s ? { ...s, remote_scraper_proxy: '' } : null);
+                    } else {
+                      setShowBrowserProxyOverride(true);
+                      setSystemSettings(s => s ? { ...s, remote_scraper_proxy: cachedBrowserProxyRef.current || s.remote_scraper_proxy || '' } : null);
+                    }
+                  }}
+                />
+              </div>
+
+              {showBrowserProxyOverride && (
+                <div className="form-group" style={{ marginTop: '0.75rem', paddingLeft: '0.25rem', paddingRight: '0.25rem' }}>
+                  <label>Browser Scraper Proxy Override</label>
+                  <input
+                    type="text"
+                    className="form-control"
+                    value={systemSettings?.remote_scraper_proxy || ''}
+                    onChange={e => setSystemSettings(s => s ? { ...s, remote_scraper_proxy: e.target.value } : null)}
+                    placeholder="http://proxy:port"
+                  />
+                  <small style={{ color: 'var(--text-muted)' }}>
+                    Dedicated proxy endpoint passed to the remote Chromium container.
+                  </small>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
         <div className="form-group">
           <label>Browser Scraper URL</label>
           <input type="text" className="form-control" value={systemSettings?.remote_scraper_url || ''} onChange={e => setSystemSettings(s => s ? { ...s, remote_scraper_url: e.target.value } : null)} placeholder="http://scraper:5100/scrape" />
@@ -173,7 +296,48 @@ export default function SystemSection() {
       </CollapsibleCard>
 
       <CollapsibleCard title="Browser Configuration" leadingIcon={<Icon name="monitor" />} id="sys_browser" isExpanded={expandedSections.sys_browser} onToggle={toggleSection}>
-        <div className="form-group"><label>Default User-Agent</label><input type="text" className="form-control" value={systemSettings?.default_user_agent || ''} onChange={e => setSystemSettings(s => s ? { ...s, default_user_agent: e.target.value } : null)} /></div>
+        <div className="form-group">
+          <label>Default User-Agent</label>
+          <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '0.5rem' }}>
+            <select
+              className="form-control"
+              value=""
+              onChange={e => {
+                if (e.target.value) {
+                  setSystemSettings(s => s ? { ...s, default_user_agent: e.target.value } : null);
+                }
+              }}
+            >
+              <option value="">-- Choose User-Agent Preset --</option>
+              {GROUPED_PRESET_USER_AGENTS.map(grp => (
+                <optgroup key={grp.group} label={grp.group}>
+                  {grp.options.map(opt => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </optgroup>
+              ))}
+            </select>
+          </div>
+          <input
+            type="text"
+            className="form-control"
+            value={systemSettings?.default_user_agent || ''}
+            onChange={e => setSystemSettings(s => s ? { ...s, default_user_agent: e.target.value } : null)}
+          />
+          {(() => {
+            const diag = diagnoseRetailerUserAgent(systemSettings?.default_user_agent, false);
+            if (diag.message) {
+              return (
+                <div style={{ fontSize: '0.75rem', color: 'var(--warning)', marginTop: '0.25rem' }}>
+                  {diag.message}
+                </div>
+              );
+            }
+            return null;
+          })()}
+        </div>
         <div className="form-group"><label>Default Referrer</label><input type="text" className="form-control" value={systemSettings?.default_referrer || ''} onChange={e => setSystemSettings(s => s ? { ...s, default_referrer: e.target.value } : null)} placeholder="https://www.google.com/" /></div>
         <div className="form-grid">
           <div className="form-group"><label>Browser Timeout (ms)</label><input type="number" className="form-control" value={systemSettings?.browser_timeout || 60000} onChange={e => setSystemSettings(s => s ? { ...s, browser_timeout: parseInt(e.target.value) || 0 } : null)} /></div>
@@ -323,12 +487,49 @@ export default function SystemSection() {
       </CollapsibleCard>
 
       <div className="settings-actions">
-        <button type="button" className="btn btn-secondary" onClick={() => savedSettings && setSystemSettings(savedSettings)} disabled={!isDirty || isSavingAdmin}>Cancel</button>
-        <button type="submit" className="btn btn-primary" disabled={!isDirty || isSavingAdmin}>
+        <button
+          type="button"
+          className="btn btn-secondary"
+          onClick={() => setShowResetModal(true)}
+          disabled={isSavingAdmin || isResetting}
+          style={{ marginRight: 'auto' }}
+        >
+          Reset to Defaults
+        </button>
+        <button
+          type="button"
+          className="btn btn-secondary"
+          onClick={() => {
+            if (!savedSettings) return;
+            setSystemSettings(savedSettings);
+            // Cancel has to put the derived proxy toggles back too. They are
+            // local state, not fields of savedSettings, so restoring the
+            // settings object alone leaves the two checkboxes showing the
+            // abandoned edit.
+            const hasProxy = Boolean(savedSettings.scraper_proxy || savedSettings.http_proxy_all === true || savedSettings.http_proxy_all === 'true');
+            setEnableProxy(hasProxy);
+            setShowBrowserProxyOverride(Boolean(savedSettings.remote_scraper_proxy));
+          }}
+          disabled={!isDirty || isSavingAdmin || isResetting}
+        >
+          Cancel
+        </button>
+        <button type="submit" className="btn btn-primary" disabled={!isDirty || isSavingAdmin || isResetting}>
           {isSavingAdmin ? 'Saving...' : 'Save'}
         </button>
       </div>
       </form>
+
+      <ConfirmationModal
+        isOpen={showResetModal}
+        title="Reset System Settings to Defaults"
+        message="This will restore core system settings, default user-agent, referrers, timeouts, and extraction rules to canonical defaults. Any custom configurations will be overwritten. Proceed?"
+        confirmText={isResetting ? 'Resetting...' : 'Reset to Defaults'}
+        onConfirm={handleResetSystemDefaults}
+        onClose={() => setShowResetModal(false)}
+        isDanger={true}
+        isLoading={isResetting}
+      />
     </div>
   );
 }
