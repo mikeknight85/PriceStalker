@@ -30,8 +30,35 @@ export const NOISE_CONTAINERS = [
   '[id*="recommendations" i]', '[id*="similarities" i]',
   '#desktop-dp-sims_purchase-similarities-sims-feature', '#similarities_feature_div',
   '#sp_detail', '#sp_detail2', '#rhf', '#huc-v2-subcart-feature-div',
-  'template',
-  '[aria-hidden="true"]'
+  'template'
+  // `[aria-hidden="true"]` is deliberately NOT here.
+  //
+  // aria-hidden means "hide this from assistive technology", not "this is
+  // invisible". It is routinely set on content that is perfectly visible,
+  // precisely when a screen-reader-friendly equivalent sits beside it. Steam
+  // does exactly that on every discounted product (issue #291):
+  //
+  //   <div class="discount_block" data-price-final="1679" data-discount="70">
+  //     <div class="discount_pct" aria-hidden="true">-70%</div>
+  //     <div class="discount_prices" aria-hidden="true">      <-- the visible price
+  //       <div class="discount_original_price">CHF 55.99</div>
+  //       <div class="discount_final_price">CHF 16.79</div>
+  //     </div>
+  //     <span class="discount_aria_label">70% off. CHF 55.99 normally,
+  //       discounted to CHF 16.79</span>                      <-- the SR version
+  //   </div>
+  //
+  // Pruning it deleted the sale price off every Steam page. A DLC on sale was
+  // left with zero price candidates; a game was left with the "Add all DLC to
+  // Cart" total standing in as its price, which is worse because it looks like
+  // a successful scrape.
+  //
+  // Genuinely invisible content is still pruned by `[hidden]` and `.d-none`
+  // above, and inactive carousel slides -- the other common use of aria-hidden
+  // -- are covered by the `[class*="carousel" i]` containers and by
+  // RECOMMENDATION_CONTAINERS (issues #236, #283). Do not add it back without
+  // a page where it is the only thing standing between the engine and a wrong
+  // price.
 ].join(', ');
 
 // Strict recommendation and sponsored containers that never represent the primary product.

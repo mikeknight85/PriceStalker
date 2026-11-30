@@ -46,7 +46,16 @@ export const CANONICAL_SELECTOR_ARRAYS: Record<string, string[]> = {
     '.price-item--sale',
     '.special-price .price',
     '.sale-price',
-    '.deal-price'
+    '.deal-price',
+    // "the final price after a discount" is the deal price by definition. Steam
+    // names it this way on every discounted product and nothing else on the page
+    // carries the figure a shopper actually pays: the standard-price selectors
+    // reach `.discount_prices`, whose text concatenates both children into
+    // "CHF 27.99CHF 16.79" and parses to the struck-through price, and
+    // `[class*="original" i]` claims the other child. Without this the
+    // pre-discount price won the vote two to one (issue #291).
+    '.discount_final_price',
+    '[class*="discount-final" i]'
   ],
   generic_member_price_selectors: [
     '.member-price',
@@ -204,8 +213,16 @@ export const CANONICAL_SELECTOR_ARRAYS: Record<string, string[]> = {
     'see all buying options', 'available from these sellers'
   ],
   generic_pre_order_phrases: [
+    // 'release date' is deliberately absent. It is a *label*, printed beside a
+    // date on released and unreleased products alike -- Steam shows
+    // "Release Date:" in the sidebar of every app page ever published. Because
+    // this scan reads the whole targeted area and returns before the
+    // add-to-cart check, matching it reported every Steam product, on sale and
+    // buyable, as an unpriced pre-order (issue #291). Same failure mode as the
+    // out-of-stock phrases documented in CLAUDE.md: a generic phrase must never
+    // describe a page that is in stock.
     'pre-order', 'preorder', 'available starting', 'expected to ship',
-    'release date', 'pre-ordering', 'coming soon', 'vorbestellen'
+    'pre-ordering', 'coming soon', 'vorbestellen'
   ],
   generic_challenge_phrases: [
     'are you a robot',
