@@ -24,6 +24,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - AI auto-mapping and generic extraction picking up dialog/modal elements and cross-sell prices (`h2.explore-modal-title`, `.cross-sell-cell .product-price`, `.toc-menu-toggle`) as product titles and prices (#279).
 - Retailer configuration user-agent blank string overrides normalized to NULL to correctly inherit the system default User-Agent without losing custom user settings.
 - Canonical items `items.image_url` left blank or corrupted when product listings have valid image assets (#263).
+- Support Bearer token authentication in `NtfyProvider` when only an access token
+  is configured without a username (#258).
+- Backend console and disk log timestamps now correctly honour `TZ` configured in
+  `.env`. Previously, static ES module imports in `backend/src/index.ts` evaluated
+  before `dotenv` loaded the environment, permanently freezing the formatter to
+  UTC and logging a false-positive warning that the timezone was unrecognised.
+  The timestamp formatter now resolves dynamically against `process.env.TZ` in
+  the backend, and the scraper's mirrored timestamp utility is kept in step (#310).
 
 ## [2.2.0-beta.3] - 2026-11-15
 
