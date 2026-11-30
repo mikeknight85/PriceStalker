@@ -9,6 +9,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A heuristic (non-AI) re-map no longer deletes the parts of a retailer's
+  configuration it did not rediscover (#318). `retailer_configs` updates are
+  gated on presence rather than emptiness -- a field in the payload replaces the
+  stored value even when empty, which is how an admin clears a list (#32) -- and
+  this path named every field unconditionally. A sweep that recognised no
+  gallery markup, product heading, add-to-cart button or JSON-LD therefore wiped
+  the domain's learned image, name and stock selectors, its JSON-LD keys, its
+  currency hint and its **Prefer JSON-LD image** choice, the last of which was
+  pinned to off against the global default. The AI path has always omitted what
+  it has no values for; this one now does too.
+- A heuristic re-map no longer stores the global default price selectors as a
+  retailer's own rules (#318). Extraction runs a retailer's price selectors *or*
+  the global list, never both, so doing that switched the global pass off and
+  froze the domain on whichever defaults matched the one page that was re-mapped.
+  It also reclassified those matches from `generic-css` to `custom-css`,
+  raising their consensus weight from 0.2 to 1.5, which let a single loose
+  match such as `.price` decide a price on its own where five independent ones
+  were previously needed. The trace now names what matched and says why it was
+  not stored.
+
 - The dashboard no longer re-renders without stopping when the address names a
   tag no product carries, such as `/products?tag=Kitchen` after the last Kitchen
   product was deleted or retagged (#259). Two effects added at different times

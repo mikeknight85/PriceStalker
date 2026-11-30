@@ -258,22 +258,71 @@ export async function handleHeuristicAutoMapping(options: {
     return null;
   }
 
+  /*
+   * `retailer_configs` updates are gated on presence, not emptiness: a field in
+   * the payload replaces the stored value even when it is empty, which is how
+   * an admin clears a list (issue #32). The repository spells out the
+   * consequence -- "callers that must not clobber existing data (e.g. AI
+   * auto-mapping) simply omit fields they have no values for" -- and the AI
+   * path builds its payload field by field for exactly that reason.
+   *
+   * This one was a single object literal naming every field, so each sweep that
+   * found nothing passed `[]` or `null` and deleted whatever a user or the AI
+   * had learned for the domain: its image, name and stock selectors, its
+   * JSON-LD keys, its currency hint and its `prefer_jsonld_image` choice. A
+   * re-map of a page with no recognised gallery markup wiped a hand-curated
+   * image selector (issue #318).
+   */
   const upsertData: Partial<RetailerConfig> = {
     ...learnedFlags,
     domain,
     name: existingConfig?.name || autoNameFor(domain),
     active: true,
-    currency_hint: currencyHint,
-    price_selectors: foundPrices.slice(0, 5),
-    image_selectors: foundImages.slice(0, 5),
-    name_selectors: foundNames.slice(0, 5),
-    stock_selectors: foundStock.slice(0, 5),
-    jsonld_price_key: jsonldPriceKey,
-    jsonld_image_key: jsonldImageKey,
-    jsonld_name_key: jsonldNameKey,
-    prefer_jsonld_image: jsonldImageKey !== null && foundImages.length === 0,
     re_auto_map: false,
   };
+
+  if (currencyHint) upsertData.currency_hint = currencyHint;
+  if (foundImages.length > 0) upsertData.image_selectors = foundImages.slice(0, 5);
+  if (foundNames.length > 0) upsertData.name_selectors = foundNames.slice(0, 5);
+  if (foundStock.length > 0) upsertData.stock_selectors = foundStock.slice(0, 5);
+  if (jsonldPriceKey) upsertData.jsonld_price_key = jsonldPriceKey;
+  if (jsonldImageKey) upsertData.jsonld_image_key = jsonldImageKey;
+  if (jsonldNameKey) upsertData.jsonld_name_key = jsonldNameKey;
+  // Only ever set positively. `false` is not "no opinion" here -- it pins the
+  // domain against the global default, which a sweep that merely found no
+  // JSON-LD image has no business doing.
+  if (jsonldImageKey !== null && foundImages.length === 0) {
+    upsertData.prefer_jsonld_image = true;
+  }
+
+  /*
+   * `foundPrices` is the subset of `generic_price_selectors` that matched, and
+   * is deliberately not stored. Writing it to the domain's own
+   * `price_selectors` would:
+   *
+   *  - switch the generic pass off for this domain. Extraction runs the
+   *    retailer's price selectors *or* the global list, never both, so the
+   *    domain would be frozen on whichever generic selectors happened to match
+   *    this one page -- and a retailer that later moved its price to a
+   *    different generically-matched element would no longer be followed;
+   *  - reclassify those same matches from `generic-css` (consensus weight 0.2)
+   *    to `custom-css` (1.5), so one loose generic match carries consensus on
+   *    its own where five distinct ones were needed before. The low weight is
+   *    the point: `.price` matching a page is not evidence that the number it
+   *    holds is the product's price;
+   *  - be undone regardless. `runAutoRetailerConfig` refuses to promote a
+   *    generic selector and strips pre-existing ones from the stored arrays, so
+   *    the next successful scrape emptied the list again.
+   *
+   * What this sweep does learn is knowledge the global defaults cannot express:
+   * which JSON-LD key holds the price, and which add-to-cart button the page
+   * uses (issue #318).
+   */
+  if (foundPrices.length > 0) {
+    extractionSteps.push(
+      `Retailer | Auto-Map | Heuristic matched ${foundPrices.length} global default price rule(s); not stored as retailer rules, they already run on every scrape`
+    );
+  }
 
   const domainConfig = await retailerRepository.upsert(upsertData);
   configCache.invalidate(domain);
