@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The dashboard no longer re-renders without stopping when the address names a
+  tag no product carries, such as `/products?tag=Kitchen` after the last Kitchen
+  product was deleted or retagged (#259). Two effects added at different times
+  disagreed: one cleared a tag nothing matched, the other restored it from the
+  address, and neither won. Nothing was thrown, so there was no error to notice
+  -- the filter bar simply flickered between the stale tag and **All** at around
+  5,000 DOM updates a second for as long as the page stayed open. The stale tag
+  is now also dropped from the address bar, so a reload or a shared link cannot
+  feed it back in.
+
 - The Swarm stack now sets `TZ` on all four services, matching
   `docker-compose.yaml` (#312). The backend caches its log formatter against
   `process.env.TZ`, so an unset `TZ` is not "use the host timezone" -- it is
