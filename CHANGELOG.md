@@ -30,6 +30,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Reset to Defaults** now restores the two AI selector lists
+  (`generic_ai_price_selectors`, `generic_ai_image_selectors`) as well (#264).
+  Both are published as factory defaults, but neither appeared in any reset
+  scope, so resetting selectors silently skipped two of the sixteen lists it
+  appears to cover. A test now asserts that every published default is
+  reachable from the **all** scope, because the defaults dictionary is derived
+  automatically while the scopes are hand-written -- so the next list added
+  would have gone the same way.
+
 - The notification provider test suite no longer fails roughly one run in a
   thousand. The check that an unavailable alert does not report a bogus `404`
   matched the substring anywhere on the wire, and Discord's payload embeds an
