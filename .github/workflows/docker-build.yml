@@ -1,17 +1,22 @@
 name: Verify and Build Images
 
+# Deliberately NOT path-filtered.
+#
+# `verify`, `changes` and `verify / telemetry-collector` are required status
+# checks on main. A `paths:` filter here does not make them pass on a PR that
+# misses the filter -- it stops them from ever starting, and a required check
+# that never reports leaves the PR blocked forever. Three docs-only PRs (#296,
+# #303, #307) sat unmergeable for over a week for exactly this reason, which is
+# what issue #297 was asking about.
+#
+# The expensive half is already gated correctly: the `changes` job below
+# diffs the PR and the three `build-*` jobs run only for the workspaces that
+# actually changed. A docs-only PR therefore runs `verify` and `changes`, skips
+# all three image builds, and can merge. Do not add a `paths:` filter back --
+# gate new work inside `changes` instead.
 on:
   pull_request:
     branches: [main]
-    paths:
-      - 'backend/**'
-      - 'frontend/**'
-      - 'scraper/**'
-      - 'package.json'
-      - 'pnpm-lock.yaml'
-      - 'pnpm-workspace.yaml'
-      - 'scripts/**'
-      - '.github/workflows/**'
   workflow_dispatch:
 
 permissions:
