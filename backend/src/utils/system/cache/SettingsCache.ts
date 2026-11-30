@@ -203,8 +203,15 @@ export const CANONICAL_SELECTOR_ARRAYS: Record<string, string[]> = {
     'dispatched within', 'dispatched from', 'auf lager', 'en stock'
   ],
   generic_out_of_stock_phrases: [
+    // 'coming soon' is deliberately absent: it describes a release, not an
+    // absence of stock, and it belongs to generic_pre_order_phrases, which
+    // every code path consults first. Carrying it in both lists was harmless by
+    // default but created an override hazard -- the two lists fall back to the
+    // globals independently, so a retailer that narrowed its own
+    // pre_order_phrases got the global out-of-stock reading instead, at higher
+    // confidence, and out_of_stock nullifies the price (issue #316).
     'out of stock', 'sold out', 'currently unavailable', 'not available',
-    'backorder', 'back-order', 'notify me when available', 'coming soon',
+    'backorder', 'back-order', 'notify me when available',
     'unavailable', 'discontinued', 'nicht lieferbar',
     // Complete UI strings, deliberately not the fragments they contain. This list
     // is scanned against the whole document body and returns before the generic
