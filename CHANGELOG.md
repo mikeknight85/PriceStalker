@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Alert settings lost on upgrade for grouped products are now recovered.
+  Migration 020 renamed `product_groups` to `items` and then added
+  `target_price`, `price_drop_threshold` and `notify_back_in_stock` to it as
+  empty columns, so any install that used product groups silently lost those
+  values and stopped receiving price-drop and back-in-stock notifications for
+  them. Migration 031 restores each from the item's own listings, preferring the
+  primary listing for the two prices and treating the restock flag as set if any
+  listing had it. Items configured since are left untouched (#320).
+
 ## [2.2.0-beta.4] - 2026-11-30
 
 ### Added
