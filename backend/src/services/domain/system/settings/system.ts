@@ -88,6 +88,13 @@ export class SystemSettingsService {
       'generic_image_selectors',
       'generic_stock_selectors',
       'generic_exclusion_selectors',
+      // The AI selector lists are selector defaults like any other, and were
+      // missing here: `CANONICAL_SYSTEM_DEFAULTS` is derived from
+      // `CANONICAL_SELECTOR_ARRAYS`, so they were published as defaults while no
+      // reset scope could restore them. Reset to Defaults silently skipped two
+      // of the sixteen lists it appears to cover.
+      'generic_ai_price_selectors',
+      'generic_ai_image_selectors',
       'jsonld_image_key',
       'jsonld_name_key',
       'jsonld_price_key',

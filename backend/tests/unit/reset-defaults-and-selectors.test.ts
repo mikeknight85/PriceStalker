@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { normalizeSelector, parseSelector } from '../../src/services/scraper/core/selectors';
 import { CANONICAL_USER_AGENT } from '../../src/utils/system/user-agent-constants';
+import { CANONICAL_SYSTEM_DEFAULTS } from '../../src/utils/system/cache/SettingsCache';
 import { validateSelector } from '../../src/services/ai/strategies/retailer-config';
 import { parseSrcset } from '../../src/services/scraper/metadata/image';
 import { resolveImageUrl } from '../../src/services/scraper/metadata/image-url';
@@ -91,15 +92,41 @@ describe('SystemSettingsService resetToDefaults Scoping', () => {
     SystemSettingsService = mod.SystemSettingsService;
   });
 
+  /*
+   * Every published default must be reachable by a reset scope.
+   *
+   * `CANONICAL_SYSTEM_DEFAULTS` is derived from `CANONICAL_SELECTOR_ARRAYS`, so
+   * adding a list there publishes a default automatically -- but the scopes are
+   * hand-written allow-lists, so a new key is silently unreachable and
+   * "Reset to Defaults" quietly does not restore it. That is how the two AI
+   * selector lists came to be published-but-unresettable, and it will happen
+   * again on the next list added, which is why this is an invariant over the
+   * whole dictionary rather than two more names in a fixture.
+   */
+  it('reaches every canonical default from the all scope', async () => {
+    const service = new SystemSettingsService();
+    await service.resetToDefaults('all', 1);
+
+    const written = new Set(
+      mockClient.query.mock.calls
+        .filter((c: any[]) => typeof c[0] === 'string' && c[0].includes('INSERT INTO system_settings'))
+        .map((c: any[]) => c[1]?.[0])
+    );
+
+    const unreachable = Object.keys(CANONICAL_SYSTEM_DEFAULTS).filter(k => !written.has(k));
+    expect(unreachable, 'published defaults no reset scope can restore').toEqual([]);
+  });
+
   it('resets selectors scope without resetting network or phrases', async () => {
     const service = new SystemSettingsService();
     const { settings, reset_count } = await service.resetToDefaults('selectors', 1);
     expect(settings).toBeDefined();
-    expect(reset_count).toBe(14);
+    // 14 before the two AI selector lists were added to the scope.
+    expect(reset_count).toBe(16);
     const insertCalls = mockClient.query.mock.calls.filter(
       (c: any[]) => typeof c[0] === 'string' && c[0].includes('INSERT INTO system_settings')
     );
-    expect(insertCalls.length).toBe(14);
+    expect(insertCalls.length).toBe(16);
   });
 });
 
