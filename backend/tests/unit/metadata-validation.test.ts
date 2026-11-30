@@ -64,3 +64,37 @@ describe('Product Metadata Utilities', () => {
     });
   });
 });
+
+/**
+ * `GENERIC_NAME_BLACKLIST` used to carry bare `'cart'` and `'checkout'`, matched
+ * with `includes()`. Every product whose title merely contained those letters was
+ * therefore classed as a generic name -- and `sanitizeProductName` gates the
+ * persistence path in `ProductPersistenceService`, so a correctly scraped title
+ * was discarded and the stored one was treated as junk.
+ *
+ * Ink and toner cartridges are the case that matters: "cartridge" contains "cart",
+ * and they are among the most commonly price-tracked products there are. These
+ * names must survive; the exact-match terms below must not.
+ */
+describe('generic-name matching does not swallow real product titles', () => {
+  const realProducts = [
+    'HP 302 Black Ink Cartridge',
+    'Canon PG-545 Ink Cartridge Twin Pack',
+    'Brother TN-2420 Toner Cartridge',
+    'Cartier Santos',
+    'Shopping Cart Organiser Bin',
+    'Checkout Counter Lamp',
+  ];
+
+  it.each(realProducts)('keeps %s', (name) => {
+    expect(isGenericName(name)).toBe(false);
+    expect(sanitizeProductName(name)).toBe(name);
+  });
+
+  const noise = ['cart', 'Checkout', '  shopping cart  ', 'Add to Cart', 'your cart is empty'];
+
+  it.each(noise)('still rejects %s', (name) => {
+    expect(isGenericName(name)).toBe(true);
+    expect(sanitizeProductName(name)).toBeNull();
+  });
+});
