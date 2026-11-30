@@ -5,7 +5,9 @@ import {
   CreateSystemApiTokenResponse,
   SystemLogsResponse,
   TokenScopeOption,
-  TelemetryStatusResponse
+  TelemetryStatusResponse,
+  UrlCanonicalRule,
+  TestCanonicalRuleResponse
 } from '../../../types/api';
 
 export const AdminSystemService = {
@@ -14,6 +16,10 @@ export const AdminSystemService = {
   updateSystemSettings: (settings: Partial<SystemSettings>) => api.put<SystemSettings>('/admin/settings', settings),
   getTelemetryStatus: (options?: RequestOptions) => api.get<TelemetryStatusResponse>('/admin/settings/telemetry', options),
   sendTelemetryPing: () => api.post<{ success: boolean; error?: string }>('/admin/settings/telemetry/ping'),
+  resetSystemSettings: (scope: 'all' | 'selectors' | 'phrases' | 'network' = 'all') =>
+    api.post<{ success: boolean; settings: SystemSettings; reset_count: number }>('/admin/settings/reset', { scope }),
+  testCanonicalRule: (url: string, rules?: UrlCanonicalRule[]) =>
+    api.post<TestCanonicalRuleResponse>('/admin/settings/test-canonical-rule', { url, rules }),
   testSearXNG: (url: string, engines?: string) => api.post<{ success: boolean; message: string; error?: string }>('/admin/command', { command: 'test-searxng', params: { url, engines } }),
   executeCommand: (command: string, params?: any) => api.post('/admin/command', { command, params }),
 

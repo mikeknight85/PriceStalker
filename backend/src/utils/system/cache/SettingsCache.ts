@@ -1,42 +1,156 @@
 import { logger } from '../logger';
 import type { AISettings } from '../../../models/types/system';
+import type { UrlCanonicalRule } from '../../scraping/urlHelper';
+import { CANONICAL_USER_AGENT } from '../user-agent-constants';
 
 /**
- * Default configuration values for fallback.
+ * Canonical array defaults for extraction selectors and phrases.
+ * Used as the single source of truth across system settings cache,
+ * reset-to-defaults actions, and database migrations.
  */
-const DEFAULT_CONFIG = {
-  priceSelectors: ['[itemprop="price"]', '.price', '#price'],
-  dealPriceSelectors: ['.price-item--sale', '.special-price', '.sale-price'],
-  memberPriceSelectors: ['.member-price', '.perks-price'],
-  preOrderPriceSelectors: ['.preorder-price'],
-  originalPriceSelectors: ['.rrp', '.was-price', '.price-item--regular', '.old-price', '[class*="original" i]'],
-  nameSelectors: ['meta[property="og:title"]::attr(content)', 'meta[name="twitter:title"]::attr(content)', 'h1', '.product-title'],
-  retailerNameSelectors: ['meta[property="og:site_name"]::attr(content)', '.retailer-name', '.brand-name'],
-  imageSelectors: ['meta[property="og:image"]::attr(content)', 'meta[name="twitter:image"]::attr(content)', '.product-image img::attr(src)', '#main-image::attr(src)'],
-  stockSelectors: ['[itemprop="availability"]', '.stock-status', '.availability', '[class*="stock-status" i]', '[class*="availability" i]'],
-  exclusionSelectors: [],
-  genericInStockPhrases: ['in stock', 'available', 'ready to ship', 'auf lager', 'en stock'],
-  genericOutOfStockPhrases: ['out of stock', 'sold out', 'unavailable', 'discontinued', 'nicht lieferbar'],
-  genericPreOrderPhrases: ['pre-order', 'preorder', 'coming soon', 'vorbestellen'],
-  genericChallengePhrases: [
-    'are you a robot',
-    'just a moment',
-    'access denied',
-    'verify you are human',
-    'pardon our interruption',
-    'security check',
-    'attention required',
-    'access is temporarily restricted',
-    'unusual activity',
-    'captcha-delivery',
-    'datadome',
-    'access to this page has been denied',
-    'px-captcha',
-    'perimeterx',
-    'press & hold',
-    'press and hold',
+export const CANONICAL_SELECTOR_ARRAYS: Record<string, string[]> = {
+  generic_price_selectors: [
+    'meta[itemprop="lowPrice"]::attr(content)',
+    '[itemprop="lowPrice"]',
+    '[itemprop="price"]',
+    'meta[property="product:price:amount"]::attr(content)',
+    'meta[property="og:price:amount"]::attr(content)',
+    '[data-price-type="finalPrice"] .price',
+    '[data-price]',
+    '[data-price]::attr(data-price)',
+    '[data-price-amount]',
+    '[data-price-amount]::attr(data-price-amount)',
+    '[data-product-price]',
+    '[data-product-price]::attr(data-product-price)',
+    '[data-test="price"]',
+    '[data-test="product-price"]',
+    '[data-test="current-price"]',
+    '[data-automation-test-id*="price" i]',
+    '[data-testid*="price" i]',
+    '[data-test-id*="price" i]',
+    '.price-item--sale',
+    '.price-item--regular',
+    '.woocommerce-Price-amount.amount',
+    '.summary .price .amount',
+    '.price-box .price',
+    '.special-price .price',
+    '.price',
+    '.product-price',
+    '.current-price',
+    '.sale-price',
+    '.final-price',
+    '.offer-price',
+    '#price',
+    '[class*="price" i]'
   ],
-  genericAIPriceSelectors: [
+  generic_deal_price_selectors: [
+    '.price-item--sale',
+    '.special-price .price',
+    '.sale-price',
+    '.deal-price',
+    // "the final price after a discount" is the deal price by definition. Steam
+    // names it this way on every discounted product and nothing else on the page
+    // carries the figure a shopper actually pays: the standard-price selectors
+    // reach `.discount_prices`, whose text concatenates both children into
+    // "CHF 27.99CHF 16.79" and parses to the struck-through price, and
+    // `[class*="original" i]` claims the other child. Without this the
+    // pre-discount price won the vote two to one (issue #291).
+    '.discount_final_price',
+    '[class*="discount-final" i]'
+  ],
+  generic_member_price_selectors: [
+    '.member-price',
+    '.perks-price',
+    '.club-price'
+  ],
+  generic_original_price_selectors: [
+    '.rrp',
+    '.was-price',
+    '.price-item--regular',
+    '.old-price',
+    '[class*="original" i]',
+    '[class*="rrp" i]',
+    '[class*="was-price" i]',
+    '[data-testid*="strikethrough-price"]'
+  ],
+  generic_pre_order_price_selectors: [
+    '[class*="preorder-price" i]',
+    '[class*="pre-order-price" i]',
+    '[data-testid*="preorder-price" i]',
+    '[data-testid*="pre-order-price" i]',
+    '[id*="preorder-price" i]'
+  ],
+  generic_name_selectors: [
+    'meta[property="og:title"]::attr(content)',
+    'meta[name="twitter:title"]::attr(content)',
+    '[itemprop="name"]',
+    '[data-automation-test-id*="title" i]',
+    '[data-automation-test-id*="name" i]',
+    '[data-testid*="title" i]',
+    '[data-testid*="name" i]',
+    'h1[class*="product"]',
+    'h1[class*="title"]',
+    '.product-title',
+    'h1'
+  ],
+  generic_retailer_name_selectors: [
+    'meta[property="og:site_name"]::attr(content)',
+    'meta[name="application-name"]::attr(content)',
+    '.retailer-name',
+    'a[class*="logo" i]::attr(aria-label)',
+    'a[id*="logo" i]::attr(aria-label)'
+  ],
+  generic_image_selectors: [
+    '[itemprop="image"]',
+    'meta[property="og:image"]::attr(content)',
+    'meta[name="twitter:image"]::attr(content)',
+    'link[rel="preload"][as="image"]',
+    '[data-automation-test-id*="image" i]',
+    '[data-testid*="image" i]',
+    '.product-image img',
+    '.main-image img',
+    '[data-zoom-image]',
+    'img[class*="product" i]',
+    '[class*="gallery" i] img',
+    '[class*="media" i] img',
+    '[class*="carousel" i] img',
+    '[class*="slider" i] img',
+    '.woocommerce-product-gallery__image img'
+  ],
+  generic_stock_selectors: [
+    '[itemprop="availability"]',
+    '.stock-status',
+    '.availability',
+    '[data-automation-test-id*="stock" i]',
+    '[data-automation-test-id*="availability" i]',
+    '[data-automation-test-id*="buy-box" i]',
+    '[data-testid*="stock" i]',
+    '[data-testid*="availability" i]',
+    '[data-test-id*="stock" i]',
+    '[data-test-id*="availability" i]',
+    '[class*="stock-status" i]',
+    '[class*="availability" i]'
+  ],
+  generic_exclusion_selectors: [
+    '.site-wide-ad',
+    // Recommendation and sponsored widgets only. These are pruned before
+    // getPreservedElements() compiles, so a configured selector inside one cannot
+    // be rescued -- which is why generic component classes such as
+    // [class*="carousel"], [id*="bundle"] or [id*="accessory"] must never be
+    // added here: product galleries and bundle listings legitimately use them.
+    '[class*="recommendation" i]',
+    '[class*="sponsored" i]',
+    '[class*="similar-products" i]',
+    '[class*="related-products" i]',
+    '[id*="recommendations" i]',
+    '[id*="similarities" i]',
+    '#desktop-dp-sims_purchase-similarities-sims-feature',
+    '#sp_detail',
+    '#sp_detail2',
+    '#rhf',
+    '#huc-v2-subcart-feature-div'
+  ],
+  generic_ai_price_selectors: [
     '[class*="price" i]',
     '[class*="Price" i]',
     '[data-testid*="price" i]',
@@ -44,8 +158,11 @@ const DEFAULT_CONFIG = {
     '[data-automation*="Price" i]',
     '[itemprop="price"]',
     '[data-price]',
+    '[data-price]::attr(data-price)',
     '[data-price-amount]',
-    '[data-product-price]'
+    '[data-price-amount]::attr(data-price-amount)',
+    '[data-product-price]',
+    '[data-product-price]::attr(data-product-price)'
   ],
   // These are the selectors used to gather *evidence* for AI auto-mapping. They
   // must stay at least as broad as generic_image_selectors (seeded by
@@ -55,10 +172,11 @@ const DEFAULT_CONFIG = {
   // to the AI only through narrow patterns, so it learned an over-specific
   // selector -- and site-specific selectors then outrank the generic one that
   // would have worked.
-  genericAIImageSelectors: [
+  generic_ai_image_selectors: [
     'link[rel="preload"][as="image"]',
     '[itemprop="image"]',
-    '[property="og:image"]',
+    'meta[property="og:image"]::attr(content)',
+    'meta[name="twitter:image"]::attr(content)',
     'img#landingImage',
     'img#main-image',
     'img.main-image',
@@ -72,8 +190,140 @@ const DEFAULT_CONFIG = {
     '[data-testid*="image" i]',
     '.product-image img',
     '.main-image img',
-    '[data-zoom-image]'
+    '[data-zoom-image]',
+    '[class*="gallery" i] img',
+    '[class*="media" i] img',
+    '[class*="carousel" i] img',
+    '[class*="slider" i] img',
+    '.woocommerce-product-gallery__image img'
   ],
+  generic_in_stock_phrases: [
+    'in stock', 'instock', 'add to cart', 'add to basket', 'add to bag',
+    'buy now', 'available now', 'add to trolley', 'clearance', 'on sale',
+    'special offer', 'limited stock', 'available', 'ready to ship',
+    'dispatched within', 'dispatched from', 'auf lager', 'en stock'
+  ],
+  generic_out_of_stock_phrases: [
+    // 'coming soon' is deliberately absent: it describes a release, not an
+    // absence of stock, and it belongs to generic_pre_order_phrases, which
+    // every code path consults first. Carrying it in both lists was harmless by
+    // default but created an override hazard -- the two lists fall back to the
+    // globals independently, so a retailer that narrowed its own
+    // pre_order_phrases got the global out-of-stock reading instead, at higher
+    // confidence, and out_of_stock nullifies the price (issue #316).
+    'out of stock', 'sold out', 'currently unavailable', 'not available',
+    'backorder', 'back-order', 'notify me when available',
+    'unavailable', 'discontinued', 'nicht lieferbar',
+    // Complete UI strings, deliberately not the fragments they contain. This list
+    // is scanned against the whole document body and returns before the generic
+    // in-stock check, so 'buying options' or 'other sellers on' would mark an
+    // in-stock marketplace page out of stock (issue #236, #283).
+    'see all buying options', 'available from these sellers'
+  ],
+  generic_pre_order_phrases: [
+    // 'release date' is deliberately absent. It is a *label*, printed beside a
+    // date on released and unreleased products alike -- Steam shows
+    // "Release Date:" in the sidebar of every app page ever published. Because
+    // this scan reads the whole targeted area and returns before the
+    // add-to-cart check, matching it reported every Steam product, on sale and
+    // buyable, as an unpriced pre-order (issue #291). Same failure mode as the
+    // out-of-stock phrases documented in CLAUDE.md: a generic phrase must never
+    // describe a page that is in stock.
+    'pre-order', 'preorder', 'available starting', 'expected to ship',
+    'pre-ordering', 'coming soon', 'vorbestellen'
+  ],
+  generic_challenge_phrases: [
+    'are you a robot',
+    'just a moment',
+    'access denied',
+    'verify you are human',
+    'pardon our interruption',
+    'security check',
+    'attention required',
+    'access is temporarily restricted',
+    'unusual activity',
+    'access to this page has been denied',
+    'press & hold',
+    'press and hold'
+  ]
+};
+
+/**
+ * Canonical URL path rewrite rules (issue #289).
+ *
+ * Deliberately not part of `CANONICAL_SELECTOR_ARRAYS`: that object is typed
+ * `Record<string, string[]>` and holds selectors and phrases, while these are
+ * structured rules. It is published into `CANONICAL_SYSTEM_DEFAULTS` under its
+ * own `system_settings` key below, so Reset to Defaults can restore it like
+ * any other default.
+ */
+export const CANONICAL_URL_RULES: UrlCanonicalRule[] = [
+    {
+      domain_pattern: '(?:^|\\.)amazon\\..*',
+      path_match: '(?:^|.*\\/)(?:dp|gp\\/product)\\/([A-Z0-9]{10})(?:\\/.*)?$',
+      path_replacement: '/dp/$1',
+      description: 'Amazon ASIN canonicalizer'
+    },
+    {
+      domain_pattern: '(?:^|\\.)ebay\\..*',
+      path_match: '^/itm/(?:.+/)?([0-9]{10,14})(?:/.*)?$',
+      path_replacement: '/itm/$1',
+      description: 'eBay Item ID canonicalizer'
+    },
+    {
+      domain_pattern: '(?:^|\\.)aliexpress\\..*',
+      path_match: '^/item/(?:.+/)?([0-9]+)\\.html(?:/.*)?$',
+      path_replacement: '/item/$1.html',
+      description: 'AliExpress Item ID canonicalizer'
+    },
+    {
+      domain_pattern: '.*',
+      path_match: '^/collections/[^/]+/products/([^/?#]+)$',
+      path_replacement: '/products/$1',
+      description: 'Shopify collection path canonicalizer'
+    }
+  ];
+
+/**
+ * Canonical dictionary mapping all configurable system settings to their factory defaults.
+ */
+export const CANONICAL_SYSTEM_DEFAULTS: Record<string, string> = {
+  default_user_agent: CANONICAL_USER_AGENT,
+  default_referrer: 'https://www.google.com/',
+  default_refresh_interval: '43200',
+  browser_timeout: '60000',
+  browser_delay: '3000',
+  jsonld_image_key: 'image',
+  jsonld_name_key: 'name',
+  jsonld_price_key: 'price',
+  prefer_jsonld_image: 'true',
+  url_canonical_rules: JSON.stringify(CANONICAL_URL_RULES),
+  ...Object.fromEntries(
+    Object.entries(CANONICAL_SELECTOR_ARRAYS).map(([k, arr]) => [k, JSON.stringify(arr)])
+  )
+};
+
+/**
+ * Default configuration values for fallback.
+ */
+const DEFAULT_CONFIG = {
+  priceSelectors: CANONICAL_SELECTOR_ARRAYS.generic_price_selectors,
+  dealPriceSelectors: CANONICAL_SELECTOR_ARRAYS.generic_deal_price_selectors,
+  memberPriceSelectors: CANONICAL_SELECTOR_ARRAYS.generic_member_price_selectors,
+  preOrderPriceSelectors: CANONICAL_SELECTOR_ARRAYS.generic_pre_order_price_selectors,
+  originalPriceSelectors: CANONICAL_SELECTOR_ARRAYS.generic_original_price_selectors,
+  nameSelectors: CANONICAL_SELECTOR_ARRAYS.generic_name_selectors,
+  retailerNameSelectors: CANONICAL_SELECTOR_ARRAYS.generic_retailer_name_selectors,
+  imageSelectors: CANONICAL_SELECTOR_ARRAYS.generic_image_selectors,
+  stockSelectors: CANONICAL_SELECTOR_ARRAYS.generic_stock_selectors,
+  exclusionSelectors: CANONICAL_SELECTOR_ARRAYS.generic_exclusion_selectors,
+  genericInStockPhrases: CANONICAL_SELECTOR_ARRAYS.generic_in_stock_phrases,
+  genericOutOfStockPhrases: CANONICAL_SELECTOR_ARRAYS.generic_out_of_stock_phrases,
+  genericPreOrderPhrases: CANONICAL_SELECTOR_ARRAYS.generic_pre_order_phrases,
+  genericChallengePhrases: CANONICAL_SELECTOR_ARRAYS.generic_challenge_phrases,
+  genericAIPriceSelectors: CANONICAL_SELECTOR_ARRAYS.generic_ai_price_selectors,
+  genericAIImageSelectors: CANONICAL_SELECTOR_ARRAYS.generic_ai_image_selectors,
+  urlCanonicalRules: CANONICAL_URL_RULES,
   browserTimeout: 60000,
   browserDelay: 3000,
 };
@@ -149,6 +399,24 @@ export class SystemSettingsCache {
   async getGenericOutOfStockPhrases(): Promise<string[]> { return this.getArray('generic_out_of_stock_phrases', 'genericOutOfStockPhrases'); }
   async getGenericPreOrderPhrases(): Promise<string[]> { return this.getArray('generic_pre_order_phrases', 'genericPreOrderPhrases'); }
   async getGenericChallengePhrases(): Promise<string[]> { return this.getArray('generic_challenge_phrases', 'genericChallengePhrases'); }
+  async getUrlCanonicalRules(): Promise<UrlCanonicalRule[]> {
+    await this.refresh();
+    const key = 'url_canonical_rules';
+    if (this.settings[key]) {
+      try {
+        const parsed = JSON.parse(this.settings[key]);
+        if (Array.isArray(parsed)) {
+          return parsed;
+        }
+      } catch {
+        logger.warn(
+          `Settings | ${key} is not valid JSON; falling back to default rules.`,
+          'System'
+        );
+      }
+    }
+    return DEFAULT_CONFIG.urlCanonicalRules;
+  }
   
   async getBrowserTimeout(): Promise<number> { return this.getInt('browser_timeout', DEFAULT_CONFIG.browserTimeout); }
   async getBrowserDelay(): Promise<number> { return this.getInt('browser_delay', DEFAULT_CONFIG.browserDelay); }
@@ -158,6 +426,8 @@ export class SystemSettingsCache {
   async isSearXNGEnabled(): Promise<boolean> { await this.refresh(); return this.settings.searxng_enabled === 'true'; }
   async getSearXNGEngines(): Promise<string | null> { await this.refresh(); return this.settings.searxng_engines || null; }
   async getScraperProxy(): Promise<string | null> { await this.refresh(); return this.settings.scraper_proxy || null; }
+  async getHttpProxyAll(): Promise<boolean> { await this.refresh(); return this.settings.http_proxy_all === 'true'; }
+  async getRemoteScraperProxy(): Promise<string | null> { await this.refresh(); return this.settings.remote_scraper_proxy || this.settings.scraper_proxy || null; }
   async getDefaultUserAgent(): Promise<string | null> { await this.refresh(); return this.settings.default_user_agent || null; }
   async getDefaultReferrer(): Promise<string | null> { await this.refresh(); return this.settings.default_referrer || null; }
 

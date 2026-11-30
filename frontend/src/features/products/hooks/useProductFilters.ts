@@ -112,6 +112,11 @@ export function useProductFilters({ products, userTags }: UseProductFiltersProps
 
   // If activeTag is set but does not match any existing product's tag, clear it so
   // the user is not stranded on an empty list with no visual indication of why (issue #259).
+  //
+  // The dashboard's route-to-state sync must not list `activeTag` among its
+  // dependencies, or it restores from the route what this clears and the pair
+  // re-render for as long as the page is open. See the comment on that effect
+  // in DashboardPage.tsx before changing either.
   useEffect(() => {
     if (products.length > 0 && activeTag && !tags.includes(activeTag)) {
       setActiveTag(null);

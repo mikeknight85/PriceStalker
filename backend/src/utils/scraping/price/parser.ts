@@ -39,7 +39,7 @@ export function parsePrice(text: string, currencyHint?: string, localeHint?: str
       }
 
       if (priceStr) {
-        const price = normalizePrice(priceStr, localeHint);
+        const price = normalizePrice(priceStr, localeHint, currencyHint);
         if (price !== null && price > 0) {
           let currency = currencyHint;
           if (currencySymbol) {
@@ -60,7 +60,7 @@ export function parsePrice(text: string, currencyHint?: string, localeHint?: str
 
   const numberMatch = cleanText.match(/[\d,.\s']+\d*/);
   if (numberMatch) {
-    const price = normalizePrice(numberMatch[0], localeHint);
+    const price = normalizePrice(numberMatch[0], localeHint, currencyHint);
     if (price !== null && price > 0) {
       return { price, currency: currencyHint || '' };
     }

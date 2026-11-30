@@ -44,16 +44,41 @@ export const retailerMutationRepository = {
     // $31..$52 — presence flags for PRESENCE_FIELDS, in that order.
     // $53/$54 — prefer_jsonld_image value and its presence flag, appended so
     // adding it did not renumber everything above.
+    // $55/$56 — use_proxy_http and its presence flag.
+    // $57/$58 — use_proxy_browser and its presence flag.
+    // $59/$60 — re_auto_map value and presence flag (issue #265).
+    //
+    // These slots are claimed in merge order, not in any meaningful order, and
+    // two branches that both append "the next two free" collide silently: the
+    // query is a template string and the bindings are a positional array, so
+    // nothing but a real query notices. #298 and #265 both took $55/$56 while
+    // apart. See `upsert binds every hand-numbered parameter to the column it
+    // names` in tests/integration — it fails on exactly that mistake.
     const presence = PRESENCE_FIELDS.map(field => config[field] !== undefined);
+
+    const hasProxyHttp = config.use_proxy_http !== undefined || config.use_proxy !== undefined;
+    const effectiveProxyHttp = config.use_proxy_http !== undefined
+      ? config.use_proxy_http
+      : (config.use_proxy !== undefined ? (config.use_proxy ? true : null) : null);
+
+    const hasProxyBrowser = config.use_proxy_browser !== undefined || config.use_proxy !== undefined;
+    const effectiveProxyBrowser = config.use_proxy_browser !== undefined
+      ? config.use_proxy_browser
+      : (config.use_proxy !== undefined ? (config.use_proxy ? true : null) : null);
+
+    const effectiveLegacyProxy = config.use_proxy !== undefined
+      ? config.use_proxy
+      : Boolean(config.use_proxy_http === true || config.use_proxy_browser === true);
+
     const result = await executor.query(
       `INSERT INTO retailer_configs (
          domain, name, status, status_history, use_proxy, use_browser_scraper, currency_hint,
          name_selectors, price_selectors, deal_price_selectors, member_price_selectors, image_selectors, stock_selectors,
          in_stock_phrases, out_of_stock_phrases, pre_order_phrases, pre_order_price_selectors, user_agent, custom_selectors, active, description,
          retailer_name_selectors, jsonld_image_key, jsonld_price_key, jsonld_name_key, original_price_selectors, ai_selectors, exclusion_selectors,
-         selector_metadata, prefer_jsonld_image
+         selector_metadata, prefer_jsonld_image, use_proxy_http, use_proxy_browser, re_auto_map
        )
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $53)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $53, $55, $57, $59)
        ON CONFLICT (domain) DO UPDATE SET
          name = CASE
            WHEN $30 = true THEN EXCLUDED.name
@@ -73,7 +98,20 @@ export const retailerMutationRepository = {
            ELSE retailer_configs.status_history
          END,
          status = COALESCE(EXCLUDED.status, retailer_configs.status),
-         use_proxy = COALESCE(EXCLUDED.use_proxy, retailer_configs.use_proxy),
+         use_proxy = CASE
+           WHEN $56 = true OR $58 = true THEN (
+             COALESCE(
+               CASE WHEN $56 = true THEN EXCLUDED.use_proxy_http ELSE retailer_configs.use_proxy_http END,
+               false
+             ) OR COALESCE(
+               CASE WHEN $58 = true THEN EXCLUDED.use_proxy_browser ELSE retailer_configs.use_proxy_browser END,
+               false
+             )
+           )
+           ELSE COALESCE(EXCLUDED.use_proxy, retailer_configs.use_proxy)
+         END,
+         use_proxy_http = CASE WHEN $56 = true THEN EXCLUDED.use_proxy_http ELSE retailer_configs.use_proxy_http END,
+         use_proxy_browser = CASE WHEN $58 = true THEN EXCLUDED.use_proxy_browser ELSE retailer_configs.use_proxy_browser END,
          use_browser_scraper = COALESCE(EXCLUDED.use_browser_scraper, retailer_configs.use_browser_scraper),
          name_selectors = CASE WHEN $31 = true THEN EXCLUDED.name_selectors ELSE retailer_configs.name_selectors END,
          retailer_name_selectors = CASE WHEN $32 = true THEN EXCLUDED.retailer_name_selectors ELSE retailer_configs.retailer_name_selectors END,
@@ -98,6 +136,7 @@ export const retailerMutationRepository = {
          jsonld_price_key = CASE WHEN $51 = true THEN EXCLUDED.jsonld_price_key ELSE retailer_configs.jsonld_price_key END,
          jsonld_name_key = CASE WHEN $52 = true THEN EXCLUDED.jsonld_name_key ELSE retailer_configs.jsonld_name_key END,
          prefer_jsonld_image = CASE WHEN $54 = true THEN EXCLUDED.prefer_jsonld_image ELSE retailer_configs.prefer_jsonld_image END,
+         re_auto_map = CASE WHEN $60 = true THEN EXCLUDED.re_auto_map ELSE retailer_configs.re_auto_map END,
          active = COALESCE(EXCLUDED.active, retailer_configs.active),
          updated_at = CURRENT_TIMESTAMP
        RETURNING *`,
@@ -106,7 +145,7 @@ export const retailerMutationRepository = {
         config.name || null,
         config.status || null,
         JSON.stringify(config.status_history || (config.status ? [{ status: config.status, timestamp: new Date().toISOString() }] : [])),
-        config.use_proxy !== undefined ? config.use_proxy : null,
+        effectiveLegacyProxy,
         config.use_browser_scraper !== undefined ? config.use_browser_scraper : null,
         config.currency_hint || null,
         JSON.stringify(config.name_selectors || []),
@@ -139,8 +178,29 @@ export const retailerMutationRepository = {
         // passed through rather than collapsed with ||.
         config.prefer_jsonld_image ?? null,
         config.prefer_jsonld_image !== undefined,
+        // $55..$58: use_proxy_http and use_proxy_browser with their presence flags.
+        effectiveProxyHttp,
+        hasProxyHttp,
+        effectiveProxyBrowser,
+        hasProxyBrowser,
+        // $59/$60: re_auto_map and its presence flag. Renumbered from $55/$56
+        // on merge -- the proxy columns took those while this branch was apart.
+        config.re_auto_map ?? false,
+        config.re_auto_map !== undefined,
       ]
     );
     return result.rows[0];
+  },
+
+  /**
+   * Resets the re_auto_map flag to false after an auto-mapping attempt
+   * finishes or fails, preventing infinite auto-mapping loops (issue #265).
+   */
+  clearReAutoMap: async (domain: string, client?: any): Promise<void> => {
+    const executor = client || pool;
+    await executor.query(
+      `UPDATE retailer_configs SET re_auto_map = false, updated_at = CURRENT_TIMESTAMP WHERE domain = $1`,
+      [domain.toLowerCase()]
+    );
   }
 };

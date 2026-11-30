@@ -1,6 +1,6 @@
 import { systemSettingsRepository } from '../../../../models';
 import { logger } from '../../../../utils/system/logger';
-import { settingsCache } from '../../../../utils/cache';
+import { settingsCache, CANONICAL_SYSTEM_DEFAULTS } from '../../../../utils/cache';
 import {
   DEFAULT_REFRESH_INTERVAL_SETTING_KEY,
   FALLBACK_REFRESH_INTERVAL_SECONDS,
@@ -24,6 +24,8 @@ export class SystemSettingsService {
       'browser_timeout', 
       'browser_delay', 
       'scraper_proxy', 
+      'remote_scraper_proxy',
+      'http_proxy_all',
       'remote_scraper_url',
       'default_user_agent',
       'default_referrer',
@@ -51,6 +53,7 @@ export class SystemSettingsService {
       'telemetry_enabled',
       'telemetry_instance_id',
       'telemetry_last_ping_at',
+      'url_canonical_rules',
       DEFAULT_REFRESH_INTERVAL_SETTING_KEY
     ];
 
@@ -67,6 +70,96 @@ export class SystemSettingsService {
     }
 
     return await systemSettingsRepository.getAll();
+  }
+
+  /**
+   * Resets specified settings categories to their canonical factory defaults (issue #264).
+   */
+  async resetToDefaults(
+    scope: 'all' | 'selectors' | 'phrases' | 'network' = 'all',
+    userId: number
+  ): Promise<{ settings: Record<string, string>; reset_count: number }> {
+    const selectorKeys = [
+      'generic_price_selectors',
+      'generic_deal_price_selectors',
+      'generic_member_price_selectors',
+      'generic_pre_order_price_selectors',
+      'generic_retailer_name_selectors',
+      'generic_original_price_selectors',
+      'generic_name_selectors',
+      'generic_image_selectors',
+      'generic_stock_selectors',
+      'generic_exclusion_selectors',
+      // The AI selector lists are selector defaults like any other, and were
+      // missing here: `CANONICAL_SYSTEM_DEFAULTS` is derived from
+      // `CANONICAL_SELECTOR_ARRAYS`, so they were published as defaults while no
+      // reset scope could restore them. Reset to Defaults silently skipped two
+      // of the sixteen lists it appears to cover.
+      'generic_ai_price_selectors',
+      'generic_ai_image_selectors',
+      'jsonld_image_key',
+      'jsonld_name_key',
+      'jsonld_price_key',
+      'prefer_jsonld_image',
+    ];
+
+    const phraseKeys = [
+      'generic_in_stock_phrases',
+      'generic_out_of_stock_phrases',
+      'generic_pre_order_phrases',
+      'generic_challenge_phrases',
+    ];
+
+    const networkKeys = [
+      'default_user_agent',
+      'default_referrer',
+      'browser_timeout',
+      'browser_delay',
+      DEFAULT_REFRESH_INTERVAL_SETTING_KEY,
+    ];
+
+    /*
+     * Settings that belong to none of the three narrow scopes. They are still
+     * published as factory defaults, so `all` has to reach them or Reset to
+     * Defaults silently leaves them alone -- the invariant #264 asserts.
+     *
+     * URL canonicalization rules are not selectors, not phrases and not
+     * request tuning: they decide which URLs are the same product. A narrow
+     * scope of their own can be added when the admin UI groups them, rather
+     * than filing them under a heading they do not belong to.
+     */
+    const otherKeys = [
+      'url_canonical_rules',
+    ];
+
+    let targetKeys: string[] = [];
+    if (scope === 'selectors') targetKeys = selectorKeys;
+    else if (scope === 'phrases') targetKeys = phraseKeys;
+    else if (scope === 'network') targetKeys = networkKeys;
+    else targetKeys = [...selectorKeys, ...phraseKeys, ...networkKeys, ...otherKeys];
+
+    const currentSettings = await systemSettingsRepository.getAll();
+    const resetKeys: string[] = [];
+    for (const key of targetKeys) {
+      const val = CANONICAL_SYSTEM_DEFAULTS[key];
+      if (val !== undefined) {
+        const serialised = this.serialiseSetting(key, val);
+        if (currentSettings[key] !== serialised) {
+          await systemSettingsRepository.set(key, serialised);
+          resetKeys.push(key);
+        }
+      }
+    }
+
+    if (resetKeys.length > 0) {
+      logger.info(`Settings | Reset to Defaults | ID: ${userId} | Scope: ${scope} | Keys: ${resetKeys.join(', ')}`, 'Admin');
+      settingsCache.clear();
+    }
+
+    return {
+      settings: await systemSettingsRepository.getAll(),
+      reset_count: resetKeys.length,
+    };
   }
 
   /**
@@ -92,6 +185,56 @@ export class SystemSettingsService {
         .map(e => e.trim().toLowerCase())
         .filter(Boolean)
         .join(',');
+    }
+
+    if (key === 'url_canonical_rules') {
+      let candidate: any = value;
+      if (typeof value === 'string') {
+        try {
+          candidate = JSON.parse(value);
+        } catch {
+          throw new Error('Invalid URL canonicalization rules: payload must be valid JSON');
+        }
+      }
+      if (!Array.isArray(candidate)) {
+        throw new Error('Invalid URL canonicalization rules: rules must be an array');
+      }
+
+      const validated = candidate.map((rule, idx) => {
+        if (!rule || typeof rule !== 'object') {
+          throw new Error(`Invalid URL canonicalization rule at index ${idx}: expected an object`);
+        }
+        const { domain_pattern, path_match, path_replacement, description } = rule;
+        if (!domain_pattern || typeof domain_pattern !== 'string') {
+          throw new Error(`Invalid URL canonicalization rule at index ${idx}: domain_pattern is required`);
+        }
+        if (!path_match || typeof path_match !== 'string') {
+          throw new Error(`Invalid URL canonicalization rule at index ${idx}: path_match is required`);
+        }
+        if (typeof path_replacement !== 'string') {
+          throw new Error(`Invalid URL canonicalization rule at index ${idx}: path_replacement is required`);
+        }
+
+        try {
+          new RegExp(domain_pattern);
+        } catch (e: any) {
+          throw new Error(`Invalid domain pattern regex at index ${idx}: ${e.message}`);
+        }
+        try {
+          new RegExp(path_match);
+        } catch (e: any) {
+          throw new Error(`Invalid path match regex at index ${idx}: ${e.message}`);
+        }
+
+        return {
+          domain_pattern: domain_pattern.trim(),
+          path_match: path_match.trim(),
+          path_replacement: path_replacement.trim(),
+          description: typeof description === 'string' ? description.trim() : undefined,
+        };
+      });
+
+      return JSON.stringify(validated);
     }
     return String(value);
   }

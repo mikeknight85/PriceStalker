@@ -76,6 +76,15 @@ jobs:
           build-args: |
             CHANNEL=${{ inputs.channel }}
           cache-from: type=gha,scope=${{ inputs.cache-scope }}
-          cache-to: type=gha,mode=max,scope=${{ inputs.cache-scope }}
+          # `ignore-error=true` because a cache *export* failure is not a build
+          # failure. The GitHub Actions cache service intermittently loses a
+          # blob mid-export and buildx reports `error writing layer blob:
+          # not_found`, failing the job after the image has already been built
+          # successfully. It cost the 2.2.0-beta.4 release PR a red
+          # build-scraper on a commit that touched only CHANGELOG.md and three
+          # version strings, and the identical code built clean on the next two
+          # runs. A lost cache entry costs the following build its warm start;
+          # it must not cost a release a false failure.
+          cache-to: type=gha,mode=max,scope=${{ inputs.cache-scope }},ignore-error=true
           provenance: ${{ inputs.publish && 'mode=max' || 'false' }}
           sbom: ${{ inputs.publish }}
