@@ -16,7 +16,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Heuristic non-AI auto-mapping fallback (`handleHeuristicAutoMapping`) for re-mapping runs when AI auto-mapping is disabled or produces no valid selectors (#265).
 - Scrapy `@attribute` syntax support outside brackets in CSS selector parsing and normalization (e.g. `meta[name="..."]@content`, `img@src`).
 - Auto-append `::attr(content)` for `<meta>` elements in selector normalization and AI auto-mapping to prevent empty text extractions (#262, #263).
-- Migration `026_repair_selectors_user_agent_and_remap.ts` to add `re_auto_map` to `retailer_configs`, update `default_user_agent` to canonical Chrome 154, repair Scrapy `@attr` and bare `<meta>` tags, strip corrupted image URLs (`/c_fill`, placeholder SVGs, trailing slashes), and backfill missing `items.image_url`.
+- Migration `026_repair_selectors_user_agent_and_remap.ts` to add `re_auto_map` to `retailer_configs`, update `default_user_agent` to canonical Chrome 154, repair Scrapy `@attr` and bare `<meta>` tags, strip corrupted image URLs (`/c_fill`, placeholder SVGs, trailing slashes), and backfill missing `items.image_url`. The migration snapshots every row it mutates into `_backup_026_*` tables first, so `down` restores the original selector arrays and image URLs rather than leaving the rewrite in place.
+
+### Changed
+
+- Synchronised scraper lifecycle documentation and visual Graphviz flowcharts
+  with the current v2.2 codebase: clarified secondary price separation
+  (member and original prices never compete as standard price), added saved
+  extraction preference evaluation, updated bidirectional anchor drift guardrail
+  (<50% or >250%), documented per-domain scheduler pacing (30s gap + jitter),
+  added product restoration and unreachable site notifications, and added
+  a cross-release pipeline evolution history (#221, #159, #167, #67).
+
 
 ### Fixed
 
