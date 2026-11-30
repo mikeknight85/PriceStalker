@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Configurable, data-driven URL canonicalization rules for retailers under
+  Admin -> Extraction Rules (#289, generalizing #282). Normalizes product URLs
+  to canonical formats (rewriting Amazon ASINs, eBay item IDs, AliExpress item
+  IDs, and Shopify collection hierarchies) and strips non-essential path slugs
+  and tracking parameters while preserving product variation parameters like `th=1`.
+  Includes migration 029 with default rules, backend path rewrite execution,
+  and an interactive URL testing playground in the Admin interface.
+
 - Decoupled proxy routing for standard Axios HTTP fetches and remote browser
   scraper sessions (#284). Retailers now configure proxy behavior via a clean
   tri-state selector (`System Default`, `Always Proxy`, `Direct Only`) with

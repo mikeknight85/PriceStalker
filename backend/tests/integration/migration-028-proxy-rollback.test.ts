@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { Pool } from 'pg';
+import { Pool, type PoolClient } from 'pg';
+import { acquireSchemaLock, releaseSchemaLock } from './helpers/schema-lock';
 
 /**
  * Migration 028's round trip, against a real database (issue #284).
@@ -26,6 +27,7 @@ const connectionString = process.env.TEST_DATABASE_URL;
 
 describe.skipIf(!connectionString)('migration 028 proxy decoupling round trip', () => {
   let pool: Pool;
+  let lock: PoolClient | undefined;
   let up: (ctx: { context: unknown }) => Promise<void>;
   let down: (ctx: { context: unknown }) => Promise<void>;
 
@@ -34,11 +36,15 @@ describe.skipIf(!connectionString)('migration 028 proxy decoupling round trip', 
 
   beforeAll(async () => {
     pool = new Pool({ connectionString });
+    // Serialised against the other integration files; see helpers/schema-lock.
+    lock = await acquireSchemaLock(pool);
     ({ up, down } = await import('../../src/migrations/028_decouple_retailer_proxy_settings') as any);
   });
 
   afterAll(async () => {
+    // Released before the pool closes, or the unlock has no connection.
     await pool.query('DELETE FROM retailer_configs WHERE domain LIKE $1', ['m028-%']);
+    await releaseSchemaLock(lock);
     await pool.end();
   });
 
