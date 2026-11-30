@@ -28,6 +28,11 @@
     "reset-password": "pnpm --filter pricestalker-backend run reset-password",
     "test:dev-env": "node --test scripts/create-local-env.test.mjs",
     "tree": "pnpm dlx tree-node-cli -I \"node_modules|build|dist|\\.git|\\.js\\.map|\\.d\\.ts\" -a",
+    "test:backend": "pnpm --filter pricestalker-backend test",
+    "test:frontend": "pnpm --filter pricestalker-frontend test",
+    "test:scraper": "pnpm --filter stealth-scraper test",
+    "test:routes": "pnpm --filter pricestalker-frontend run test:routes",
+    "test:all": "pnpm run test:backend && pnpm run test:frontend && pnpm run test:scraper",
     "lint": "node scripts/check-no-emoji.mjs",
     "reset-password:dev": "pnpm --filter pricestalker-backend run reset-password:dev"
   },

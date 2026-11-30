@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The Swarm stack now sets `TZ` on all four services, matching
+  `docker-compose.yaml` (#312). The backend caches its log formatter against
+  `process.env.TZ`, so an unset `TZ` is not "use the host timezone" -- it is
+  "use UTC". Every Swarm deployment therefore timestamped its logs in UTC
+  regardless of the operator's setting, which is the deployment half of the
+  formatter fix in #311.
+
 - A winning pre-order price selector is now learned as a pre-order selector
   instead of a standard one (#308). `auto-config.ts` compared the winning method
   against `'preorder-price'` while the type spells it `'pre-order-price'`, so the
