@@ -81,7 +81,7 @@ export async function extractAllPriceCandidates(
   // 1. JSON-LD Candidates (Special Handling)
   const settings = await settingsCache.getAISettings();
   const jsonLdPriceKey = domainConfig?.jsonld_price_key || settings?.jsonld_price_key || 'price';
-  const jsonLd = extractJsonLdCandidates($, currencyHint || undefined, jsonLdPriceKey);
+  const jsonLd = extractJsonLdCandidates($, currencyHint || undefined, jsonLdPriceKey, localeHint);
   if (jsonLd.length > 0) {
     allCandidates.push(...jsonLd);
     traceStep(extractionSteps, `Extract | JSON-LD | Found ${jsonLd.length} candidates`);

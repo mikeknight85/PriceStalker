@@ -362,9 +362,269 @@ describe('parsePrice Robust Currency Normalisation Tests', () => {
     });
   });
 
+  describe('Indian lakh and crore grouping (#323)', () => {
+    // The pattern assumed every grouping separator is followed by exactly three
+    // digits. Indian numbering groups the last three and then in twos, so the
+    // repeating group failed immediately and the optional fraction group
+    // swallowed the first separator instead: `1,29,999` captured as `1,29`.
+    //
+    // The old answer depended on the surrounding text, which is how a 1000x
+    // error went unnoticed -- the same figure parsed as 1.29, 29999, 30 or
+    // 34.57 depending on whether a symbol, a currency code or trailing copy
+    // followed it.
+    it('parses lakh-grouped prices at full value', () => {
+      expect(parsePrice('₹1,29,999', 'INR', 'hi-IN')?.price).toBe(129999);
+      expect(parsePrice('₹12,34,567', 'INR', 'hi-IN')?.price).toBe(1234567);
+      expect(parsePrice('₹1,00,000', 'INR', 'hi-IN')?.price).toBe(100000);
+      expect(parsePrice('₹10,00,000', 'INR', 'hi-IN')?.price).toBe(1000000);
+      expect(parsePrice('₹1,00,00,000', 'INR', 'hi-IN')?.price).toBe(10000000);
+    });
+
+    it('keeps the fraction on a lakh-grouped price', () => {
+      expect(parsePrice('₹1,29,999.50', 'INR', 'hi-IN')?.price).toBe(129999.5);
+      expect(parsePrice('₹12,34,567.89', 'INR', 'hi-IN')?.price).toBe(1234567.89);
+    });
+
+    it('gives the same answer whatever surrounds the figure', () => {
+      const forms = [
+        '1,29,999',
+        '₹1,29,999',
+        'INR 1,29,999',
+        '1,29,999 INR',
+        'Now ₹1,29,999 in stock',
+        '₹1,29,999 per unit',
+      ];
+      for (const form of forms) {
+        expect(parsePrice(form, 'INR', 'hi-IN')?.price, form).toBe(129999);
+      }
+    });
+
+    it('still parses regular three-digit grouping, which lakh must not shadow', () => {
+      expect(parsePrice('₹99,999', 'INR', 'hi-IN')?.price).toBe(99999);
+      expect(parsePrice('$100,000', 'USD', 'en-US')?.price).toBe(100000);
+      expect(parsePrice('$1,000,000', 'USD', 'en-US')?.price).toBe(1000000);
+      expect(parsePrice('$1,234.56', 'USD', 'en-US')?.price).toBe(1234.56);
+      expect(parsePrice('€1.234,56', 'EUR', 'de-DE')?.price).toBe(1234.56);
+      expect(parsePrice("CHF 12'345'678.90", 'CHF', 'de-CH')?.price).toBe(12345678.9);
+      expect(parsePrice('1 234,56 EUR', 'EUR', 'fr-FR')?.price).toBe(1234.56);
+    });
+
+    it('leaves a malformed western figure reading as it did before', () => {
+      // Comma-only by design: the Indian alternative must not change how
+      // `1.23.456` or `1,23,45` are read.
+      expect(parsePrice('$1.23.456', 'USD', 'en-US')?.price).toBe(1.23);
+      expect(parsePrice('$1,23,45', 'USD', 'en-US')?.price).toBe(1.23);
+    });
+  });
+
   describe('Fr. resolves to CHF, not a bogus FR. code (#285)', () => {
     it('maps the Swiss franc prefix to an ISO currency code', () => {
       expect(parsePrice("Fr. 1'299.00")?.currency).toBe('CHF');
+    });
+  });
+
+  // #286 covered 2 and 3+ fraction digits, nothing covered 1, and the
+  // separator's *role* was never tested as a matrix -- which is how a 10x
+  // error survived in the most load-bearing function in the pipeline.
+  describe('Separator role assignment (#294, #293)', () => {
+    const LOCALES = [undefined, 'en-US', 'de-DE', 'fr-FR', 'de-CH', 'en_AU', 'invalid-locale'];
+
+    describe('a fraction is a fraction at every length (#294)', () => {
+      // The old rule read a lone comma as a decimal point only when exactly
+      // two digits followed. One digit multiplied the price by ten, three by a
+      // thousand, four by ten thousand -- in every locale that groups with a
+      // comma, which is most of them.
+      const CASES: Array<[string, number]> = [
+        ['1299,5', 1299.5],
+        ['1299,50', 1299.5],
+        ['1299,500', 1299.5],
+        ['1299,5000', 1299.5],
+        ['1299.5', 1299.5],
+        ['1299.50', 1299.5],
+        ['1299.500', 1299.5],
+        ['1299.5000', 1299.5],
+      ];
+
+      for (const [input, expected] of CASES) {
+        it(`reads ${input} as ${expected} under every locale hint`, () => {
+          for (const locale of LOCALES) {
+            expect(normalizePrice(input, locale), `locale=${locale}`).toBe(expected);
+          }
+        });
+      }
+
+      it('does not multiply a one-digit fraction by ten', () => {
+        // The exact figures from the issue.
+        expect(normalizePrice('1299,5', 'en-US')).toBe(1299.5);
+        expect(normalizePrice('1299,5', 'en-US')).not.toBe(12995);
+      });
+
+      it('holds for small values, where a 10x error is still a 10x error', () => {
+        for (const locale of LOCALES) {
+          expect(normalizePrice('0,5', locale), `locale=${locale}`).toBe(0.5);
+          expect(normalizePrice('1,5', locale), `locale=${locale}`).toBe(1.5);
+          expect(normalizePrice('12,5', locale), `locale=${locale}`).toBe(12.5);
+          expect(normalizePrice('123,5', locale), `locale=${locale}`).toBe(123.5);
+        }
+      });
+    });
+
+    describe('locale-independent readings', () => {
+      it('takes the rightmost of two separator kinds as the decimal point', () => {
+        for (const locale of LOCALES) {
+          expect(normalizePrice('1.234,56', locale), `locale=${locale}`).toBe(1234.56);
+          expect(normalizePrice('1,234.56', locale), `locale=${locale}`).toBe(1234.56);
+        }
+      });
+
+      it('treats a repeated separator as grouping', () => {
+        // parseFloat used to be handed these untouched and stopped at the
+        // second separator, reading a million as 1.23.
+        for (const locale of LOCALES) {
+          expect(normalizePrice('1.234.567', locale), `locale=${locale}`).toBe(1234567);
+          expect(normalizePrice('1,234,567', locale), `locale=${locale}`).toBe(1234567);
+          // Indian lakh grouping is irregular but still unambiguous.
+          expect(normalizePrice('1,23,456', locale), `locale=${locale}`).toBe(123456);
+        }
+      });
+
+      it('strips separators that cannot be decimal points', () => {
+        for (const locale of LOCALES) {
+          expect(normalizePrice("1'234.50", locale), `locale=${locale}`).toBe(1234.5);
+          expect(normalizePrice("1'234,50", locale), `locale=${locale}`).toBe(1234.5);
+          expect(normalizePrice('1 234,56', locale), `locale=${locale}`).toBe(1234.56);
+          expect(normalizePrice('1 234.56', locale), `locale=${locale}`).toBe(1234.56);
+        }
+      });
+    });
+
+    describe('de-CH no longer truncates at the comma', () => {
+      // de-CH groups with an apostrophe, so neither `groupSep === ','` guard
+      // could fire; the comma reached parseFloat unconverted and every
+      // comma-decimal price silently lost its fraction. Any locale whose
+      // grouping separator is neither '.' nor ',' was affected.
+      it('keeps the fraction of a comma-decimal price', () => {
+        expect(normalizePrice('1299,50', 'de-CH')).toBe(1299.5);
+        expect(normalizePrice('0,50', 'de-CH')).toBe(0.5);
+        expect(normalizePrice('1,45', 'de-CH')).toBe(1.45);
+        expect(normalizePrice("1'299,50", 'de-CH')).toBe(1299.5);
+      });
+
+      it('still reads the apostrophe-grouped Swiss format', () => {
+        expect(normalizePrice("1'299.50", 'de-CH')).toBe(1299.5);
+        expect(normalizePrice("12'345'678.90", 'de-CH')).toBe(12345678.9);
+      });
+    });
+
+    describe('the ambiguous shape is decided by the locale, and only then', () => {
+      // A single separator with exactly three digits after it and a valid lead
+      // group fits both readings. Nothing but a locale can settle it, and the
+      // two answers are 1000x apart.
+      it('reads a lone period per the locale', () => {
+        expect(normalizePrice('1.299', 'de-DE')).toBe(1299);
+        expect(normalizePrice('1.299', 'fr-FR')).toBe(1299);
+        expect(normalizePrice('1.299', 'en-US')).toBe(1.3);
+        expect(normalizePrice('1.299', 'de-CH')).toBe(1.3);
+      });
+
+      it('reads a lone comma per the locale', () => {
+        expect(normalizePrice('1,299', 'en-US')).toBe(1299);
+        expect(normalizePrice('1,299', 'de-CH')).toBe(1299);
+        expect(normalizePrice('1,299', 'de-DE')).toBe(1.3);
+      });
+
+      it('defaults to period-decimal when there is no signal at all', () => {
+        // Unchanged behaviour, asserted so a future change to it is deliberate.
+        expect(normalizePrice('1.299', undefined)).toBe(1.3);
+        expect(normalizePrice('1,299', undefined)).toBe(1299);
+        expect(normalizePrice('1,234', 'invalid-locale')).toBe(1234);
+      });
+
+      it('normalises an underscored locale from the database', () => {
+        // zh_Hans_MO needs every underscore replaced, not just the first.
+        expect(normalizePrice('1.299', 'de_DE')).toBe(1299);
+        expect(normalizePrice('1,299', 'en_AU')).toBe(1299);
+      });
+    });
+
+    describe('currency_hint disambiguates when no locale is available (#293)', () => {
+      it('derives a decimal separator from a comma-decimal currency', () => {
+        expect(normalizePrice('1.299', undefined, 'EUR')).toBe(1299);
+        expect(normalizePrice('1,299', undefined, 'EUR')).toBe(1.3);
+      });
+
+      it('derives a decimal separator from a period-decimal currency', () => {
+        expect(normalizePrice('1,299', undefined, 'USD')).toBe(1299);
+        expect(normalizePrice('1.299', undefined, 'USD')).toBe(1.3);
+        expect(normalizePrice('1.299', undefined, 'CHF')).toBe(1.3);
+        expect(normalizePrice('1.299', undefined, 'JPY')).toBe(1.3);
+      });
+
+      it('lets an explicit locale hint win over the currency', () => {
+        expect(normalizePrice('1.299', 'en-US', 'EUR')).toBe(1.3);
+        expect(normalizePrice('1,299', 'de-DE', 'USD')).toBe(1.3);
+      });
+
+      it('ignores an unusable locale hint in favour of the currency', () => {
+        expect(normalizePrice('1.299', 'invalid-locale', 'EUR')).toBe(1299);
+      });
+
+      it('tolerates an unknown or empty currency', () => {
+        expect(normalizePrice('1.299', undefined, 'XYZ')).toBe(1.3);
+        expect(normalizePrice('1.299', undefined, '')).toBe(1.3);
+        expect(normalizePrice('1.299', undefined, ' eur ')).toBe(1299);
+      });
+
+      it('reaches normalizePrice through parsePrice', () => {
+        expect(parsePrice('1.299 EUR', 'EUR')?.price).toBe(1299);
+        expect(parsePrice('$1,299', 'USD')?.price).toBe(1299);
+      });
+    });
+
+    describe('inputs that must stay null or unchanged', () => {
+      it('returns null for text with no digits', () => {
+        expect(normalizePrice('')).toBeNull();
+        expect(normalizePrice('Out of stock')).toBeNull();
+        expect(normalizePrice('.,.')).toBeNull();
+      });
+
+      it('leaves separator-free numbers alone', () => {
+        for (const locale of LOCALES) {
+          expect(normalizePrice('1299', locale), `locale=${locale}`).toBe(1299);
+          expect(normalizePrice('0', locale), `locale=${locale}`).toBe(0);
+        }
+      });
+    });
+  });
+
+  describe('JSON-LD honours the retailer locale (#293)', () => {
+    const html = (price: string) => `
+      <script type="application/ld+json">
+      {"@context":"https://schema.org","@type":"Product",
+       "offers":{"@type":"Offer","price":"${price}","priceCurrency":"EUR"}}
+      </script>
+    `;
+
+    it('reads a German thousands separator as a thousands separator', () => {
+      // The locale hint used to be hardcoded undefined at this call site, so a
+      // non-compliant German feed always came back a thousandth of its price.
+      const $ = cheerio.load(html('1.299'));
+      expect(extractJsonLdCandidates($, 'EUR', 'price', 'de-DE')[0].price).toBe(1299);
+    });
+
+    it('still reads a schema.org-compliant decimal point', () => {
+      const $ = cheerio.load(html('1299.50'));
+      expect(extractJsonLdCandidates($, 'EUR', 'price', 'de-DE')[0].price).toBe(1299.5);
+    });
+
+    it('falls back to the currency when no locale reaches it', () => {
+      const $ = cheerio.load(html('1.299'));
+      expect(extractJsonLdCandidates($, 'EUR', 'price')[0].price).toBe(1299);
+    });
+
+    it('is unchanged for a period-decimal retailer', () => {
+      const $ = cheerio.load(html('1299.50'));
+      expect(extractJsonLdCandidates($, 'USD', 'price', 'en-US')[0].price).toBe(1299.5);
     });
   });
 });

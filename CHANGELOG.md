@@ -7,6 +7,144 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Discounted Steam products are extracted correctly instead of appearing as
+  unpriced pre-orders (#291). Three defects stacked up:
+  - The denoiser treated `[aria-hidden="true"]` as structural noise and deleted
+    the visible sale price. aria-hidden means "hide from assistive technology",
+    not "invisible" -- Steam sets it on the price block precisely because the
+    screen-reader equivalent sits beside it. A DLC on sale was left with no
+    price at all; a game was left with the "Add all DLC to Cart" total standing
+    in as its price, which is worse because it looks like a successful scrape.
+    Genuinely invisible content (`[hidden]`, `.d-none`) and carousels are still
+    pruned.
+  - `'release date'` was treated as a pre-order phrase. It is a label printed on
+    released products everywhere, and the phrase scan returns before the
+    add-to-cart check, so every Steam page was reported as a pre-order whether
+    it was on sale, released and buyable or not.
+  - With the price block restored, the standard-price selectors reached the
+    wrapper element, whose text concatenates both children
+    ("CHF 27.99CHF 16.79") and parses to the struck-through price, outvoting the
+    sale price two to one. Steam's discount class is now recognised as a deal
+    price, which takes strict priority.
+
+  Migration 032 applies the two settings changes to existing installs,
+  preserving any phrases or selectors an admin has added.
+- ntfy username and password authentication can now be configured from the
+  notification settings (#317). The provider has supported both modes since
+  2.2.0 -- a username plus password sends Basic, a password alone sends Bearer
+  -- but the form offered only an access-token field, so the Basic mode was
+  reachable only by writing to the database. Anyone whose ntfy server wants an
+  account rather than a token filled their password into "Access Token", got
+  `Authorization: Bearer <password>`, and saw it rejected with nothing to
+  explain why. The field is now labelled "Access Token or Password" and sits
+  beside a new optional username. The username is ordinary data rather than a
+  withheld secret, so it is shown as stored.
+- Indian lakh and crore grouped prices are no longer read as a thousandth of
+  their value (#323). The price patterns assumed every grouping separator is
+  followed by exactly three digits, so `1,29,999` was captured as `1,29` and
+  parsed as 1.29 -- in the direction that fires a price-drop alert and writes a
+  near-zero figure into price history. The old answer also depended on the
+  surrounding text, which is how it went unnoticed: the same figure parsed as
+  1.29, 29999, 30 or 34.57 depending on whether a symbol, a currency code or
+  trailing copy followed it. Western, Swiss and French grouping are unaffected,
+  verified by differential over 5,936 inputs.
+- A product marked "coming soon" is no longer reported out of stock for a
+  retailer that has narrowed its own pre-order phrases (#316). The phrase sat in
+  both the pre-order and out-of-stock lists; because the two fall back to the
+  global lists independently, such a retailer had its own pre-order list
+  consulted and missed, then the global out-of-stock list consulted and matched
+  at higher confidence. Out-of-stock nullifies the price, so the shop lost both
+  the price point and the pre-order state. "coming soon" describes a release,
+  not an absence of stock, and now appears only in the pre-order list.
+  Migration 033 removes it from existing installs, matching the exact phrase so
+  a longer admin-written one that merely contains it is kept.
+
+## [2.2.0] - 2026-11-30
+
+The first release on the `stable` channel since 2.0.0. It consolidates the
+whole 2.1.0 and 2.2.0 beta lines -- 2.1.0 was never released as stable -- so
+upgrading from 2.0.0 brings everything in the `2.1.0-beta.*` and
+`2.2.0-beta.*` sections below as well as the entries here.
+
+Thirteen schema migrations (016-027 and 031) run on first boot when upgrading
+from 2.0.0, and they are not reversible. **Back up your database before
+upgrading.**
+
+### Fixed
+
+- Alert settings lost on upgrade for grouped products are now recovered.
+  Migration 020 renamed `product_groups` to `items` and then added
+  `target_price`, `price_drop_threshold` and `notify_back_in_stock` to it as
+  empty columns, so any install that used product groups silently lost those
+  values and stopped receiving price-drop and back-in-stock notifications for
+  them. Migration 031 restores each from the item's own listings, preferring the
+  primary listing for the two prices and treating the restock flag as set if any
+  listing had it. Items configured since are left untouched (#320).
+- Prices with a one-digit or three-digit fraction are no longer multiplied.
+  `normalizePrice` read a lone comma as a decimal point only when exactly two
+  digits followed it, so `1299,5` became 12995 and `1299,500` became 1299500 --
+  a wrong figure written to price history, a false "price increased"
+  notification, and a large fake drop on the next normal scrape. The separator's
+  role is now decided by whether the string can be grouped at all (groups run in
+  threes), which is locale-independent (#294).
+- Comma-decimal prices are no longer truncated under locales that group with
+  neither a comma nor a period. Switzerland groups with an apostrophe, so the
+  format checks could never fire and the comma reached `parseFloat`
+  unconverted: `de-CH` read `1'299,50` as 1299 and `0,50` as 0. The grouping
+  separator is no longer consulted at all; anything that is not a digit, a
+  comma or a period is discarded up front.
+- A repeated separator is now read as grouping rather than passed to
+  `parseFloat`, which stopped at the second one and read `1.234.567` as 1.23.
+- `currency_hint` now takes part in thousands/decimal disambiguation when no
+  usable locale hint is available, and the JSON-LD extractor passes the
+  retailer's locale through instead of hardcoding `undefined`. A German feed
+  emitting `1.299` was always read as 1.30 -- a 1000x error in the direction
+  that fires a price-drop alert. An explicit locale hint still wins (#293).
+
+## [2.2.0-beta.4] - 2026-11-30
+
+### Added
+
+- User-Agent presets matrix across Windows, macOS, Linux, Android, iOS, and iPadOS updated to Chrome 154, Edge 154, Safari 18.4, and Firefox 140, including an explicit "Use System Default (Inherit)" option in retailer configuration and admin debug controls (#262).
+- User-Agent diagnostic warnings on retailer configs: flags engine mismatches when Chromium Browser Scraper is paired with Safari/Firefox User-Agents, or when an outdated Chromium version (< v140) is configured.
+- Reset to System Defaults endpoint (`POST /api/admin/settings/system/reset`) and admin UI buttons on Global Selectors and System Settings, supporting `all`, `selectors`, `phrases`, and `network` scopes (#264).
+- Retailer `re_auto_map` toggle ("Re-map on next scrape") allowing users and admins to schedule auto-retailer rediscovery on the next scheduled scrape without manual URL testing (#265).
+- Heuristic non-AI auto-mapping fallback (`handleHeuristicAutoMapping`) for re-mapping runs when AI auto-mapping is disabled or produces no valid selectors (#265).
+- Scrapy `@attribute` syntax support outside brackets in CSS selector parsing and normalization (e.g. `meta[name="..."]@content`, `img@src`).
+- Auto-append `::attr(content)` for `<meta>` elements in selector normalization and AI auto-mapping to prevent empty text extractions (#262, #263).
+- Migration `026_repair_selectors_user_agent_and_remap.ts` to add `re_auto_map` to `retailer_configs`, update `default_user_agent` to canonical Chrome 154, repair Scrapy `@attr` and bare `<meta>` tags, strip corrupted image URLs (`/c_fill`, placeholder SVGs, trailing slashes), and backfill missing `items.image_url`. The migration snapshots every row it mutates into `_backup_026_*` tables first, so `down` restores the original selector arrays and image URLs rather than leaving the rewrite in place.
+
+### Changed
+
+- Synchronised scraper lifecycle documentation and visual Graphviz flowcharts
+  with the current v2.2 codebase: clarified secondary price separation
+  (member and original prices never compete as standard price), added saved
+  extraction preference evaluation, updated bidirectional anchor drift guardrail
+  (<50% or >250%), documented per-domain scheduler pacing (30s gap + jitter),
+  added product restoration and unreachable site notifications, and added
+  a cross-release pipeline evolution history (#221, #159, #167, #67).
+
+
+### Fixed
+
+- Hidden modal, dialog, and shopping cart alert text ("Cart limit reached", "Account limit reached") extracted as product titles instead of canonical catalog metadata on storefronts using Adobe Experience Manager and similar CMS platforms (#279).
+- Initial product discovery and manual confirmation writing un-sanitized generic noise into product and item records (#279).
+- AI auto-mapping validator rejecting Scrapy `::attr(...)` syntax due to Cheerio `css-select` pseudo-element syntax limitations (#262, #279).
+- AI auto-mapping and generic extraction picking up dialog/modal elements and cross-sell prices (`h2.explore-modal-title`, `.cross-sell-cell .product-price`, `.toc-menu-toggle`) as product titles and prices (#279).
+- Retailer configuration user-agent blank string overrides normalized to NULL to correctly inherit the system default User-Agent without losing custom user settings.
+- Canonical items `items.image_url` left blank or corrupted when product listings have valid image assets (#263).
+- Support Bearer token authentication in `NtfyProvider` when only an access token
+  is configured without a username (#258).
+- Backend console and disk log timestamps now correctly honour `TZ` configured in
+  `.env`. Previously, static ES module imports in `backend/src/index.ts` evaluated
+  before `dotenv` loaded the environment, permanently freezing the formatter to
+  UTC and logging a false-positive warning that the timezone was unrecognised.
+  The timestamp formatter now resolves dynamically against `process.env.TZ` in
+  the backend, and the scraper's mirrored timestamp utility is kept in step (#310).
+- Scraper price extraction: Prevent recommendation carousels and accessory containers from hijacking primary product prices on Amazon and multi-seller marketplace pages. The DOM denoiser guarantees recommendation and sponsored widgets are never preserved when broad selectors match inside them while preserving product gallery carousels and bundle products, preference arbitration enforces a deterministic total order prioritizing candidate groups within plausible anchor drift, and auto-mapping rejects bare un-scoped utility classes like `.a-offscreen`. Migration 027 seeds recommendation container exclusions, marketplace out-of-stock buying options phrases, and repairs Amazon price selectors with rollback snapshotting (#236, #283).
+
 ## [2.2.0-beta.3] - 2026-11-15
 
 ### Added
