@@ -122,7 +122,23 @@ export const CANONICAL_SELECTOR_ARRAYS: Record<string, string[]> = {
     '[class*="availability" i]'
   ],
   generic_exclusion_selectors: [
-    '.site-wide-ad'
+    '.site-wide-ad',
+    // Recommendation and sponsored widgets only. These are pruned before
+    // getPreservedElements() compiles, so a configured selector inside one cannot
+    // be rescued -- which is why generic component classes such as
+    // [class*="carousel"], [id*="bundle"] or [id*="accessory"] must never be
+    // added here: product galleries and bundle listings legitimately use them.
+    '[class*="recommendation" i]',
+    '[class*="sponsored" i]',
+    '[class*="similar-products" i]',
+    '[class*="related-products" i]',
+    '[id*="recommendations" i]',
+    '[id*="similarities" i]',
+    '#desktop-dp-sims_purchase-similarities-sims-feature',
+    '#sp_detail',
+    '#sp_detail2',
+    '#rhf',
+    '#huc-v2-subcart-feature-div'
   ],
   generic_ai_price_selectors: [
     '[class*="price" i]',
@@ -180,7 +196,12 @@ export const CANONICAL_SELECTOR_ARRAYS: Record<string, string[]> = {
   generic_out_of_stock_phrases: [
     'out of stock', 'sold out', 'currently unavailable', 'not available',
     'backorder', 'back-order', 'notify me when available', 'coming soon',
-    'unavailable', 'discontinued', 'nicht lieferbar'
+    'unavailable', 'discontinued', 'nicht lieferbar',
+    // Complete UI strings, deliberately not the fragments they contain. This list
+    // is scanned against the whole document body and returns before the generic
+    // in-stock check, so 'buying options' or 'other sellers on' would mark an
+    // in-stock marketplace page out of stock (issue #236, #283).
+    'see all buying options', 'available from these sellers'
   ],
   generic_pre_order_phrases: [
     'pre-order', 'preorder', 'available starting', 'expected to ship',

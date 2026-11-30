@@ -36,7 +36,17 @@ export function validateSelector(selector: string, url: string, field?: string):
     return false;
   }
 
-  // 4. Cheerio syntax check - parse selector first to separate realSelector from ::attr() and modifiers
+  // 4. Rejects bare un-scoped accessibility/utility classes (e.g. .a-offscreen, .sr-only,
+  // .visually-hidden), which match every offscreen string on the page rather than the
+  // product element. Amazon's .a-offscreen is the motivating case: unscoped it collects
+  // carousel and accessory prices alongside the buy-box one (issue #236).
+  const bareUtilityPattern = /^(?:span|div|p|a)?\.(?:a-offscreen|sr-only|visually-hidden|screen-reader-text|hidden-text)$/i;
+  if (bareUtilityPattern.test(trimmed)) {
+    logger.warn(`AI | Auto-Map | Selector Validation | Rejected bare utility selector "${trimmed}" for ${url} (must be scoped to a parent container)`, 'AI');
+    return false;
+  }
+
+  // 5. Cheerio syntax check - parse selector first to separate realSelector from ::attr() and modifiers
   try {
     const parsed = parseSelector(trimmed);
     if (parsed.engine === 'regex' || parsed.engine === 'xpath') {
