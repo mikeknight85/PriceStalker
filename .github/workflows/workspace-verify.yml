@@ -30,7 +30,7 @@ jobs:
         run: pnpm run build:all
 
       - name: Run backend tests
-        run: pnpm --filter pricestalker-backend exec vitest run
+        run: pnpm --filter pricestalker-backend test
 
       - name: Run frontend unit tests
         run: pnpm --filter pricestalker-frontend test

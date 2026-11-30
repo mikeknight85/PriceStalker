@@ -55,6 +55,7 @@ services:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD_FILE: /run/secrets/pg_pricestalker_pass
       POSTGRES_DB: priceghost
+      TZ: ${TZ:-UTC}
     secrets:
       - pg_pricestalker_pass
     volumes:
@@ -80,6 +81,12 @@ services:
       # to in-app OIDC). ENABLE_SSO must be a string, not bool, for compose.
       ENABLE_SSO: "true"
       PUBLIC_URL: "https://pricestalker.ikessler.ch"
+      # Container timezone, matching docker-compose.yaml. Without it the backend
+      # formats every log line in UTC: the formatter caches against
+      # process.env.TZ (issue #311), so an unset TZ is not "use the host's" --
+      # it is "use UTC". A setting that exists only in docker-compose.yaml is a
+      # setting production does not have (issue #312).
+      TZ: ${TZ:-UTC}
     secrets:
       - pg_pricestalker_pass
       - pg_pricestalker_jwt
@@ -102,6 +109,8 @@ services:
 
   frontend:
     image: ghcr.io/mikeknight85/pricestalker-frontend:${PRICESTALKER_TAG:-stable}
+    environment:
+      TZ: ${TZ:-UTC}
     networks:
       - pricestalker-internal
       - traefik-public
@@ -140,6 +149,7 @@ services:
       MAX_SCRAPES_PER_BROWSER: ${SCRAPER_MAX_SCRAPES:-50}
       IDLE_TIMEOUT_MS: ${SCRAPER_IDLE_TIMEOUT_MS:-300000}
       ENABLE_ADBLOCKER: ${SCRAPER_ENABLE_ADBLOCKER:-true}
+      TZ: ${TZ:-UTC}
       # Kept under /tmp so it lands on the capped tmpfs mounted below rather
       # than the node's overlay storage (issue #52).
       PROFILE_BASE_DIR: ${SCRAPER_PROFILE_BASE_DIR:-/tmp/scraper-profiles}

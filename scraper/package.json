@@ -6,6 +6,7 @@
   "type": "module",
   "scripts": {
     "typecheck": "tsc --noEmit",
+    "test": "pnpm run typecheck",
     "build": "tsc -p tsconfig.json"
   },
   "dependencies": {
