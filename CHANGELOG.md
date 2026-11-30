@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Support Bearer token authentication in `NtfyProvider` when only an access token
+  is configured without a username (#258).
 - Backend console and disk log timestamps now correctly honour `TZ` configured in
   `.env`. Previously, static ES module imports in `backend/src/index.ts` evaluated
   before `dotenv` loaded the environment, permanently freezing the formatter to
