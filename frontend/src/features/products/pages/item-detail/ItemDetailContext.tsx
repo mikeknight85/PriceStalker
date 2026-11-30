@@ -84,7 +84,7 @@ export const ItemDetailProvider: React.FC<{ itemId: number; children: React.Reac
   };
 
   const handleRefreshAll = async () => {
-    if (!item || !item.listings.length) return;
+    if (!item?.listings?.length) return;
     try {
       await Promise.allSettled(item.listings.map(l => ProductService.refreshPrice(l.id)));
       showToast('All stores refreshed.', 'success');
@@ -111,7 +111,7 @@ export const ItemDetailProvider: React.FC<{ itemId: number; children: React.Reac
 
   const handleConfirmDeleteListing = async () => {
     if (!listingToDelete) return;
-    const isLastListing = (item?.listings.length ?? 0) <= 1;
+    const isLastListing = (item?.listings?.length ?? 0) <= 1;
     try {
       await ProductService.delete(listingToDelete);
       showToast('Store removed from tracking.', 'success');
