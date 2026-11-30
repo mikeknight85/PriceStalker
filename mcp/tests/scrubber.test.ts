@@ -54,6 +54,55 @@ describe('MCP Scrubber Unit Tests', () => {
       expect(result.normal_key).toBe('visible');
     });
 
+    /*
+     * Six of the ten catalogue fields -- discord_webhook_url, pushover_user_key,
+     * webhook_url, webhook_headers, apprise_config_key, apprise_urls -- contain
+     * none of the base patterns (password/token/secret/key/...), so they depend
+     * entirely on the explicit catalogue check. These two cover the parts of
+     * that check nothing exercised: the prefixed-key clause and the
+     * case-folding. Both were found by mutating them away and watching all 29
+     * tests stay green.
+     */
+    it('redacts a catalogue field that arrives under a prefixed key', () => {
+      const input = {
+        // A nested payload naming the channel: the base patterns do not catch
+        // any of these, and without the `_<field>` clause neither does the
+        // catalogue check.
+        channel_discord_webhook_url: 'https://discord.com/api/webhooks/123/SECRET',
+        settings_apprise_urls: 'tgram://bottoken/ChatID',
+        user_pushover_user_key: 'uQiRzpo4DXghDmr9QzzfQu27cmVRsG',
+        primary_webhook_headers: '{"Authorization":"Bearer sk-live-REALKEY"}',
+        channel_name: 'visible',
+      };
+      const result = scrubSensitiveData(input) as Record<string, unknown>;
+      expect(result.channel_discord_webhook_url).toBe('[REDACTED]');
+      expect(result.settings_apprise_urls).toBe('[REDACTED]');
+      expect(result.user_pushover_user_key).toBe('[REDACTED]');
+      expect(result.primary_webhook_headers).toBe('[REDACTED]');
+      expect(result.channel_name).toBe('visible');
+    });
+
+    it('matches sensitive keys regardless of case', () => {
+      // Arbitrary JSON from a third party does not have to be snake_case, and a
+      // case-sensitive comparison would pass every one of these straight
+      // through.
+      const input = {
+        Apprise_URLs: 'tgram://bottoken/ChatID',
+        Discord_Webhook_URL: 'https://discord.com/api/webhooks/123/SECRET',
+        Authorization: 'Bearer sk-live-REALKEY',
+        API_KEY: 'sk-live-REALKEY',
+        Password: 'supersecret',
+        DisplayName: 'visible',
+      };
+      const result = scrubSensitiveData(input) as Record<string, unknown>;
+      expect(result.Apprise_URLs).toBe('[REDACTED]');
+      expect(result.Discord_Webhook_URL).toBe('[REDACTED]');
+      expect(result.Authorization).toBe('[REDACTED]');
+      expect(result.API_KEY).toBe('[REDACTED]');
+      expect(result.Password).toBe('[REDACTED]');
+      expect(result.DisplayName).toBe('visible');
+    });
+
     it('redacts all fields from notification-credentials catalogue', () => {
       const input = {
         telegram_bot_token: '123456:ABC-DEF1234ghIkl-zyx57W2v1u123ew11',
