@@ -154,6 +154,47 @@ export const up = async ({ context: pool }: { context: MigrationContext }) => {
       WHERE key = 'jsonld_image_key' AND value = 'image[0]';
     `);
 
+    // 4b. Snapshot every row this migration is about to mutate.
+    //
+    // Steps 5-7 rewrite learned selector arrays and NULL corrupted image URLs.
+    // Selector arrays may be AI-learned or hand-curated and are not cheaply
+    // re-derivable, so `down` has to be able to put them back; without a
+    // snapshot it can only drop the new column and leave the data rewritten.
+    // Both tables are keyed by primary key and written with ON CONFLICT DO
+    // NOTHING, so a re-run against a partly-migrated database is a no-op.
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS _backup_026_retailer_configs (
+        id integer PRIMARY KEY,
+        snapshot jsonb NOT NULL,
+        taken_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP
+      );
+    `);
+    await client.query(`
+      INSERT INTO _backup_026_retailer_configs (id, snapshot)
+      SELECT rc.id, to_jsonb(rc) FROM retailer_configs rc
+      ON CONFLICT (id) DO NOTHING;
+    `);
+
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS _backup_026_image_urls (
+        source_table text NOT NULL,
+        row_id integer NOT NULL,
+        image_url text,
+        taken_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (source_table, row_id)
+      );
+    `);
+    await client.query(`
+      INSERT INTO _backup_026_image_urls (source_table, row_id, image_url)
+      SELECT 'products', id, image_url FROM products WHERE image_url IS NOT NULL
+      ON CONFLICT (source_table, row_id) DO NOTHING;
+    `);
+    await client.query(`
+      INSERT INTO _backup_026_image_urls (source_table, row_id, image_url)
+      SELECT 'items', id, image_url FROM items WHERE image_url IS NOT NULL
+      ON CONFLICT (source_table, row_id) DO NOTHING;
+    `);
+
     // 5. Repair retailer_configs selector columns
     const selectorFields = [
       'name_selectors',
@@ -263,10 +304,60 @@ export const down = async ({ context: pool }: { context: MigrationContext }) => 
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
+
+    // Restore the selector arrays rewritten by step 5. Only the columns this
+    // migration touches are put back -- everything else on the row may have
+    // changed legitimately since, and clobbering it would be its own data loss.
+    await client.query(`
+      UPDATE retailer_configs rc
+      SET name_selectors            = COALESCE(b.snapshot->'name_selectors', rc.name_selectors),
+          price_selectors           = COALESCE(b.snapshot->'price_selectors', rc.price_selectors),
+          deal_price_selectors      = COALESCE(b.snapshot->'deal_price_selectors', rc.deal_price_selectors),
+          member_price_selectors    = COALESCE(b.snapshot->'member_price_selectors', rc.member_price_selectors),
+          original_price_selectors  = COALESCE(b.snapshot->'original_price_selectors', rc.original_price_selectors),
+          pre_order_price_selectors = COALESCE(b.snapshot->'pre_order_price_selectors', rc.pre_order_price_selectors),
+          image_selectors           = COALESCE(b.snapshot->'image_selectors', rc.image_selectors),
+          stock_selectors           = COALESCE(b.snapshot->'stock_selectors', rc.stock_selectors),
+          user_agent                = COALESCE(b.snapshot->>'user_agent', rc.user_agent),
+          updated_at                = CURRENT_TIMESTAMP
+      FROM _backup_026_retailer_configs b
+      WHERE rc.id = b.id;
+    `);
+
+    // Restore image URLs nulled by step 6 and overwritten by step 7's backfill.
+    await client.query(`
+      UPDATE products p
+      SET image_url = b.image_url
+      FROM _backup_026_image_urls b
+      WHERE b.source_table = 'products' AND p.id = b.row_id;
+    `);
+    await client.query(`
+      UPDATE items i
+      SET image_url = b.image_url, updated_at = CURRENT_TIMESTAMP
+      FROM _backup_026_image_urls b
+      WHERE b.source_table = 'items' AND i.id = b.row_id;
+    `);
+
+    // Step 7 can also fill an items.image_url that had none before. Those rows
+    // have no snapshot entry, so clear them to return to the pre-migration state.
+    await client.query(`
+      UPDATE items i
+      SET image_url = NULL, updated_at = CURRENT_TIMESTAMP
+      WHERE i.image_url IS NOT NULL
+        AND NOT EXISTS (
+          SELECT 1 FROM _backup_026_image_urls b
+          WHERE b.source_table = 'items' AND b.row_id = i.id
+        );
+    `);
+
     await client.query(`
       ALTER TABLE public.retailer_configs
       DROP COLUMN IF EXISTS re_auto_map;
     `);
+
+    await client.query(`DROP TABLE IF EXISTS _backup_026_retailer_configs;`);
+    await client.query(`DROP TABLE IF EXISTS _backup_026_image_urls;`);
+
     await client.query('COMMIT');
   } catch (error) {
     await client.query('ROLLBACK');
