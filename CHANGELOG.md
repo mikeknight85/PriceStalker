@@ -19,6 +19,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Model Context Protocol (MCP) server workspace (`pricestalker-mcp`) providing diagnostic and operational tools (including live URL debug extraction), 3 context resources, and a `debug-retailer` prompt over `stdio`, authenticated with scoped system API tokens and egress output scrubbing (#163, ADR 001).
 
+- Configurable SearXNG search engines in Admin -> Core System Settings. Defaults to inheriting the SearXNG instance's own `settings.yml` active engines without overriding query parameters. Administrators can optionally switch to custom engine selection with interactive tag chips, dynamic quick-add presets (`brave`, `startpage`, `duckduckgo_web`, `google`, `bing`, `qwant`, `mojeek`), and custom engine inputs (#287). Adds migration 030.
+  **This changes search behaviour on upgrade**: queries previously forced
+  `engines=google,bing,duckduckgo` regardless of the instance's own configuration,
+  which also meant no results at all from an instance where none of those three is
+  enabled. Existing installs will now see whatever their SearXNG enables until an
+  administrator sets an explicit list.
+
 - Configurable, data-driven URL canonicalization rules for retailers under
   Admin -> Extraction Rules (#289, generalizing #282). Normalizes product URLs
   to canonical formats (rewriting Amazon ASINs, eBay item IDs, AliExpress item
