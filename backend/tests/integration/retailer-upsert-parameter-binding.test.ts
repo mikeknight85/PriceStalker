@@ -24,8 +24,9 @@ import { acquireSchemaLock, releaseSchemaLock } from './helpers/schema-lock';
  *
  * This runs against a real database because that is the only place the mistake
  * is visible. It needs `TEST_DATABASE_URL` pointing at a migrated throwaway
- * database and skips without one, so CI -- which has no Postgres service --
- * reports it as skipped rather than failing:
+ * database and skips without one. CI sets it (the `verify` job gained a
+ * postgres:16 service in #336, precisely so this file runs rather than skips),
+ * so to reproduce locally:
  *
  *   createdb ps_review && \
  *     DATABASE_URL=postgresql://localhost/ps_review pnpm run db:migrate:dev && \
@@ -160,5 +161,30 @@ describe.skipIf(!connectionString)('retailer_configs upsert parameter binding', 
         expect((await read())[field.column]).toEqual(stored);
       });
     }
+  });
+
+  /*
+   * $61, the newest slot, added for `name` in issue #337. It is the one a
+   * branch appending "the next free parameter" will reach for next, and a
+   * collision would land back where #337 started: renames silently discarded.
+   */
+  describe('the name presence flag holds its own slot', () => {
+    it('stores a new name when name is the only field supplied', async () => {
+      await upsert({ domain: DOMAIN, name: 'Param Binding' });
+      await upsert({ domain: DOMAIN, name: 'Renamed' });
+
+      expect((await read()).name).toBe('Renamed');
+    });
+
+    it('leaves a stored name alone when only re_auto_map is supplied', async () => {
+      await upsert({ domain: DOMAIN, name: 'Param Binding' });
+      await upsert({ domain: DOMAIN, re_auto_map: true });
+
+      const row = await read();
+      // Sharing a flag with $59/$60 would read the re-map flag as "a name was
+      // supplied" and overwrite the name with the payload's absent one.
+      expect(row.name).toBe('Param Binding');
+      expect(row.re_auto_map).toBe(true);
+    });
   });
 });

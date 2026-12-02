@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Renaming a retailer from Admin -> Retailers now saves (#337). The friendly
+  name was only writable while it still matched the auto-generated form, so a
+  retailer created by adding a product could be renamed exactly once and one
+  created by hand not at all; the save reported success because the response
+  carried the name that had been kept. The name column now follows the same
+  presence rule as every other editable field -- supplied means set it, absent
+  means leave it -- and clearing a name still requires "Allow name removal".
+
 - Multiple JSON-LD offers now respect primary/buybox offer precedence for stock
   availability (#169). Secondary marketplace sellers, back-orders, or add-ons
   marked in-stock no longer falsely mark an out-of-stock retail item as
