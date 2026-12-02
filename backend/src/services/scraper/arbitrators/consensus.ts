@@ -55,13 +55,30 @@ export function findPriceConsensus(candidates: PriceCandidate[]) {
   }
 
   // 3. Weighted Fallback (Custom CSS > JSON-LD > Generic)
+  //
+  // The weights below have to agree with that order. They did not: `json-ld`
+  // was 2.0 against `custom-css` 1.5, so a single uncorroborated JSON-LD price
+  // beat a retailer's own configured rule every time (issue #308, finding 1).
+  //
+  // Nothing could make up the 0.5, either. `extractAllPriceCandidates` runs a
+  // retailer's `price_selectors` *or* the global generic list, never both, so a
+  // `custom-css` candidate on a configured retailer can never pick up the +0.2
+  // that an agreeing `generic-css` selector would have added. That made the
+  // inversion unconditional rather than a close call -- and it bit hardest on
+  // exactly the sites someone had configured a rule for, which tend to be the
+  // ones whose JSON-LD reports an ex-VAT figure, an RRP, or the wrong variant.
+  //
+  // Raised rather than lowering `json-ld`, deliberately: `hasConsensus`
+  // requires >= 1.0, so dropping JSON-LD under that threshold would push every
+  // retailer that relies on it into AI arbitration or manual review. Changing
+  // the order must not change who can reach consensus alone.
   const groups: { candidates: PriceCandidate[], totalWeight: number, sources: Set<string> }[] = [];
   for (const c of standardCandidates) {
     let weight = 1.0;
     if (c.method.startsWith('expert-')) weight = 5.0; 
+    else if (c.method === 'custom-regex') weight = 2.6;
+    else if (c.method === 'custom-css') weight = 2.5;
     else if (c.method === 'json-ld') weight = 2.0;
-    else if (c.method === 'custom-regex') weight = 1.6;
-    else if (c.method === 'custom-css') weight = 1.5;
     else if (c.method === 'generic-css') weight = 0.2; 
 
     const sourceKey = `${c.method}:${c.selector || ''}`;
