@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A retailer's own price rule now outranks the page's JSON-LD price (#308,
+  finding 1). The weighted fallback is documented as "Custom CSS > JSON-LD >
+  Generic" but scored `json-ld` above `custom-css`, and because a configured
+  retailer's generic pass is skipped there was never a second source to make up
+  the difference -- so an uncorroborated JSON-LD figure beat a configured rule
+  every time, worst on the sites whose JSON-LD carries an ex-VAT price, an RRP,
+  or the wrong variant. `custom-css` was raised above `json-ld` rather than
+  lowering `json-ld`, so no method loses its ability to reach consensus alone.
+
 - Renaming a retailer from Admin -> Retailers now saves (#337). The friendly
   name was only writable while it still matched the auto-generated form, so a
   retailer created by adding a product could be renamed exactly once and one
