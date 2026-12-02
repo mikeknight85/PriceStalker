@@ -1,6 +1,6 @@
 import { NotificationProvider } from './types';
 import { DiscordProvider } from './providers/discord';
-import { EmailProvider } from './providers/email';
+import { EmailProvider, SmtpTlsMode } from './providers/email';
 import { TelegramProvider } from './providers/telegram';
 import { PushoverProvider } from './providers/pushover';
 import { NtfyProvider } from './providers/ntfy';
@@ -13,6 +13,55 @@ import { NotificationSettings } from './orchestrator';
  * Interface for a provider initializer function.
  */
 type ProviderInitializer = (settings: NotificationSettings) => NotificationProvider | null;
+
+export interface ResolvedEmailConfig {
+  smtpHost: string;
+  smtpPort: number;
+  emailFrom: string;
+  emailTo: string;
+  smtpUser: string | null;
+  smtpPass: string | null;
+  tlsMode: SmtpTlsMode;
+  rejectUnauthorized: boolean;
+}
+
+function normalizeTlsMode(mode?: string | null): SmtpTlsMode {
+  if (mode === 'tls' || mode === 'starttls' || mode === 'none' || mode === 'auto') {
+    return mode;
+  }
+  return 'auto';
+}
+
+/**
+ * Resolves email transport and recipient settings, falling back to the
+ * user's profile email when `email_to` is blank and to `SMTP_FALLBACK_*`
+ * env vars when per-user SMTP settings are absent.
+ */
+export function resolveEmailConfig(s: NotificationSettings): ResolvedEmailConfig | null {
+  const usingFallbackHost = !s.smtp_host && Boolean(process.env.SMTP_FALLBACK_HOST);
+  const smtpHost = s.smtp_host || process.env.SMTP_FALLBACK_HOST || null;
+  const smtpPort = s.smtp_host
+    ? s.smtp_port
+    : parseInt(process.env.SMTP_FALLBACK_PORT || '587', 10);
+  const emailFrom =
+    s.email_from ||
+    process.env.SMTP_FALLBACK_FROM ||
+    (usingFallbackHost ? 'pricestalker@localhost' : null);
+  const emailTo = s.email_to || s.profile_email || null;
+
+  if (!smtpHost || !emailFrom || !emailTo) return null;
+
+  return {
+    smtpHost,
+    smtpPort: Number.isNaN(smtpPort) ? 587 : smtpPort,
+    emailFrom,
+    emailTo,
+    smtpUser: usingFallbackHost ? process.env.SMTP_FALLBACK_USER || null : s.smtp_user || null,
+    smtpPass: usingFallbackHost ? process.env.SMTP_FALLBACK_PASS || null : s.smtp_pass || null,
+    tlsMode: usingFallbackHost ? 'auto' : normalizeTlsMode(s.smtp_tls_mode),
+    rejectUnauthorized: usingFallbackHost ? false : s.smtp_reject_unauthorized === true,
+  };
+}
 
 /**
  * Registry of all available notification providers.
@@ -47,17 +96,23 @@ export const PROVIDER_REGISTRY: Record<string, ProviderInitializer> = {
     return new WebhookProvider(s.webhook_url, s.webhook_headers, s.webhook_payload_template);
   },
   email: (s) => {
-    if (!s.smtp_host || !s.email_from || !s.email_to || s.email_enabled === false) return null;
+    if (s.email_enabled === false) return null;
+    const cfg = resolveEmailConfig(s);
+    if (!cfg) return null;
     return new EmailProvider(
-      s.smtp_host,
-      s.smtp_port,
-      s.email_from,
-      s.email_to,
+      cfg.smtpHost,
+      cfg.smtpPort,
+      cfg.emailFrom,
+      cfg.emailTo,
       // Passed through unset so the provider can choose a default that matches
       // the event. Substituting a generic one here is what made every email
       // look like a price alert.
       s.email_subject_template,
-      s.email_body_template
+      s.email_body_template,
+      cfg.smtpUser,
+      cfg.smtpPass,
+      cfg.tlsMode,
+      cfg.rejectUnauthorized
     );
   }
 };

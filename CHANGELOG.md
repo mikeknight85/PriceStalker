@@ -7,7 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Event-aware HTML + plain-text email notifications with new template variables
+  (`{{app_url}}`, `{{title}}`, `{{headline}}`, `{{detail}}`, `{{savings}}`,
+  `{{discount_percent}}`), always including a direct link to the product page in
+  PriceStalker alongside the retailer link.
+- Per-user email event filters (migration `034_email_notification_filters.ts`)
+  so transient scrape failures ("Still retrying", e.g. bot checks) stay in the
+  in-app feed by default without spamming the user's inbox.
+- Per-user SMTP authentication and TLS settings in Notification Channels
+  (`smtp_user`, write-only `smtp_pass`, `smtp_tls_mode`, `smtp_reject_unauthorized`,
+  migration `035_email_smtp_tls_auth.ts`), plus `smtp_host`, `smtp_port`, and
+  `email_from` inputs with automatic fallback to `SMTP_FALLBACK_*` env vars.
+
 ### Fixed
+
+- Email `email_to` now falls back to the user's profile email when left blank,
+  and Test Email previews the real `price_drop` alert template.
+- Fixed `.form-group input` CSS stretching checkboxes across settings forms.
 
 - Multiple JSON-LD offers now respect primary/buybox offer precedence for stock
   availability (#169). Secondary marketplace sellers, back-orders, or add-ons

@@ -14,7 +14,9 @@ const NOTIFICATION_FIELDS: readonly (keyof NotificationSettings)[] = [
   'gotify_url', 'gotify_app_token', 'gotify_enabled', 'gotify_message_template',
   'apprise_url', 'apprise_config_key', 'apprise_urls', 'apprise_tag', 'apprise_enabled', 'apprise_message_template',
   'webhook_url', 'webhook_headers', 'webhook_payload_template', 'webhook_enabled',
-  'email_enabled', 'smtp_host', 'smtp_port', 'email_from', 'email_to', 'email_subject_template', 'email_body_template'
+  'email_enabled', 'smtp_host', 'smtp_port', 'smtp_user', 'smtp_pass', 'smtp_tls_mode', 'smtp_reject_unauthorized',
+  'email_from', 'email_to', 'email_subject_template', 'email_body_template',
+  'email_notify_price', 'email_notify_stock', 'email_notify_unavailable_paused', 'email_notify_unavailable_transient'
 ];
 
 const SELECT_FIELDS_SQL = `
@@ -26,7 +28,13 @@ const SELECT_FIELDS_SQL = `
   apprise_url, apprise_config_key, apprise_urls, apprise_tag, COALESCE(apprise_enabled, false) as apprise_enabled, apprise_message_template,
   webhook_url, webhook_headers, webhook_payload_template, COALESCE(webhook_enabled, false) as webhook_enabled,
   COALESCE(email_enabled, false) as email_enabled, smtp_host, COALESCE(smtp_port, 25) as smtp_port,
-  email_from, email_to, email_subject_template, email_body_template
+  smtp_user, smtp_pass, COALESCE(smtp_tls_mode, 'auto') as smtp_tls_mode,
+  COALESCE(smtp_reject_unauthorized, false) as smtp_reject_unauthorized,
+  email_from, email_to, email as profile_email, email_subject_template, email_body_template,
+  COALESCE(email_notify_price, true) as email_notify_price,
+  COALESCE(email_notify_stock, true) as email_notify_stock,
+  COALESCE(email_notify_unavailable_paused, true) as email_notify_unavailable_paused,
+  COALESCE(email_notify_unavailable_transient, false) as email_notify_unavailable_transient
 `;
 
 export const userSettingsRepository = {

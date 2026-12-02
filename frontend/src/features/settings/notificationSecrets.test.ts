@@ -83,6 +83,7 @@ describe('the fields the form treats as secret', () => {
       'ntfy_password',
       'pushover_app_token',
       'pushover_user_key',
+      'smtp_pass',
       'telegram_bot_token',
       'webhook_headers',
       'webhook_url',
