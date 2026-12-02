@@ -47,6 +47,7 @@ export const retailerMutationRepository = {
     // $55/$56 — use_proxy_http and its presence flag.
     // $57/$58 — use_proxy_browser and its presence flag.
     // $59/$60 — re_auto_map value and presence flag (issue #265).
+    // $61 — presence flag for `name` (issue #337). The value is $2.
     //
     // These slots are claimed in merge order, not in any meaningful order, and
     // two branches that both append "the next two free" collide silently: the
@@ -80,10 +81,26 @@ export const retailerMutationRepository = {
        )
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $53, $55, $57, $59)
        ON CONFLICT (domain) DO UPDATE SET
+         -- The name column follows the presence convention like every other
+         -- editable column: supplied means set it, absent means leave it
+         -- (issue #337).
+         --
+         -- It used to accept a new name only while the stored one still equalled
+         -- INITCAP(SPLIT_PART(domain, '.', 1)), the generated fallback, so an
+         -- auto-created retailer could be renamed exactly once and a hand-named
+         -- one not at all. The RETURNING row then handed the caller the name it
+         -- had kept, so the save looked like it had worked.
+         --
+         -- That guard existed to stop auto-mapping clobbering a human-chosen
+         -- name, and it was a second copy of a check the callers already do:
+         -- resolveRetailerName and handleHeuristicAutoMapping both resolve an
+         -- existing name first. Presence does the same job without discarding
+         -- deliberate writes. An empty name is still not a rename; clearing one
+         -- requires $30 (forceNameRemoval).
          name = CASE
            WHEN $30 = true THEN EXCLUDED.name
-           WHEN retailer_configs.name = INITCAP(SPLIT_PART(retailer_configs.domain, '.', 1)) THEN COALESCE(NULLIF(EXCLUDED.name, ''), retailer_configs.name)
-           ELSE COALESCE(retailer_configs.name, NULLIF(EXCLUDED.name, ''))
+           WHEN $61 = true THEN COALESCE(NULLIF(EXCLUDED.name, ''), retailer_configs.name)
+           ELSE retailer_configs.name
          END,
          status_history = CASE
            WHEN EXCLUDED.status IS NOT NULL AND (retailer_configs.status IS NULL OR EXCLUDED.status != retailer_configs.status)
@@ -187,6 +204,10 @@ export const retailerMutationRepository = {
         // on merge -- the proxy columns took those while this branch was apart.
         config.re_auto_map ?? false,
         config.re_auto_map !== undefined,
+        // $61: presence flag for `name` (issue #337). `name` is the one
+        // user-editable text column that was not presence-gated; see the note
+        // on the CASE expression above for what that cost.
+        config.name !== undefined,
       ]
     );
     return result.rows[0];

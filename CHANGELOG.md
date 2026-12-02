@@ -9,6 +9,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A retailer's own price rule now outranks the page's JSON-LD price (#308,
+  finding 1). The weighted fallback is documented as "Custom CSS > JSON-LD >
+  Generic" but scored `json-ld` above `custom-css`, and because a configured
+  retailer's generic pass is skipped there was never a second source to make up
+  the difference -- so an uncorroborated JSON-LD figure beat a configured rule
+  every time, worst on the sites whose JSON-LD carries an ex-VAT price, an RRP,
+  or the wrong variant. `custom-css` was raised above `json-ld` rather than
+  lowering `json-ld`, so no method loses its ability to reach consensus alone.
+
+- Renaming a retailer from Admin -> Retailers now saves (#337). The friendly
+  name was only writable while it still matched the auto-generated form, so a
+  retailer created by adding a product could be renamed exactly once and one
+  created by hand not at all; the save reported success because the response
+  carried the name that had been kept. The name column now follows the same
+  presence rule as every other editable field -- supplied means set it, absent
+  means leave it -- and clearing a name still requires "Allow name removal".
+
 - Email `email_to` now falls back to the user's profile email when left blank,
   and Test Email previews the real `price_drop` alert template.
 - Fixed `.form-group input` CSS stretching checkboxes across settings forms.
@@ -34,6 +51,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `email_from` inputs with automatic fallback to `SMTP_FALLBACK_*` env vars.
 
 - Model Context Protocol (MCP) server workspace (`pricestalker-mcp`) providing diagnostic and operational tools (including live URL debug extraction), 3 context resources, and a `debug-retailer` prompt over `stdio`, authenticated with scoped system API tokens and egress output scrubbing (#163, ADR 001).
+
+- Configurable SearXNG search engines in Admin -> Core System Settings. Defaults to inheriting the SearXNG instance's own `settings.yml` active engines without overriding query parameters. Administrators can optionally switch to custom engine selection with interactive tag chips, dynamic quick-add presets (`brave`, `startpage`, `duckduckgo_web`, `google`, `bing`, `qwant`, `mojeek`), and custom engine inputs (#287). Adds migration 030.
+  **This changes search behaviour on upgrade**: queries previously forced
+  `engines=google,bing,duckduckgo` regardless of the instance's own configuration,
+  which also meant no results at all from an instance where none of those three is
+  enabled. Existing installs will now see whatever their SearXNG enables until an
+  administrator sets an explicit list.
 
 - Configurable, data-driven URL canonicalization rules for retailers under
   Admin -> Extraction Rules (#289, generalizing #282). Normalizes product URLs

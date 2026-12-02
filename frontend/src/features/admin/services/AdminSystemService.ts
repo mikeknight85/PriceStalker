@@ -18,9 +18,9 @@ export const AdminSystemService = {
   sendTelemetryPing: () => api.post<{ success: boolean; error?: string }>('/admin/settings/telemetry/ping'),
   resetSystemSettings: (scope: 'all' | 'selectors' | 'phrases' | 'network' = 'all') =>
     api.post<{ success: boolean; settings: SystemSettings; reset_count: number }>('/admin/settings/reset', { scope }),
-  testSearXNG: (url: string) => api.post<{ success: boolean; message: string; error?: string }>('/admin/command', { command: 'test-searxng', params: { url } }),
   testCanonicalRule: (url: string, rules?: UrlCanonicalRule[]) =>
     api.post<TestCanonicalRuleResponse>('/admin/settings/test-canonical-rule', { url, rules }),
+  testSearXNG: (url: string, engines?: string) => api.post<{ success: boolean; message: string; error?: string }>('/admin/command', { command: 'test-searxng', params: { url, engines } }),
   executeCommand: (command: string, params?: any) => api.post('/admin/command', { command, params }),
 
   // Logs
