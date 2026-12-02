@@ -65,7 +65,7 @@ interface ChannelSettings {
   apprise_message_template: string;
   email_enabled: boolean;
   smtp_host: string;
-  smtp_port: number;
+  smtp_port: string;
   smtp_user: string;
   smtp_pass: string;
   smtp_tls_mode: 'auto' | 'tls' | 'starttls' | 'none';
@@ -128,7 +128,7 @@ export const emptyChannelSettings = (): ChannelSettings => ({
   ntfy_server_url: '', ntfy_topic: '', ntfy_username: '', ntfy_password: '', ntfy_enabled: false, ntfy_message_template: '',
   gotify_url: '', gotify_app_token: '', gotify_enabled: false, gotify_message_template: '',
   apprise_url: '', apprise_config_key: '', apprise_urls: '', apprise_tag: '', apprise_enabled: false, apprise_message_template: '',
-  email_enabled: false, smtp_host: '', smtp_port: 25, smtp_user: '', smtp_pass: '', smtp_tls_mode: 'auto', smtp_reject_unauthorized: false, email_from: '', email_to: '', email_subject_template: '', email_body_template: '',
+  email_enabled: false, smtp_host: '', smtp_port: '25', smtp_user: '', smtp_pass: '', smtp_tls_mode: 'auto', smtp_reject_unauthorized: false, email_from: '', email_to: '', email_subject_template: '', email_body_template: '',
   email_notify_price: true, email_notify_stock: true, email_notify_unavailable_paused: true, email_notify_unavailable_transient: false,
   webhook_url: '', webhook_headers: '', webhook_payload_template: '', webhook_enabled: false
 });
@@ -208,7 +208,7 @@ export default function NotificationChannelsSection() {
         apprise_message_template: s.apprise_message_template || '',
         email_enabled: !!s.email_enabled,
         smtp_host: s.smtp_host || '',
-        smtp_port: s.smtp_port ?? 25,
+        smtp_port: String(s.smtp_port ?? 25),
         smtp_user: s.smtp_user || '',
         smtp_pass: s.smtp_pass || '',
         smtp_tls_mode: s.smtp_tls_mode || 'auto',
@@ -247,15 +247,18 @@ export default function NotificationChannelsSection() {
       // The credential fields go through notificationSecretUpdates, so an
       // untouched one is omitted rather than sent as the blank the form was
       // handed in place of the secret (issue #272).
+      const parsedPort = parseInt(draftSettings.smtp_port, 10);
+      const validPort = Number.isInteger(parsedPort) && parsedPort >= 1 && parsedPort <= 65535 ? parsedPort : 25;
       const updated = await ProfileService.updateNotificationSettings({
         ...draftSettings,
+        smtp_port: validPort,
         ...notificationSecretUpdates(draftSettings),
       });
       queryClient.setQueryData<NotificationSettings>(queryKeys.notificationSettings, updated);
       // What was typed is stored now, so the inputs go back to empty: keeping a
       // credential on screen would re-send it on the next save and undo the
       // point of the API withholding it.
-      const persisted = { ...draftSettings, ...clearedNotificationSecretInputs() };
+      const persisted = { ...draftSettings, smtp_port: String(validPort), ...clearedNotificationSecretInputs() };
       setDraftSettings(persisted);
       setSavedSettings(persisted);
       setSecretFlags(notificationSecretFlags(updated));
@@ -525,7 +528,7 @@ export default function NotificationChannelsSection() {
             </div>
             <div className="form-group" style={{ marginBottom: 0 }}>
               <label>SMTP Port</label>
-              <input type="number" className="form-control" value={draftSettings.smtp_port} onChange={e => handleUpdateField('smtp_port', parseInt(e.target.value, 10) || 25)} placeholder="25" min={1} max={65535} />
+              <input type="number" className="form-control" value={draftSettings.smtp_port} onChange={e => handleUpdateField('smtp_port', e.target.value)} placeholder="25" min={1} max={65535} />
             </div>
             <div className="form-group" style={{ marginBottom: 0 }}>
               <label>SMTP Username</label>

@@ -38,25 +38,26 @@ function normalizeTlsMode(mode?: string | null): SmtpTlsMode {
  * env vars when per-user SMTP settings are absent.
  */
 export function resolveEmailConfig(s: NotificationSettings): ResolvedEmailConfig | null {
-  const usingFallbackHost = !s.smtp_host && Boolean(process.env.SMTP_FALLBACK_HOST);
-  const smtpHost = s.smtp_host || process.env.SMTP_FALLBACK_HOST || null;
-  const smtpPort = s.smtp_host
+  const userHost = s.smtp_host?.trim() || '';
+  const usingFallbackHost = !userHost && Boolean(process.env.SMTP_FALLBACK_HOST?.trim());
+  const smtpHost = userHost || process.env.SMTP_FALLBACK_HOST?.trim() || null;
+  const smtpPort = userHost
     ? s.smtp_port
     : parseInt(process.env.SMTP_FALLBACK_PORT || '587', 10);
   const emailFrom =
-    s.email_from ||
-    process.env.SMTP_FALLBACK_FROM ||
+    s.email_from?.trim() ||
+    process.env.SMTP_FALLBACK_FROM?.trim() ||
     (usingFallbackHost ? 'pricestalker@localhost' : null);
-  const emailTo = s.email_to || s.profile_email || null;
+  const emailTo = s.email_to?.trim() || s.profile_email?.trim() || null;
 
   if (!smtpHost || !emailFrom || !emailTo) return null;
 
   return {
     smtpHost,
-    smtpPort: Number.isNaN(smtpPort) ? 587 : smtpPort,
+    smtpPort: Number.isInteger(smtpPort) && smtpPort >= 1 && smtpPort <= 65535 ? smtpPort : 587,
     emailFrom,
     emailTo,
-    smtpUser: usingFallbackHost ? process.env.SMTP_FALLBACK_USER || null : s.smtp_user || null,
+    smtpUser: usingFallbackHost ? process.env.SMTP_FALLBACK_USER?.trim() || null : s.smtp_user?.trim() || null,
     smtpPass: usingFallbackHost ? process.env.SMTP_FALLBACK_PASS || null : s.smtp_pass || null,
     tlsMode: usingFallbackHost ? 'auto' : normalizeTlsMode(s.smtp_tls_mode),
     rejectUnauthorized: usingFallbackHost ? false : s.smtp_reject_unauthorized === true,

@@ -108,10 +108,10 @@ describe('email notification improvements', () => {
   });
 
   describe('resolveEmailConfig fallbacks', () => {
-    it('falls back to profile_email when email_to is empty', () => {
+    it('falls back to profile_email when email_to is empty or whitespace', () => {
       const cfg = resolveEmailConfig({
         ...baseSettings,
-        email_to: '',
+        email_to: '   ',
         profile_email: 'profile@example.com',
       });
       expect(cfg?.emailTo).toBe('profile@example.com');

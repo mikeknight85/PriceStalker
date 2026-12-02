@@ -65,6 +65,21 @@ router.put('/', async (req: AuthRequest, res: Response) => {
     const userId = req.userId!;
     const updates = pickNotificationUpdates(req.body, NOTIFICATION_FIELDS);
 
+    if (updates.smtp_tls_mode !== undefined) {
+      const allowedModes = ['auto', 'tls', 'starttls', 'none'];
+      if (!allowedModes.includes(String(updates.smtp_tls_mode))) {
+        return res.status(400).json({ error: 'Invalid smtp_tls_mode. Must be auto, tls, starttls, or none.' });
+      }
+    }
+
+    if (updates.smtp_port !== undefined) {
+      const port = Number(updates.smtp_port);
+      if (!Number.isInteger(port) || port < 1 || port > 65535) {
+        return res.status(400).json({ error: 'Invalid smtp_port. Must be an integer between 1 and 65535.' });
+      }
+      updates.smtp_port = port;
+    }
+
     if (Object.keys(updates).length === 0) {
       return res.status(400).json({ error: 'No settings to update' });
     }

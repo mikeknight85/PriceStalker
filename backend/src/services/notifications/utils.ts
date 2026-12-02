@@ -294,6 +294,10 @@ export function buildEmailContent(
   ].filter((line): line is string => line !== undefined);
 
   const accent = `#${event.color.toString(16).padStart(6, '0')}`;
+  const accentR = (event.color >> 16) & 0xff;
+  const accentG = (event.color >> 8) & 0xff;
+  const accentB = event.color & 0xff;
+  const accentTint = `rgba(${accentR}, ${accentG}, ${accentB}, 0.12)`;
   const safeName = escapeHtml(payload.productName);
   const safeStore = payload.storeName ? escapeHtml(payload.storeName) : '';
   const safeTitle = escapeHtml(event.title);
@@ -314,9 +318,9 @@ export function buildEmailContent(
 
   const ctaHtml = [
     safeAppUrl
-      ? `<a href="${safeAppUrl}" style="display:inline-block;padding:10px 18px;background:${accent};color:#ffffff;text-decoration:none;border-radius:6px;font-size:14px;font-weight:600;margin-right:10px;">View in PriceStalker</a>`
+      ? `<a href="${safeAppUrl}" style="display:inline-block;padding:10px 18px;background:${accent};color:#ffffff;text-decoration:none;border-radius:6px;font-size:14px;font-weight:600;margin-right:10px;margin-bottom:8px;">View in PriceStalker</a>`
       : '',
-    `<a href="${safeProductUrl}" style="display:inline-block;padding:10px 18px;background:#f1f5f9;color:#0f172a;text-decoration:none;border-radius:6px;font-size:14px;font-weight:600;border:1px solid #cbd5e1;">View at Retailer</a>`,
+    `<a href="${safeProductUrl}" style="display:inline-block;padding:10px 18px;background:#f1f5f9;color:#0f172a;text-decoration:none;border-radius:6px;font-size:14px;font-weight:600;border:1px solid #cbd5e1;margin-bottom:8px;">View at Retailer</a>`,
   ]
     .filter(Boolean)
     .join('');
@@ -330,7 +334,7 @@ export function buildEmailContent(
     </tr>
     <tr>
       <td style="padding:24px;">
-        <div style="display:inline-block;padding:4px 10px;border-radius:999px;background:${accent}1a;color:${accent};font-size:12px;font-weight:700;letter-spacing:0.02em;margin-bottom:14px;">${safeTitle}</div>
+        <div style="display:inline-block;padding:4px 10px;border-radius:999px;background:${accentTint};color:${accent};font-size:12px;font-weight:700;letter-spacing:0.02em;margin-bottom:14px;">${safeTitle}</div>
         <h1 style="margin:0 0 6px;font-size:20px;line-height:1.3;color:#0f172a;">${safeName}</h1>
         ${safeStore ? `<div style="font-size:13px;color:#64748b;margin-bottom:14px;">Store: ${safeStore}</div>` : '<div style="margin-bottom:14px;"></div>'}
         <p style="margin:0 0 8px;font-size:15px;line-height:1.5;color:#1e293b;">${safeHeadline}</p>
