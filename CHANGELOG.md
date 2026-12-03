@@ -34,6 +34,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Admin -> About** tab (`GET /api/admin/about`) displaying running versions, channels, commit SHAs, and build dates for Frontend, Backend, and Scraper (with version-mismatch alerts), runtime and PostgreSQL/migration metadata, active integration flags, and a one-click sanitized **Copy Diagnostic Summary** button for bug reports.
+- Accurate `APP_VERSION`, `APP_CHANNEL`, `GIT_SHA`, and `BUILD_DATE` build metadata injection across CI and Dockerfiles (`backend`, `frontend`, `scraper`), so `:beta` images report `<version>-beta+<sha>` while `:stable` release tags remain `<version>`.
+
 - Model Context Protocol (MCP) server workspace (`pricestalker-mcp`) providing diagnostic and operational tools (including live URL debug extraction), 3 context resources, and a `debug-retailer` prompt over `stdio`, authenticated with scoped system API tokens and egress output scrubbing (#163, ADR 001).
 
 - Configurable SearXNG search engines in Admin -> Core System Settings. Defaults to inheriting the SearXNG instance's own `settings.yml` active engines without overriding query parameters. Administrators can optionally switch to custom engine selection with interactive tag chips, dynamic quick-add presets (`brave`, `startpage`, `duckduckgo_web`, `google`, `bing`, `qwant`, `mojeek`), and custom engine inputs (#287). Adds migration 030.

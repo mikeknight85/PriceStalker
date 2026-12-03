@@ -16,11 +16,13 @@ import { systemVersionQuery } from '../api/queries';
  * If the backend cannot be reached the frontend's own version is still shown,
  * because "unknown" would be less useful than the half we are certain of.
  */
+const baseVersion = (version: string) => version.split('+')[0];
+
 const VersionLine: React.FC = () => {
   const { data } = useQuery(systemVersionQuery());
   const backend = data?.version;
   const frontend = __APP_VERSION__;
-  const mismatch = backend && backend !== frontend;
+  const mismatch = Boolean(backend && baseVersion(backend) !== baseVersion(frontend));
 
   return (
     <div className="user-dropdown-version">

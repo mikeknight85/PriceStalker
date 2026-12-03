@@ -52,6 +52,22 @@ test.beforeEach(async ({ page }) => {
       '/api/admin/logs': { logs: [], total: 0, page: 1, pages: 1 },
       '/api/admin/settings/ai': {},
       '/api/admin/settings/ai/gemini/models': { models: [], refreshed_at: '' },
+      '/api/admin/about': {
+        backend: {
+          version: '2.2.0',
+          channel: 'stable',
+          commitSha: null,
+          buildDate: null,
+          nodeVersion: 'v24.18.0',
+          platform: 'linux',
+          arch: 'x64',
+          timezone: 'UTC',
+          uptimeSeconds: 120,
+        },
+        database: { version: 'PostgreSQL 16', latestMigration: '033_coming_soon_is_not_out_of_stock' },
+        scraper: { configured: false, reachable: false, version: null, channel: null, commitSha: null, buildDate: null, nodeVersion: null, chromiumVersion: null, pool: null, error: null },
+        integrations: { ssoEnabled: false, aiConfigured: false, aiProvider: null, aiModel: null, fallbackSmtpConfigured: false, proxyConfigured: false, searxngEnabled: false },
+      },
       '/api/admin/auth': {
         policy: 'local', oidc_enabled: false, oidc_provider_name: null,
         oidc_issuer_url: null, oidc_client_id: null, has_client_secret: false,
@@ -309,10 +325,11 @@ test('allows admins into every admin section and exposes guarded debug', async (
     localStorage.setItem('user', JSON.stringify(user));
   }, adminUser);
 
-  for (const path of ['system', 'selectors', 'retailers', 'users', 'tokens', 'auth', 'ai', 'logs']) {
+  for (const path of ['system', 'selectors', 'retailers', 'users', 'tokens', 'auth', 'ai', 'logs', 'about']) {
     await page.goto(`/admin/${path}`);
     await expect(page.getByRole('heading', { name: 'System Administration' })).toBeVisible();
   }
+  await expect(page.getByRole('heading', { name: 'Service Versions' })).toBeVisible();
 
   await page.goto('/admin/debug');
   await expect(page.getByRole('heading', { name: 'Debug Access Restricted' })).toBeVisible();

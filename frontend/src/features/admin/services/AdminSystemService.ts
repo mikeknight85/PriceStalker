@@ -7,7 +7,8 @@ import {
   TokenScopeOption,
   TelemetryStatusResponse,
   UrlCanonicalRule,
-  TestCanonicalRuleResponse
+  TestCanonicalRuleResponse,
+  AdminAboutResponse
 } from '../../../types/api';
 
 export const AdminSystemService = {
@@ -15,6 +16,7 @@ export const AdminSystemService = {
   getSystemSettings: (options?: RequestOptions) => api.get<SystemSettings>('/admin/settings', options),
   updateSystemSettings: (settings: Partial<SystemSettings>) => api.put<SystemSettings>('/admin/settings', settings),
   getTelemetryStatus: (options?: RequestOptions) => api.get<TelemetryStatusResponse>('/admin/settings/telemetry', options),
+  getAboutInfo: (options?: RequestOptions) => api.get<AdminAboutResponse>('/admin/about', options),
   sendTelemetryPing: () => api.post<{ success: boolean; error?: string }>('/admin/settings/telemetry/ping'),
   resetSystemSettings: (scope: 'all' | 'selectors' | 'phrases' | 'network' = 'all') =>
     api.post<{ success: boolean; settings: SystemSettings; reset_count: number }>('/admin/settings/reset', { scope }),

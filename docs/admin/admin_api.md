@@ -150,6 +150,7 @@ pass an explicit list to narrow the token. An unknown scope is rejected with
 | `GET` | `/api/admin/logs` | Fetch system logs (paginated/filtered) |
 | `DELETE` | `/api/admin/logs` | Delete specific logs by ID |
 | `DELETE` | `/api/admin/logs/clear` | Clear logs by level or context |
+| `GET` | `/api/admin/about` | Fetch non-secret build versions, runtime/DB metadata, scraper status, and integration flags |
 | `GET` | `/api/admin/debug/db-health` | Fetch active database health monitor state |
 | `POST` | `/api/admin/debug/db-health/test-alert` | Trigger direct SMTP test email |
 | `POST` | `/api/admin/debug/db-health/simulate` | Simulate database state transition |
