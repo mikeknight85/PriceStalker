@@ -2,8 +2,9 @@ import nodemailer from 'nodemailer';
 import { NotificationProvider, NotificationPayload } from '../types';
 import { logger } from '../../../utils/system/logger';
 import { buildEmailContent } from '../utils';
+import { SmtpTlsMode, buildSmtpTransportOptions } from '../../../utils/system/smtp';
 
-export type SmtpTlsMode = 'auto' | 'tls' | 'starttls' | 'none';
+export type { SmtpTlsMode };
 
 export class EmailProvider implements NotificationProvider {
   constructor(
@@ -31,17 +32,14 @@ export class EmailProvider implements NotificationProvider {
         this.bodyTemplate
       );
 
-      const transportOptions: nodemailer.TransportOptions & Record<string, unknown> = {
+      const transportOptions = buildSmtpTransportOptions({
         host: this.smtpHost,
         port: this.smtpPort,
-        secure: this.tlsMode === 'tls' || (this.tlsMode === 'auto' && this.smtpPort === 465),
-        requireTLS: this.tlsMode === 'starttls' ? true : undefined,
-        ignoreTLS: this.tlsMode === 'none' ? true : undefined,
-        auth: this.smtpUser && this.smtpPass ? { user: this.smtpUser, pass: this.smtpPass } : undefined,
-        tls: {
-          rejectUnauthorized: this.rejectUnauthorized,
-        },
-      };
+        user: this.smtpUser,
+        pass: this.smtpPass,
+        tlsMode: this.tlsMode,
+        rejectUnauthorized: this.rejectUnauthorized,
+      });
 
       const transporter = nodemailer.createTransport(transportOptions);
 

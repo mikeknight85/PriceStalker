@@ -1,6 +1,7 @@
 import { NotificationProvider } from './types';
 import { DiscordProvider } from './providers/discord';
-import { EmailProvider, SmtpTlsMode } from './providers/email';
+import { EmailProvider } from './providers/email';
+import { SmtpTlsMode, normalizeTlsMode } from '../../utils/system/smtp';
 import { TelegramProvider } from './providers/telegram';
 import { PushoverProvider } from './providers/pushover';
 import { NtfyProvider } from './providers/ntfy';
@@ -23,13 +24,6 @@ export interface ResolvedEmailConfig {
   smtpPass: string | null;
   tlsMode: SmtpTlsMode;
   rejectUnauthorized: boolean;
-}
-
-function normalizeTlsMode(mode?: string | null): SmtpTlsMode {
-  if (mode === 'tls' || mode === 'starttls' || mode === 'none' || mode === 'auto') {
-    return mode;
-  }
-  return 'auto';
 }
 
 /**
@@ -59,8 +53,10 @@ export function resolveEmailConfig(s: NotificationSettings): ResolvedEmailConfig
     emailTo,
     smtpUser: usingFallbackHost ? process.env.SMTP_FALLBACK_USER?.trim() || null : s.smtp_user?.trim() || null,
     smtpPass: usingFallbackHost ? process.env.SMTP_FALLBACK_PASS || null : s.smtp_pass || null,
-    tlsMode: usingFallbackHost ? 'auto' : normalizeTlsMode(s.smtp_tls_mode),
-    rejectUnauthorized: usingFallbackHost ? false : s.smtp_reject_unauthorized === true,
+    tlsMode: usingFallbackHost ? normalizeTlsMode(process.env.SMTP_FALLBACK_TLS_MODE) : normalizeTlsMode(s.smtp_tls_mode),
+    rejectUnauthorized: usingFallbackHost
+      ? process.env.SMTP_FALLBACK_REJECT_UNAUTHORIZED?.trim().toLowerCase() === 'true'
+      : s.smtp_reject_unauthorized === true,
   };
 }
 

@@ -144,6 +144,25 @@ describe('email notification improvements', () => {
       });
     });
 
+    it('honours SMTP_FALLBACK_TLS_MODE and SMTP_FALLBACK_REJECT_UNAUTHORIZED when set', () => {
+      process.env.SMTP_FALLBACK_HOST = 'smtp.mailgun.org';
+      process.env.SMTP_FALLBACK_PORT = '587';
+      process.env.SMTP_FALLBACK_FROM = 'noreply@example.com';
+      process.env.SMTP_FALLBACK_TLS_MODE = 'starttls';
+      process.env.SMTP_FALLBACK_REJECT_UNAUTHORIZED = 'true';
+
+      const cfg = resolveEmailConfig({
+        ...baseSettings,
+        smtp_host: null,
+        email_from: null,
+        email_to: null,
+        profile_email: 'profile@example.com',
+      });
+
+      expect(cfg?.tlsMode).toBe('starttls');
+      expect(cfg?.rejectUnauthorized).toBe(true);
+    });
+
     it('carries per-user smtp_user, smtp_pass, tlsMode, and rejectUnauthorized', async () => {
       const result = await sendNotifications(
         {
