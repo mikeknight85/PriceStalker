@@ -10,7 +10,9 @@ The **System** tab in the Admin Panel provides the core configurations for netwo
   containerized stealth Puppeteer scraping service (`scraper`, e.g.
   `http://scraper:5100/scrape`). Retailers with **Use Browser Scraper**
   enabled are fetched through it. The stored setting key keeps its original
-  name so existing configurations are unaffected.
+  name so existing configurations are unaffected. The scraper service also
+  exposes `GET /health` on port `5100` (e.g. `http://scraper:5100/health`) for
+  container health checks and browser pool status.
 
 ---
 
