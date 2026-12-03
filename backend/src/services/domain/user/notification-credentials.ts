@@ -81,6 +81,7 @@ export const NOTIFICATION_CREDENTIALS = [
   // Apprise service URLs with credentials embedded (`tgram://<token>/...`,
   // `ntfys://user:pass@...`). Not opaque: a URL may legitimately carry `*`.
   { field: 'apprise_urls', opaque: false },
+  { field: 'smtp_pass', opaque: true },
 ] as const satisfies readonly NotificationCredential[];
 
 /** The name of a credential-bearing notification field. */

@@ -1,6 +1,8 @@
 import axios from 'axios';
 import { NotificationPayload } from './types';
 import { isAppriseConfigured } from './providers/apprise';
+import { EmailProvider } from './providers/email';
+import { resolveEmailConfig } from './registry';
 import { NotificationSettings } from './orchestrator';
 import { 
   sendTelegramNotification, 
@@ -10,7 +12,6 @@ import {
   sendGotifyNotification,
   sendAppriseNotification,
   sendWebhookNotification,
-  sendEmailNotification 
 } from './legacy';
 
 /**
@@ -52,17 +53,22 @@ export async function sendTestNotification(
     case 'webhook':
       if (!settings.webhook_url) return false;
       return sendWebhookNotification(settings.webhook_url, payload, settings.webhook_headers, settings.webhook_payload_template);
-    case 'email':
-      if (!settings.smtp_host || !settings.email_from || !settings.email_to) return false;
-      return sendEmailNotification(
-        settings.smtp_host,
-        settings.smtp_port,
-        settings.email_from,
-        settings.email_to,
-        settings.email_subject_template || 'PriceStalker Test',
-        settings.email_body_template || 'This is a test notification.',
-        payload
-      );
+    case 'email': {
+      const cfg = resolveEmailConfig(settings);
+      if (!cfg) return false;
+      return new EmailProvider(
+        cfg.smtpHost,
+        cfg.smtpPort,
+        cfg.emailFrom,
+        cfg.emailTo,
+        settings.email_subject_template || null,
+        settings.email_body_template || null,
+        cfg.smtpUser,
+        cfg.smtpPass,
+        cfg.tlsMode,
+        cfg.rejectUnauthorized
+      ).send(payload);
+    }
     default:
       return false;
   }

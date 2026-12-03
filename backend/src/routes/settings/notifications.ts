@@ -27,7 +27,9 @@ export const NOTIFICATION_FIELDS: readonly (keyof NotificationSettings)[] = [
   'gotify_url', 'gotify_app_token', 'gotify_enabled', 'gotify_message_template',
   'apprise_url', 'apprise_config_key', 'apprise_urls', 'apprise_tag', 'apprise_enabled', 'apprise_message_template',
   'webhook_url', 'webhook_headers', 'webhook_payload_template', 'webhook_enabled',
-  'email_enabled', 'smtp_host', 'smtp_port', 'email_from', 'email_to', 'email_subject_template', 'email_body_template'
+  'email_enabled', 'smtp_host', 'smtp_port', 'smtp_user', 'smtp_pass', 'smtp_tls_mode', 'smtp_reject_unauthorized',
+  'email_from', 'email_to', 'email_subject_template', 'email_body_template',
+  'email_notify_price', 'email_notify_stock', 'email_notify_unavailable_paused', 'email_notify_unavailable_transient'
 ];
 
 // Get notification settings
@@ -62,6 +64,21 @@ router.put('/', async (req: AuthRequest, res: Response) => {
   try {
     const userId = req.userId!;
     const updates = pickNotificationUpdates(req.body, NOTIFICATION_FIELDS);
+
+    if (updates.smtp_tls_mode !== undefined) {
+      const allowedModes = ['auto', 'tls', 'starttls', 'none'];
+      if (!allowedModes.includes(String(updates.smtp_tls_mode))) {
+        return res.status(400).json({ error: 'Invalid smtp_tls_mode. Must be auto, tls, starttls, or none.' });
+      }
+    }
+
+    if (updates.smtp_port !== undefined) {
+      const port = Number(updates.smtp_port);
+      if (!Number.isInteger(port) || port < 1 || port > 65535) {
+        return res.status(400).json({ error: 'Invalid smtp_port. Must be an integer between 1 and 65535.' });
+      }
+      updates.smtp_port = port;
+    }
 
     if (Object.keys(updates).length === 0) {
       return res.status(400).json({ error: 'No settings to update' });

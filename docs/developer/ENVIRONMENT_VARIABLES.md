@@ -74,6 +74,8 @@ These parameters enable and coordinate Single Sign-On integrations. Detailed set
 | `SMTP_FALLBACK_USER` | Username / account for authenticating with the fallback SMTP server. | *(Empty)* |
 | `SMTP_FALLBACK_PASS` | Password / app password for authenticating with the fallback SMTP server. | *(Empty)* |
 | `SMTP_FALLBACK_FROM` | The sender email address used for system fallback notifications. | *(Empty)* |
+| `SMTP_FALLBACK_TLS_MODE` | TLS mode for the fallback SMTP relay (`auto`, `starttls`, `tls`, `none`). | `auto` |
+| `SMTP_FALLBACK_REJECT_UNAUTHORIZED` | Set to `true` to verify the fallback SMTP server's TLS certificate. | `false` |
 | `ADMIN_ALERT_EMAIL` | The recipient email address where database-health alert logs are forwarded on failure. | *(Empty)* |
 
 ---

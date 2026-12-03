@@ -31,7 +31,7 @@ import {
  * event-aware are listed under the field.
  */
 const EMAIL_SUBJECT_PLACEHOLDER = 'Leave empty for wording that matches each event';
-const EMAIL_BODY_PLACEHOLDER = 'Leave empty for wording that matches each event, or write your own:\n\n{{product_name}}\n{{type}}: {{price}}\n{{product_url}}';
+const EMAIL_BODY_PLACEHOLDER = 'Leave empty for wording that matches each event, or write your own:\n\n{{product_name}}\n{{headline}}\n\nView in PriceStalker: {{app_url}}\nView at retailer: {{product_url}}';
 const WEBHOOK_HEADERS_PLACEHOLDER = '{"Authorization": "Bearer ..."}';
 const WEBHOOK_TEMPLATE_PLACEHOLDER = '{"title": "{{product_name}}", "body": "{{type}}: {{price}}", "url": "{{product_url}}"}';
 
@@ -64,9 +64,20 @@ interface ChannelSettings {
   apprise_enabled: boolean;
   apprise_message_template: string;
   email_enabled: boolean;
+  smtp_host: string;
+  smtp_port: string;
+  smtp_user: string;
+  smtp_pass: string;
+  smtp_tls_mode: 'auto' | 'tls' | 'starttls' | 'none';
+  smtp_reject_unauthorized: boolean;
+  email_from: string;
   email_to: string;
   email_subject_template: string;
   email_body_template: string;
+  email_notify_price: boolean;
+  email_notify_stock: boolean;
+  email_notify_unavailable_paused: boolean;
+  email_notify_unavailable_transient: boolean;
   webhook_url: string;
   webhook_headers: string;
   webhook_payload_template: string;
@@ -89,7 +100,23 @@ export const channelFields: Record<string, (keyof ChannelSettings)[]> = {
   ntfy: ['ntfy_server_url', 'ntfy_topic', 'ntfy_username', 'ntfy_password', 'ntfy_enabled', 'ntfy_message_template'],
   gotify: ['gotify_url', 'gotify_app_token', 'gotify_enabled', 'gotify_message_template'],
   apprise: ['apprise_url', 'apprise_config_key', 'apprise_urls', 'apprise_tag', 'apprise_enabled', 'apprise_message_template'],
-  email: ['email_enabled', 'email_to', 'email_subject_template', 'email_body_template'],
+  email: [
+    'email_enabled',
+    'smtp_host',
+    'smtp_port',
+    'smtp_user',
+    'smtp_pass',
+    'smtp_tls_mode',
+    'smtp_reject_unauthorized',
+    'email_from',
+    'email_to',
+    'email_subject_template',
+    'email_body_template',
+    'email_notify_price',
+    'email_notify_stock',
+    'email_notify_unavailable_paused',
+    'email_notify_unavailable_transient',
+  ],
   webhook: ['webhook_url', 'webhook_headers', 'webhook_payload_template', 'webhook_enabled'],
 };
 
@@ -101,7 +128,8 @@ export const emptyChannelSettings = (): ChannelSettings => ({
   ntfy_server_url: '', ntfy_topic: '', ntfy_username: '', ntfy_password: '', ntfy_enabled: false, ntfy_message_template: '',
   gotify_url: '', gotify_app_token: '', gotify_enabled: false, gotify_message_template: '',
   apprise_url: '', apprise_config_key: '', apprise_urls: '', apprise_tag: '', apprise_enabled: false, apprise_message_template: '',
-  email_enabled: false, email_to: '', email_subject_template: '', email_body_template: '',
+  email_enabled: false, smtp_host: '', smtp_port: '25', smtp_user: '', smtp_pass: '', smtp_tls_mode: 'auto', smtp_reject_unauthorized: false, email_from: '', email_to: '', email_subject_template: '', email_body_template: '',
+  email_notify_price: true, email_notify_stock: true, email_notify_unavailable_paused: true, email_notify_unavailable_transient: false,
   webhook_url: '', webhook_headers: '', webhook_payload_template: '', webhook_enabled: false
 });
 
@@ -179,9 +207,20 @@ export default function NotificationChannelsSection() {
         apprise_enabled: !!s.apprise_enabled,
         apprise_message_template: s.apprise_message_template || '',
         email_enabled: !!s.email_enabled,
+        smtp_host: s.smtp_host || '',
+        smtp_port: String(s.smtp_port ?? 25),
+        smtp_user: s.smtp_user || '',
+        smtp_pass: s.smtp_pass || '',
+        smtp_tls_mode: s.smtp_tls_mode || 'auto',
+        smtp_reject_unauthorized: s.smtp_reject_unauthorized === true,
+        email_from: s.email_from || '',
         email_to: s.email_to || '',
         email_subject_template: s.email_subject_template || '',
         email_body_template: s.email_body_template || '',
+        email_notify_price: s.email_notify_price !== false,
+        email_notify_stock: s.email_notify_stock !== false,
+        email_notify_unavailable_paused: s.email_notify_unavailable_paused !== false,
+        email_notify_unavailable_transient: s.email_notify_unavailable_transient === true,
         webhook_url: s.webhook_url || '',
         webhook_headers: s.webhook_headers || '',
         webhook_payload_template: s.webhook_payload_template || '',
@@ -208,15 +247,18 @@ export default function NotificationChannelsSection() {
       // The credential fields go through notificationSecretUpdates, so an
       // untouched one is omitted rather than sent as the blank the form was
       // handed in place of the secret (issue #272).
+      const parsedPort = parseInt(draftSettings.smtp_port, 10);
+      const validPort = Number.isInteger(parsedPort) && parsedPort >= 1 && parsedPort <= 65535 ? parsedPort : 25;
       const updated = await ProfileService.updateNotificationSettings({
         ...draftSettings,
+        smtp_port: validPort,
         ...notificationSecretUpdates(draftSettings),
       });
       queryClient.setQueryData<NotificationSettings>(queryKeys.notificationSettings, updated);
       // What was typed is stored now, so the inputs go back to empty: keeping a
       // credential on screen would re-send it on the next save and undo the
       // point of the API withholding it.
-      const persisted = { ...draftSettings, ...clearedNotificationSecretInputs() };
+      const persisted = { ...draftSettings, smtp_port: String(validPort), ...clearedNotificationSecretInputs() };
       setDraftSettings(persisted);
       setSavedSettings(persisted);
       setSecretFlags(notificationSecretFlags(updated));
@@ -253,12 +295,12 @@ export default function NotificationChannelsSection() {
 
   const renderTemplateHelp = () => (
     <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', marginTop: '0.5rem', padding: '0.5rem', background: 'var(--background)', borderRadius: '0.25rem' }}>
-      <strong>Available Tags:</strong> <code>{"{{product_name}}"}</code>, <code>{"{{product_url}}"}</code>, <code>{"{{old_price}}"}</code>, <code>{"{{current_price}}"}</code>, <code>{"{{price}}"}</code>, <code>{"{{currency}}"}</code>, <code>{"{{product_id}}"}</code>, <code>{"{{type}}"}</code>, <code>{"{{old_stock_status}}"}</code>, <code>{"{{new_stock_status}}"}</code>, <code>{"{{reason}}"}</code>
+      <strong>Available Tags:</strong> <code>{"{{product_name}}"}</code>, <code>{"{{product_url}}"}</code>, <code>{"{{app_url}}"}</code>, <code>{"{{old_price}}"}</code>, <code>{"{{current_price}}"}</code>, <code>{"{{price}}"}</code>, <code>{"{{savings}}"}</code>, <code>{"{{discount_percent}}"}</code>, <code>{"{{currency}}"}</code>, <code>{"{{currency_symbol}}"}</code>, <code>{"{{store}}"}</code>, <code>{"{{product_id}}"}</code>, <code>{"{{type}}"}</code>, <code>{"{{title}}"}</code>, <code>{"{{headline}}"}</code>, <code>{"{{detail}}"}</code>, <code>{"{{old_stock_status}}"}</code>, <code>{"{{new_stock_status}}"}</code>, <code>{"{{reason}}"}</code>
       <div style={{ marginTop: '0.375rem' }}>
         One template covers every event, so wording it around a price drop will read
-        oddly on a back-in-stock or unavailable alert. Use <code>{"{{type}}"}</code> and{' '}
-        <code>{"{{new_stock_status}}"}</code> to describe what happened, or leave the field
-        empty to get wording chosen per event.
+        oddly on a back-in-stock or unavailable alert. Use <code>{"{{headline}}"}</code> or{' '}
+        <code>{"{{type}}"}</code> to describe what happened, or leave the field
+        empty to get HTML + plain-text emails tailored to each event.
       </div>
     </div>
   );
@@ -471,18 +513,154 @@ export default function NotificationChannelsSection() {
           onToggleSection={toggleSection}
           isDirty={isChannelDirty('email')}
         >
-          <div className="form-group">
-            <label>Recipient Address</label>
-            <input type="email" className="form-control" value={draftSettings.email_to} onChange={e => handleUpdateField('email_to', e.target.value)} placeholder="you@example.com" />
-            <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>If empty, your profile email will be used.</span>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', gap: '0.75rem' }}>
+            <div className="form-group" style={{ marginBottom: 0 }}>
+              <label>From Address</label>
+              <input type="email" className="form-control" value={draftSettings.email_from} onChange={e => handleUpdateField('email_from', e.target.value)} placeholder="alerts@example.com" />
+            </div>
+            <div className="form-group" style={{ marginBottom: 0 }}>
+              <label>Recipient Address</label>
+              <input type="email" className="form-control" value={draftSettings.email_to} onChange={e => handleUpdateField('email_to', e.target.value)} placeholder="If empty, uses profile email" />
+            </div>
+            <div className="form-group" style={{ marginBottom: 0 }}>
+              <label>SMTP Host</label>
+              <input type="text" className="form-control" value={draftSettings.smtp_host} onChange={e => handleUpdateField('smtp_host', e.target.value)} placeholder="Leave empty for server default" />
+            </div>
+            <div className="form-group" style={{ marginBottom: 0 }}>
+              <label>SMTP Port</label>
+              <input type="number" className="form-control" value={draftSettings.smtp_port} onChange={e => handleUpdateField('smtp_port', e.target.value)} placeholder="25" min={1} max={65535} />
+            </div>
+            <div className="form-group" style={{ marginBottom: 0 }}>
+              <label>SMTP Username</label>
+              <input type="text" className="form-control" value={draftSettings.smtp_user} onChange={e => handleUpdateField('smtp_user', e.target.value)} placeholder="Optional" autoComplete="off" />
+            </div>
+            <SecretField id="email-smtp-pass" label="SMTP Password" isSet={secretFlags.smtp_pass} value={draftSettings.smtp_pass} onChange={value => handleUpdateField('smtp_pass', value)} placeholder="Optional" />
+            <div className="form-group" style={{ marginBottom: 0 }}>
+              <label>Encryption / TLS</label>
+              <select
+                className="form-control"
+                value={draftSettings.smtp_tls_mode}
+                onChange={e => handleUpdateField('smtp_tls_mode', e.target.value as ChannelSettings['smtp_tls_mode'])}
+              >
+                <option value="auto">Auto (465 TLS / STARTTLS)</option>
+                <option value="starttls">Require STARTTLS (587)</option>
+                <option value="tls">Implicit TLS / SSL (465)</option>
+                <option value="none">None (unencrypted)</option>
+              </select>
+            </div>
+            <div className="form-group" style={{ marginBottom: 0 }}>
+              <label>TLS Certificate</label>
+              <label style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.5rem',
+                margin: 0,
+                padding: '0.75rem',
+                background: 'var(--surface)',
+                border: '1px solid var(--border-strong)',
+                borderRadius: '0.5rem',
+                cursor: 'pointer',
+                fontWeight: 500,
+                fontSize: '0.9rem',
+              }}>
+                <input
+                  type="checkbox"
+                  checked={draftSettings.smtp_reject_unauthorized}
+                  onChange={e => handleUpdateField('smtp_reject_unauthorized', e.target.checked)}
+                  style={{ width: '16px', height: '16px', flexShrink: 0, accentColor: 'var(--primary)' }}
+                />
+                Verify TLS certificate
+              </label>
+            </div>
+          </div>
+          <div className="form-group" style={{ marginTop: '1rem' }}>
+            <label>Events to Email</label>
+            <div style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))',
+              gap: '0.625rem',
+            }}>
+              {[
+                {
+                  key: 'email_notify_price' as const,
+                  title: 'Price alerts',
+                  hint: 'Price drops, target reached, price announced',
+                },
+                {
+                  key: 'email_notify_stock' as const,
+                  title: 'Stock alerts',
+                  hint: 'Back in stock and reachable again',
+                },
+                {
+                  key: 'email_notify_unavailable_paused' as const,
+                  title: 'Unavailable (monitoring paused)',
+                  hint: 'Dead links, 404s, or error redirects',
+                },
+                {
+                  key: 'email_notify_unavailable_transient' as const,
+                  title: 'Transient failures (still retrying)',
+                  hint: 'Bot checks and timeouts being retried',
+                },
+              ].map(item => (
+                <label
+                  key={item.key}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'flex-start',
+                    gap: '0.625rem',
+                    margin: 0,
+                    padding: '0.625rem 0.75rem',
+                    background: 'var(--surface)',
+                    border: '1px solid var(--border)',
+                    borderRadius: '0.5rem',
+                    fontWeight: 500,
+                    fontSize: '0.825rem',
+                    cursor: 'pointer',
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={draftSettings[item.key]}
+                    onChange={e => handleUpdateField(item.key, e.target.checked)}
+                    style={{ width: '16px', height: '16px', marginTop: '2px', flexShrink: 0, accentColor: 'var(--primary)' }}
+                  />
+                  <span>
+                    <span style={{ display: 'block', color: 'var(--text)', lineHeight: 1.3 }}>{item.title}</span>
+                    <span style={{ display: 'block', fontSize: '0.72rem', fontWeight: 400, color: 'var(--text-muted)', marginTop: '0.15rem', lineHeight: 1.3 }}>{item.hint}</span>
+                  </span>
+                </label>
+              ))}
+            </div>
           </div>
           <div className="form-group">
             <label>Subject Template</label>
             <input type="text" className="form-control" value={draftSettings.email_subject_template} onChange={e => handleUpdateField('email_subject_template', e.target.value)} placeholder={EMAIL_SUBJECT_PLACEHOLDER} />
           </div>
           <div className="form-group">
-            <label>Body Template</label>
-            <textarea className="form-control" style={{ height: '120px', fontSize: '0.8rem' }} value={draftSettings.email_body_template} onChange={e => handleUpdateField('email_body_template', e.target.value)} placeholder={EMAIL_BODY_PLACEHOLDER} />
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
+              <label style={{ marginBottom: 0 }}>Body Template</label>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                style={{ fontSize: '0.75rem', padding: '0.25rem 0.65rem', width: 'auto' }}
+                disabled={!draftSettings.email_subject_template && !draftSettings.email_body_template}
+                onClick={() => {
+                  handleUpdateField('email_subject_template', '');
+                  handleUpdateField('email_body_template', '');
+                }}
+              >
+                Reset templates to default
+              </button>
+            </div>
+            <textarea className="form-control" style={{ height: '140px', fontSize: '0.8rem' }} value={draftSettings.email_body_template} onChange={e => handleUpdateField('email_body_template', e.target.value)} placeholder={EMAIL_BODY_PLACEHOLDER} />
+            {(draftSettings.email_body_template.includes('{{current_price}}') || draftSettings.email_body_template.includes('{{old_price}}')) &&
+              !draftSettings.email_body_template.includes('{{type}}') &&
+              !draftSettings.email_body_template.includes('{{headline}}') &&
+              !draftSettings.email_body_template.includes('{{title}}') && (
+              <span role="alert" style={{ display: 'block', fontSize: '0.7rem', color: 'var(--warning, #d97706)', marginTop: '0.35rem' }}>
+                This template uses price variables without an event tag (<code>{"{{headline}}"}</code> or <code>{"{{type}}"}</code>), so stock or unavailable alerts may read as price drops.
+              </span>
+            )}
             {renderTemplateHelp()}
           </div>
         </NotificationChannelCard>
