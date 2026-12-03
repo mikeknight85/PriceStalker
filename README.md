@@ -65,7 +65,7 @@ Self-hosted shouldn't mean resource-heavy. PriceStalker is engineered from the g
 - **On-demand stealth browser:** Full headless browser sessions (Puppeteer) are only invoked when a retailer strictly requires JavaScript execution or bot challenge bypass. No wasted browser cycles on standard pages.
 - **Instant React SPA:** Built with React 19 and Vite 8 for fast client-side navigation, instant filtering, and responsive interactions without server-side page re-renders.
 - **Lean resource baseline:** Runs comfortably on a Raspberry Pi, low-spec VPS, or small Docker container alongside other homelab services (~230 MB RAM baseline for the full stack including PostgreSQL and the browser scraper, or ~65–120 MB for the backend alone).
-- **Modern storage with PostgreSQL:** Native connection pooling, indexed JSONB queries, and no disk bloat from unpruned database replication logs.
+- **Modern storage with PostgreSQL:** Connection pooling, indexed lookups on the hot paths (scheduler queue, price history, log queries), and JSONB for selector configuration without a schema migration per field.
 
 ---
 
