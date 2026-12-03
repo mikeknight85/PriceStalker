@@ -17,8 +17,9 @@ import AISection from '../components/sections/AISection';
 import LogsSection from '../components/sections/LogsSection';
 import SystemApiTokensSection from '../components/sections/SystemApiTokensSection';
 import AuthSection from '../components/sections/AuthSection';
+import AboutSection from '../components/sections/AboutSection';
 
-export type AdminSection = 'system' | 'selectors' | 'retailers' | 'users' | 'ai' | 'logs' | 'tokens' | 'auth';
+export type AdminSection = 'system' | 'selectors' | 'retailers' | 'users' | 'ai' | 'logs' | 'tokens' | 'auth' | 'about';
 
 interface AdminNavItem {
   value: AdminSection;
@@ -35,6 +36,7 @@ const NAV_ITEMS: AdminNavItem[] = [
   { value: 'auth', label: 'Authentication', icon: 'shield' },
   { value: 'ai', label: 'AI Engine', icon: 'cpu' },
   { value: 'logs', label: 'Logs', icon: 'logs' },
+  { value: 'about', label: 'About', icon: 'info' },
 ];
 
 export default function Admin({ activeSection }: { activeSection: AdminSection }) {
@@ -100,6 +102,7 @@ export default function Admin({ activeSection }: { activeSection: AdminSection }
             {activeSection === 'auth' && <AuthSection />}
             {activeSection === 'ai' && <AISection />}
             {activeSection === 'logs' && <LogsSection onSearchRetailer={handleSearchRetailer} />}
+            {activeSection === 'about' && <AboutSection />}
           </ErrorBoundary>
         </main>
       </div>

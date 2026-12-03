@@ -119,11 +119,32 @@ router.post('/scrape', async (req, res) => {
   }
 });
 
-// Health check
-router.get('/health', (req, res) => {
-  res.json({ 
-    status: 'ok', 
-    pool: SessionService.getPoolStatus()
+import {
+  SCRAPER_VERSION,
+  SCRAPER_CHANNEL,
+  SCRAPER_GIT_SHA,
+  SCRAPER_BUILD_DATE,
+  getChromiumVersion,
+} from '../utils/app-version.js';
+
+// Health check (minimal unauthenticated probe)
+router.get('/health', (_req, res) => {
+  res.json({
+    status: 'ok',
+    pool: SessionService.getPoolStatus(),
+  });
+});
+
+// Version and runtime metadata (consumed by backend Admin -> About)
+router.get('/version', (_req, res) => {
+  res.json({
+    version: SCRAPER_VERSION,
+    channel: SCRAPER_CHANNEL,
+    commitSha: SCRAPER_GIT_SHA,
+    buildDate: SCRAPER_BUILD_DATE,
+    nodeVersion: process.version,
+    chromiumVersion: getChromiumVersion(),
+    pool: SessionService.getPoolStatus(),
   });
 });
 
