@@ -184,3 +184,13 @@ pass an explicit list to narrow the token. An unknown scope is rejected with
 * **`use_ai`**: Set to `true` to allow AI extraction fallback on failure.
 * **`returnHtml`**: Set to `true` to return the raw HTML string inside the response payload.
 </details>
+
+---
+
+## Health Endpoints
+*Unauthenticated root-level endpoints (not prefixed with `/api`) used by container health checks.*
+
+| Service | Method | Endpoint | Description |
+|---------|--------|----------|-------------|
+| Backend (`:3001`) | `GET` | `/health` | Verifies PostgreSQL connectivity (`SELECT 1`); returns `200` `{ status: "ok", db: "ok", timestamp }` or `503` `{ status: "error", db: "unreachable", timestamp }` |
+| Scraper (`:5100`) | `GET` | `/health` | Returns `200` `{ status: "ok", pool }` with live Chromium pool status |
