@@ -2,6 +2,7 @@ export interface PriceStalkerClientConfig {
   baseUrl: string;
   apiToken: string;
   timeout?: number;
+  headers?: Record<string, string>;
 }
 
 export interface ProductListing {

@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import axios from 'axios';
 import { PriceStalkerApiClient, PriceStalkerApiError } from '../src/client/api.js';
+import { buildClientHeaders, buildClientConfig } from '../src/cli/index.js';
 
 vi.mock('axios');
 
@@ -31,9 +32,38 @@ describe('PriceStalkerApiClient', () => {
     expect(axios.create).toHaveBeenCalledWith({
       baseURL: 'http://localhost:3001',
       timeout: 30000,
+      maxRedirects: 0,
       headers: {
         'Content-Type': 'application/json',
         Authorization: 'Bearer ps_test_token_123'
+      }
+    });
+  });
+
+  it('merges extra headers while preserving Content-Type and Authorization', () => {
+    (axios.create as any).mockClear();
+    new PriceStalkerApiClient({
+      baseUrl: 'https://ps.example.com/',
+      apiToken: 'ps_live_token',
+      headers: {
+        'CF-Access-Client-Id': 'cf-id-123',
+        'CF-Access-Client-Secret': 'cf-secret-456',
+        'X-Proxy-Secret': 'proxy-secret',
+        authorization: 'Basic should-be-ignored',
+        'Content-Type': 'text/plain'
+      }
+    });
+
+    expect(axios.create).toHaveBeenCalledWith({
+      baseURL: 'https://ps.example.com',
+      timeout: 30000,
+      maxRedirects: 0,
+      headers: {
+        'CF-Access-Client-Id': 'cf-id-123',
+        'CF-Access-Client-Secret': 'cf-secret-456',
+        'X-Proxy-Secret': 'proxy-secret',
+        'Content-Type': 'application/json',
+        Authorization: 'Bearer ps_live_token'
       }
     });
   });
@@ -213,6 +243,212 @@ describe('PriceStalkerApiClient', () => {
         expect(apiErr.response).toBe(errorResp.response);
         expect(apiErr.message).toBe('Invalid URL target');
       }
+    });
+
+    it('throws PriceStalkerApiError mentioning CF-Access headers on Cloudflare Access 302 redirect', async () => {
+      const errorHandler = mockAxiosInstance.interceptors.response.use.mock.calls[0][1];
+      const error302 = {
+        response: {
+          status: 302,
+          headers: {
+            location: 'https://myteam.cloudflareaccess.com/cdn-cgi/access/login/ps.example.com'
+          },
+          data: ''
+        }
+      };
+
+      await expect(errorHandler(error302)).rejects.toThrow(PriceStalkerApiError);
+      try {
+        await errorHandler(error302);
+      } catch (err) {
+        const apiErr = err as PriceStalkerApiError;
+        expect(apiErr.status).toBe(302);
+        expect(apiErr.message).toContain('CF-Access-Client-Id');
+        expect(apiErr.message).toContain('CF-Access-Client-Secret');
+      }
+    });
+
+    it('throws PriceStalkerApiError mentioning proxy options on generic 302 redirect', async () => {
+      const errorHandler = mockAxiosInstance.interceptors.response.use.mock.calls[0][1];
+      const error302 = {
+        response: {
+          status: 302,
+          headers: { location: 'https://sso.example.com/login' },
+          data: ''
+        }
+      };
+
+      try {
+        await errorHandler(error302);
+      } catch (err) {
+        expect(err).toBeInstanceOf(PriceStalkerApiError);
+        const apiErr = err as PriceStalkerApiError;
+        expect(apiErr.status).toBe(302);
+        expect(apiErr.message).toContain('CF-Access-Client-Id');
+        expect(apiErr.message).toContain('CF-Access-Client-Secret');
+        expect(apiErr.message).toContain('PRICESTALKER_HEADERS');
+      }
+    });
+
+    it('throws PriceStalkerApiError mentioning Authentik on Authentik 302 redirect', async () => {
+      const errorHandler = mockAxiosInstance.interceptors.response.use.mock.calls[0][1];
+      const error302 = {
+        response: {
+          status: 302,
+          headers: { location: 'https://ps.example.com/outpost.goauthentik.io/start' },
+          data: ''
+        }
+      };
+
+      try {
+        await errorHandler(error302);
+      } catch (err) {
+        expect(err).toBeInstanceOf(PriceStalkerApiError);
+        const apiErr = err as PriceStalkerApiError;
+        expect(apiErr.status).toBe(302);
+        expect(apiErr.message).toContain('Authentik');
+        expect(apiErr.message).toContain('/api/*');
+        expect(apiErr.message).toContain('PRICESTALKER_HEADERS');
+      }
+    });
+
+    it('throws PriceStalkerApiError mentioning CF-Access headers on non-JSON 403 HTML response', async () => {
+      const errorHandler = mockAxiosInstance.interceptors.response.use.mock.calls[0][1];
+      const error403Html = {
+        response: {
+          status: 403,
+          headers: { 'content-type': 'text/html; charset=utf-8' },
+          data: '<!DOCTYPE html><html><title>Cloudflare Access</title><body>Forbidden</body></html>'
+        }
+      };
+
+      try {
+        await errorHandler(error403Html);
+      } catch (err) {
+        expect(err).toBeInstanceOf(PriceStalkerApiError);
+        const apiErr = err as PriceStalkerApiError;
+        expect(apiErr.status).toBe(403);
+        expect(apiErr.message).toContain('CF-Access-Client-Id');
+        expect(apiErr.message).toContain('CF-Access-Client-Secret');
+      }
+    });
+
+    it('rejects 200 HTML login pages in the response success interceptor', async () => {
+      const successHandler = mockAxiosInstance.interceptors.response.use.mock.calls[0][0];
+      const html200 = {
+        status: 200,
+        headers: { 'content-type': 'text/html' },
+        data: '<html><body>Sign in with Authentik (goauthentik)</body></html>'
+      };
+
+      await expect(successHandler(html200)).rejects.toThrow(PriceStalkerApiError);
+    });
+  });
+
+  describe('buildClientHeaders and buildClientConfig', () => {
+    it('attaches both CF-Access headers when both env vars are set without logging', () => {
+      const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+      const headers = buildClientHeaders({
+        PRICESTALKER_CF_ACCESS_CLIENT_ID: 'id-123.access',
+        PRICESTALKER_CF_ACCESS_CLIENT_SECRET: 'super-secret-xyz'
+      });
+
+      expect(headers).toEqual({
+        'CF-Access-Client-Id': 'id-123.access',
+        'CF-Access-Client-Secret': 'super-secret-xyz'
+      });
+      expect(logSpy).not.toHaveBeenCalled();
+      expect(errSpy).not.toHaveBeenCalled();
+    });
+
+    it('omits headers when neither CF-Access env var is set', () => {
+      const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+      const headers = buildClientHeaders({});
+      const config = buildClientConfig({ url: 'https://ps.example.com', token: 'tok' }, {});
+
+      expect(headers).toEqual({});
+      expect(config).toEqual({ baseUrl: 'https://ps.example.com', apiToken: 'tok' });
+      expect(logSpy).not.toHaveBeenCalled();
+      expect(errSpy).not.toHaveBeenCalled();
+    });
+
+    it('skips both headers and warns on stderr (not stdout) when only client ID is set', () => {
+      const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+      const headers = buildClientHeaders({
+        PRICESTALKER_CF_ACCESS_CLIENT_ID: 'only-id'
+      });
+
+      expect(headers).toEqual({});
+      expect(logSpy).not.toHaveBeenCalled();
+      expect(errSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it('skips both headers, warns on stderr, and never logs the secret when only client secret is set', () => {
+      const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const secretVal = 'cf-secret-do-not-leak-999';
+
+      const headers = buildClientHeaders({
+        PRICESTALKER_CF_ACCESS_CLIENT_SECRET: secretVal
+      });
+
+      expect(headers).toEqual({});
+      expect(logSpy).not.toHaveBeenCalled();
+      expect(errSpy).toHaveBeenCalledTimes(1);
+      expect(String(errSpy.mock.calls[0][0])).not.toContain(secretVal);
+    });
+
+    it('merges PRICESTALKER_HEADERS with CF-Access headers and strips protected headers', () => {
+      const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+      const config = buildClientConfig(
+        {},
+        {
+          PRICESTALKER_URL: 'https://ps.example.com',
+          PRICESTALKER_TOKEN: 'ps_tok',
+          PRICESTALKER_HEADERS: JSON.stringify({
+            'X-Proxy-Secret': 'authentik-bypass',
+            Authorization: 'Basic nope',
+            'content-type': 'text/plain'
+          }),
+          PRICESTALKER_CF_ACCESS_CLIENT_ID: 'cf-id',
+          PRICESTALKER_CF_ACCESS_CLIENT_SECRET: 'cf-sec'
+        }
+      );
+
+      expect(config).toEqual({
+        baseUrl: 'https://ps.example.com',
+        apiToken: 'ps_tok',
+        headers: {
+          'X-Proxy-Secret': 'authentik-bypass',
+          'CF-Access-Client-Id': 'cf-id',
+          'CF-Access-Client-Secret': 'cf-sec'
+        }
+      });
+      expect(logSpy).not.toHaveBeenCalled();
+      expect(errSpy).not.toHaveBeenCalled();
+    });
+
+    it('warns on stderr without leaking raw value when PRICESTALKER_HEADERS is invalid JSON', () => {
+      const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const badPayload = '{"X-Secret":"leaky-val"';
+
+      const headers = buildClientHeaders({
+        PRICESTALKER_HEADERS: badPayload
+      });
+
+      expect(headers).toEqual({});
+      expect(logSpy).not.toHaveBeenCalled();
+      expect(errSpy).toHaveBeenCalledTimes(1);
+      expect(String(errSpy.mock.calls[0][0])).not.toContain('leaky-val');
     });
   });
 });

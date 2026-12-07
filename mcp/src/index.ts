@@ -1,13 +1,11 @@
 #!/usr/bin/env node
 import 'dotenv/config';
 import { PriceStalkerApiClient } from './client/api.js';
-import { createCli, CliOptions } from './cli/index.js';
+import { buildClientConfig, createCli, CliOptions } from './cli/index.js';
 import { runStdioServer } from './server.js';
 
 function getClient(options: CliOptions) {
-  const url = options.url || process.env.PRICESTALKER_URL || 'http://localhost:3000';
-  const token = options.token || process.env.PRICESTALKER_TOKEN || '';
-  return new PriceStalkerApiClient({ baseUrl: url, apiToken: token });
+  return new PriceStalkerApiClient(buildClientConfig(options, process.env));
 }
 
 async function main() {
