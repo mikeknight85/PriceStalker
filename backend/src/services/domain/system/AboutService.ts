@@ -20,6 +20,8 @@ export interface ScraperVersionPayload {
   pool?: {
     active?: number;
     max?: number;
+    activeSessions?: number;
+    maxBrowsers?: number;
   } | null;
 }
 
@@ -178,10 +180,19 @@ export class AboutService {
       }
 
       const data = response.data || {};
-      const pool =
-        typeof data.pool?.active === 'number' && typeof data.pool?.max === 'number'
-          ? { active: data.pool.active, max: data.pool.max }
-          : null;
+      const active =
+        typeof data.pool?.activeSessions === 'number'
+          ? data.pool.activeSessions
+          : typeof data.pool?.active === 'number'
+            ? data.pool.active
+            : null;
+      const max =
+        typeof data.pool?.maxBrowsers === 'number'
+          ? data.pool.maxBrowsers
+          : typeof data.pool?.max === 'number'
+            ? data.pool.max
+            : null;
+      const pool = active !== null && max !== null ? { active, max } : null;
 
       return {
         configured: true,

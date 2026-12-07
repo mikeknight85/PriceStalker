@@ -57,7 +57,7 @@ describe('AboutService', () => {
         buildDate: '2026-12-03T10:00:00Z',
         nodeVersion: 'v24.18.0',
         chromiumVersion: 'Chromium 131.0.6778.85',
-        pool: { active: 1, max: 5 },
+        pool: { activeSessions: 1, maxBrowsers: 5 },
       },
     });
 
