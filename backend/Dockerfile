@@ -59,8 +59,16 @@ RUN chmod 755 /usr/local/bin/pricestalker-backend-entrypoint \
 WORKDIR /app/backend
 
 EXPOSE 3001
+ARG APP_VERSION=
+ARG CHANNEL=
+ARG GIT_SHA=
+ARG BUILD_DATE=
 ENV NODE_ENV=production \
-    PORT=3001
+    PORT=3001 \
+    APP_VERSION=${APP_VERSION} \
+    APP_CHANNEL=${CHANNEL} \
+    GIT_SHA=${GIT_SHA} \
+    BUILD_DATE=${BUILD_DATE}
 
 ENTRYPOINT ["/usr/local/bin/pricestalker-backend-entrypoint"]
 CMD ["node", "--max-old-space-size=256", "dist/index.js"]

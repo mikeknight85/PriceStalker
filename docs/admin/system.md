@@ -52,3 +52,4 @@ Adjusts how the remote Puppeteer browser behaves when resolving anti-bot protect
 ## 6. Maintenance
 * **Refresh Database Cache**: Forces the backend to immediately invalidate its 30-minute `SettingsCache` and reload all system settings, selectors, and retailer configs from PostgreSQL without restarting the server.
 * **Database Maintenance**: PriceStalker stores all configurations, historical prices, and credentials in PostgreSQL. To perform manual backups, review migrations, or look up schema layouts, see the database guide: [DATABASE.md](../developer/DATABASE.md).
+* **About & Diagnostics (`Admin → About`)**: Displays running versions, release channels, commit SHAs, and build dates for Frontend, Backend, and Scraper (when `remote_scraper_url` is configured, via its `/version` endpoint), along with PostgreSQL/migration metadata, non-secret integration flags, and a **Copy Diagnostic Summary** button for bug reports.
