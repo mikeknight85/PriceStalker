@@ -237,3 +237,32 @@ describe('real captures from this project', () => {
     expect(detect(amazon)).toBe('Amazon Bot Challenge');
   });
 });
+
+const KASADA_INTERSTITIAL = `<!DOCTYPE html><html><body>
+<p>Just a moment… We're checking your browser. This page will load automatically.</p>
+<script src="/149e9513-01fa-4fb0-aad4-566afd725d1b/2d206a39-8ed7-437e-a3be-862e0f06eea3/ips.js?KP_UIDz=01Alj0&amp;x-kpsdk-im=AAJc14"></script>
+</body></html>`;
+
+describe('the Kasada interstitial', () => {
+  it('recognises an untitled Kmart-style Kasada HTTP 200 shell', () => {
+    expect(KASADA_INTERSTITIAL.length).toBeLessThan(15000);
+    expect(detect(KASADA_INTERSTITIAL)).toBe('Kasada Challenge');
+  });
+
+  it.each([
+    ['the Kasada SDK path', '<script src="/149e9513-01fa-4fb0-aad4-566afd725d1b/2d206a39-8ed7-437e-a3be-862e0f06eea3/ips.js"></script>'],
+    ['x-kpsdk-im param', '<script src="/ips.js?x-kpsdk-im=AAJc14"></script>'],
+    ['KP_UIDz param', '<script src="/ips.js?KP_UIDz=01Alj0"></script>'],
+  ])('matches on %s on a small page', (_label, marker) => {
+    expect(detect(`<html><body>${marker}</body></html>`)).toBe('Kasada Challenge');
+  });
+
+  it('does not flag a full-size product page that embeds the passive Kasada SDK', () => {
+    const real = page(
+      'Little Live Pets Ouchies Vet Kit | Kmart',
+      `<span class="price">$29.00</span>${bulk(40000)}<script src="/149e9513-01fa-4fb0-aad4-566afd725d1b/2d206a39-8ed7-437e-a3be-862e0f06eea3/ips.js?KP_UIDz=01Alj0&amp;x-kpsdk-im=AAJc14"></script>`
+    );
+    expect(real.length).toBeGreaterThan(15000);
+    expect(detect(real)).toBeNull();
+  });
+});

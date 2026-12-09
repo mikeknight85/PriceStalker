@@ -10,6 +10,8 @@ import type { BrowserSession, ScrapeOptions } from '../types.js';
 import { errorMessage } from '../types.js';
 import { isProcessGone, isSessionResponsive, type ProbeProcess } from './health.js';
 import { findReusableSession } from './pool.js';
+import { parseBrowserHeadless, buildLaunchOptions } from './launch.js';
+import { scrubUrlCredentials } from '../utils/scrub.js';
 
 interface PuppeteerExtra {
   use(plugin: unknown): void;
@@ -57,6 +59,12 @@ export const MAX_BROWSERS = poolLimit('MAX_BROWSERS', 3);
 export const MAX_PAGES_PER_BROWSER = poolLimit('MAX_PAGES_PER_BROWSER', 4);
 export const MAX_SCRAPES_PER_BROWSER = poolLimit('MAX_SCRAPES_PER_BROWSER', 50); // Recycle browser after this many scrapes
 export const IDLE_TIMEOUT = poolLimit('IDLE_TIMEOUT_MS', 5 * 60 * 1000); // 5 minutes
+
+const headlessConfig = parseBrowserHeadless(process.env.BROWSER_HEADLESS);
+if (headlessConfig.warning) {
+  log(headlessConfig.warning, 'WARN');
+}
+export const BROWSER_HEADLESS = headlessConfig.headless;
 
 export const sessions: BrowserSession[] = [];
 
@@ -388,30 +396,22 @@ export async function createNewSession(proxyUrl: string | null = null, userAgent
     taintReason: null
   };
 
-  const args = [
-    '--no-sandbox',
-    '--disable-setuid-sandbox',
-    '--disable-dev-shm-usage',
-    '--disable-gpu',
-    '--disable-blink-features=AutomationControlled',
-    '--window-size=1920,1080'
-  ];
-
-  if (proxyUrl) {
-    args.push(`--proxy-server=${proxyUrl}`);
-  }
-
   const effectiveUa = userAgent || DEFAULT_SCRAPER_USER_AGENT;
-  args.push(`--user-agent=${effectiveUa}`);
-
-  log(`Launching new browser instance for ${id} (Proxy: ${proxyUrl || 'None'}, UA: ${userAgent ? 'Custom' : 'Default'})`, 'INFO');
-  
-  session.launchPromise = fs.mkdir(userDataDir, { recursive: true }).then(() => puppeteer.launch({
-    executablePath: process.env.PUPPETEER_EXECUTABLE_PATH || '/usr/bin/chromium',
-    headless: true,
+  const launchOptions = buildLaunchOptions({
+    executablePath: process.env.PUPPETEER_EXECUTABLE_PATH,
+    headless: BROWSER_HEADLESS,
     userDataDir,
-    args
-  })).then((browser: Browser) => {
+    proxyUrl,
+    userAgent: effectiveUa,
+  });
+
+  const proxyForLog = proxyUrl ? scrubUrlCredentials(proxyUrl) : 'None';
+  log(
+    `Launching new browser instance for ${id} (Mode: ${BROWSER_HEADLESS ? 'headless' : 'headful'}, Proxy: ${proxyForLog}, UA: ${userAgent ? 'Custom' : 'Default'})`,
+    'INFO'
+  );
+
+  session.launchPromise = fs.mkdir(userDataDir, { recursive: true }).then(() => puppeteer.launch(launchOptions)).then((browser: Browser) => {
     session.browser = browser;
     session.launchPromise = null;
 

@@ -133,6 +133,37 @@ describe('waitForChallengeToClear (issue #256)', () => {
     expect(outcome.html).toBe(PRODUCT_HTML);
   });
 
+  it('clears when an _Incapsula_Resource wall resolves to a full product page that still embeds _Incapsula_Resource (issue #345)', async () => {
+    const incapsulaWall = '<html><body><iframe src="/_Incapsula_Resource?SWJIYLWA=719d"></iframe></body></html>';
+    const loadedProductWithIncapsula =
+      `<html><body><script src="/_Incapsula_Resource?SWJIYLWA=719d"></script>` +
+      `<script type="application/ld+json">{"@type":"Product","name":"Test"}</script>` +
+      `${'<div class="x">y</div>'.repeat(1200)}</body></html>`;
+
+    const { outcome } = await runWait(
+      [
+        { title: '', html: incapsulaWall },
+        { title: 'Test Product', html: loadedProductWithIncapsula },
+      ],
+      8000
+    );
+
+    expect(outcome.cleared).toBe(true);
+    expect(outcome.html).toBe(loadedProductWithIncapsula);
+
+    const logOutcome = scrapeOutcomeLog(
+      'https://www.harveynorman.com.au/test-product.html',
+      {
+        html: outcome.html ?? '',
+        screenshotBase64: null,
+        challengeDetected: true,
+        challengeUnresolved: !outcome.cleared,
+      }
+    );
+    expect(logOutcome.level).toBe('INFO');
+    expect(logOutcome.message).toContain('Success after challenge auto-resolve');
+  });
+
   it('stops on abort and says so', async () => {
     let polls = 0;
     const { outcome } = await runWait([{ title: 'Just a moment...', html: WALL_HTML }], 8000, {
