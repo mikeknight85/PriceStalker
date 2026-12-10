@@ -1,5 +1,5 @@
 import { chromium, type BrowserContext, type Page } from 'patchright-core';
-import { PlaywrightBlocker } from '@ghostery/adblocker-playwright';
+import { PlaywrightBlocker, adsLists } from '@ghostery/adblocker-playwright';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -12,16 +12,26 @@ import { parseBrowserHeadless, buildLaunchOptions } from './launch.js';
 import { scrubUrlCredentials } from '../utils/scrub.js';
 
 let adblockerPromise: Promise<PlaywrightBlocker> | null = null;
+const ADBLOCKER_FETCH_TIMEOUT_MS = 10_000;
+
+const fetchWithTimeout: typeof fetch = (input, init) =>
+  fetch(input, {
+    ...init,
+    signal: init?.signal ?? AbortSignal.timeout(ADBLOCKER_FETCH_TIMEOUT_MS),
+  });
 
 /**
  * Lazily loads the `@ghostery/adblocker-playwright` instance (ads only,
- * preserving anti-bot telemetry scripts like Turnstile/DataDome/Reese84) and
- * attaches it to newly created pages when `ENABLE_ADBLOCKER !== 'false'`.
+ * cosmetic filtering disabled so no `<style>` rules are injected into pages,
+ * and anti-bot telemetry scripts like Turnstile/DataDome/Reese84 stay intact)
+ * and attaches it to newly created pages when `ENABLE_ADBLOCKER !== 'false'`.
  */
 export async function applyAdblockerIfEnabled(page: Page): Promise<void> {
   if (process.env.ENABLE_ADBLOCKER === 'false') return;
   if (!adblockerPromise) {
-    adblockerPromise = PlaywrightBlocker.fromPrebuiltAdsOnly(fetch).catch((err: unknown) => {
+    adblockerPromise = PlaywrightBlocker.fromLists(fetchWithTimeout, adsLists, {
+      loadCosmeticFilters: false,
+    }).catch((err: unknown) => {
       adblockerPromise = null;
       throw err;
     });
@@ -35,9 +45,6 @@ function isContextConnected(context: BrowserContext | null | undefined): boolean
   if (!context) return false;
   return context.browser()?.isConnected() !== false;
 }
-
-export const DEFAULT_SCRAPER_USER_AGENT =
-  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/154.0.0.0 Safari/537.36';
 
 /**
  * Reads a pool limit from the environment (issue #235).
@@ -81,13 +88,6 @@ export const sessions: BrowserSession[] = [];
 // browser.close() — crashed browsers and container stops leaked them until
 // /tmp filled up (issue #52).
 export const PROFILE_BASE = process.env.PROFILE_BASE_DIR || path.join(os.tmpdir(), 'scraper-profiles');
-
-// How long to wait for the Chromium process to actually exit before deleting
-// its profile. `browser.close()` resolves — and 'disconnected' fires — as soon
-// as the DevTools pipe drops, while the process is still flushing and
-// unlinking its lock files under the profile. Deleting underneath it is what
-// produced the ENOTEMPTY warnings in issue #206.
-const BROWSER_EXIT_TIMEOUT_MS = 10_000;
 
 // Even after exit, a dying renderer can briefly recreate a file in the tree, so
 // the removal is retried with a linear backoff before it is given up on.

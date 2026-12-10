@@ -97,7 +97,7 @@ pool, so every scrape came back as "all browser instances at capacity".
 | `MAX_SCRAPES_PER_BROWSER` | Scrapes a browser serves before it is recycled, to reclaim the memory Chromium does not return. | `50` |
 | `IDLE_TIMEOUT_MS` | Idle time, in milliseconds, before an unused browser is closed. | `300000` (5 minutes) |
 | `ENABLE_ADBLOCKER` | Set to `false` to disable the built-in adblocker. It runs with `blockTrackers: false` so anti-bot verification scripts (Turnstile, Reese84, DataDome) can still report their telemetry; disable it entirely only when adblocking interferes with rendering. | `true` |
-| `BROWSER_HEADLESS` | Set to `false` to launch genuine headful Chromium (`headless: false`) under an internal `Xvfb` virtual display inside the `scraper` container. Helps bypass bot-wall checks (e.g. Akamai Bot Manager) that still detect headless Chromium despite User-Agent overrides, at higher memory/CPU cost. | `true` |
+| `BROWSER_HEADLESS` | Set to `true` to run headless Chromium instead of headful Chromium under an internal `Xvfb` virtual display inside the `scraper` container. Headful mode (`false`) is the default because it helps bypass bot-wall checks (e.g. Kasada, Akamai Bot Manager), at higher memory/CPU cost. | `false` |
 | `PROFILE_BASE_DIR` | Base directory for Chromium's per-session profiles. Set it to a path under `/dev/shm` to trade RAM for disk I/O. The default lives under the container's `/tmp`, which `docker-compose.yaml` and `deploy/swarm-stack.yml` back with a capped `tmpfs` so leaked profiles cannot fill the node's overlay storage (issue #52). | `<os tmpdir>/scraper-profiles` |
 
 `docker-compose.yaml` and `deploy/swarm-stack.yml` both pass these through from

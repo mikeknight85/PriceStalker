@@ -25,6 +25,32 @@ async function readPageContent(
   }
 }
 
+async function waitForHydration(
+  page: ScraperPage,
+  options: ScrapeOptions,
+  preChallengeRemainingMs: () => number,
+  context: { requestId?: string | number; productId?: string | number; forceDebug?: boolean },
+  abortSignal?: AbortSignal,
+): Promise<boolean> {
+  if (options.waitForSelector) {
+    if (abortSignal?.aborted) return false;
+    log(`Waiting for selector: ${options.waitForSelector}`, 'DEBUG', context);
+    const selectorTimeout = Math.max(1, Math.min(10000, preChallengeRemainingMs()));
+    await page.waitForSelector(options.waitForSelector, { timeout: selectorTimeout });
+    await performHumanLikeActions(page, context);
+  }
+
+  if (options.delay) {
+    if (abortSignal?.aborted) return false;
+    const delayMs = Math.max(0, Math.min(options.delay, preChallengeRemainingMs()));
+    if (delayMs > 0) {
+      log(`Applying delay: ${delayMs}ms (requested ${options.delay}ms)`, 'DEBUG', context);
+      await new Promise(resolve => setTimeout(resolve, delayMs));
+    }
+  }
+  return true;
+}
+
 export class ScraperService {
   /**
    * Performs the scraping operation for a given URL using the provided session and options.
@@ -141,26 +167,8 @@ export class ScraperService {
       if (abortSignal?.aborted) return null;
       await performHumanLikeActions(page, context);
 
-      if (options.waitForSelector) {
-        if (abortSignal?.aborted) return null;
-        log(`Waiting for selector: ${options.waitForSelector}`, 'DEBUG', context);
-        // Clamped to what is left of the budget *minus the challenge reserve*,
-        // and never to 0 -- Puppeteer reads a 0 timeout as "wait forever".
-        // Clamping against `remainingMs()` here is what let a slow navigation
-        // plus a selector wait plus the hydration delay truncate the
-        // auto-resolve loop (issue #256).
-        const selectorTimeout = Math.max(1, Math.min(10000, preChallengeRemainingMs()));
-        await page.waitForSelector(options.waitForSelector, { timeout: selectorTimeout });
-        await performHumanLikeActions(page, context);
-      }
-
-      if (options.delay) {
-        if (abortSignal?.aborted) return null;
-        const delayMs = Math.max(0, Math.min(options.delay, preChallengeRemainingMs()));
-        if (delayMs > 0) {
-          log(`Applying delay: ${delayMs}ms (requested ${options.delay}ms)`, 'DEBUG', context);
-          await new Promise(resolve => setTimeout(resolve, delayMs));
-        }
+      if (!(await waitForHydration(page, options, preChallengeRemainingMs, context, abortSignal))) {
+        return null;
       }
 
       if (abortSignal?.aborted) return null;
@@ -191,14 +199,14 @@ export class ScraperService {
       };
 
       const initialTitle = await page.title().catch(() => '');
-      let challengeDetected = looksLikeChallenge(initialTitle, html, challengePattern);
+      const challengeDetected = looksLikeChallenge(initialTitle, html, challengePattern);
       let challengeUnresolved = challengeDetected;
 
       // Generic cold-origin warm-up: some retailers (e.g. Kasada + Akamai)
       // reject direct deep-links on a fresh session until the origin has been
       // visited to mint session cookies. Only runs once per origin per session
       // and only when a challenge/wall is actually detected.
-      if (challengeDetected) {
+      if (challengeDetected && interstitialRetries > 0) {
         let origin: string | null = null;
         try {
           const parsed = new URL(url);
@@ -224,13 +232,15 @@ export class ScraperService {
             });
             if (abortSignal?.aborted) return null;
             await performHumanLikeActions(page, context);
+            if (!(await waitForHydration(page, options, preChallengeRemainingMs, context, abortSignal))) {
+              return null;
+            }
             const warmedHtml = await readPageContent(page, remainingMs, abortSignal);
             if (warmedHtml === null) return null;
             html = warmedHtml;
             const warmedTitle = await page.title().catch(() => '');
-            challengeDetected = looksLikeChallenge(warmedTitle, html, challengePattern);
-            challengeUnresolved = challengeDetected;
-            if (!challengeDetected) {
+            challengeUnresolved = looksLikeChallenge(warmedTitle, html, challengePattern);
+            if (!challengeUnresolved) {
               log(`Cold-origin warm-up resolved wall for ${url} (${html.length} bytes)`, 'INFO', context);
             }
           } catch (warmupErr) {
