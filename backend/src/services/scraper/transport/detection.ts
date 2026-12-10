@@ -74,14 +74,26 @@ const INCAPSULA_BODY = /Incapsula incident ID|_Incapsula_Resource/i;
 const PERIMETERX_BODY = /perimeterx|px-captcha|block\.perimeterx\.net/i;
 
 /**
+ * Kasada interstitial markers (e.g. Kmart Australia).
+ *
+ * Like Akamai's behavioural interstitial, Kasada serves an HTTP 200 HTML
+ * shell (~1.3KB raw, ~9.4KB rendered) with no `<title>` element and a
+ * `/149e9513-01fa-4fb0-aad4-566afd725d1b/.../ips.js?KP_UIDz=...&x-kpsdk-im=...`
+ * script tag. Because Kasada-protected sites can also inject its passive
+ * SDK on full product pages, these markers are size-gated by
+ * `GENERIC_BODY_MAX_BYTES` just like `AKAMAI_SENSOR_PIXEL`.
+ */
+const KASADA_BODY = /149e9513-01fa-4fb0-aad4-566afd725d1b|x-kpsdk-im|KP_UIDz/i;
+
+/**
  * Generic last-resort markers, only ever applied to a small body.
  *
  * The size guard is what keeps the word "captcha" appearing somewhere in a
  * genuine 3MB product page from taking that product offline. A challenge page
  * is small by nature -- the ones measured on this project are 2.8KB and 8.3KB.
  */
-const GENERIC_BODY = /captcha|prove you are human|are you a robot|unusual traffic|automated access/i;
-const GENERIC_BODY_MAX_BYTES = 15000;
+const GENERIC_BODY = /captcha|prove you are human|are you a robot|unusual traffic|automated access|sorry,\s*we\s*couldn['’]?t\s*load\s*this\s*page\s*right\s*now/i;
+const GENERIC_BODY_MAX_BYTES = 25000;
 
 /** Titles are cheap to test and far more specific, so they are never size-gated. */
 const AKAMAI_TITLE = /access denied/i;
@@ -135,6 +147,10 @@ export function detectBotChallenge(html: string, $: CheerioAPI): string | null {
 
   if (PERIMETERX_TITLE.test(title) || PERIMETERX_BODY.test(html)) {
     return 'PerimeterX Challenge';
+  }
+
+  if (html.length < GENERIC_BODY_MAX_BYTES && KASADA_BODY.test(html)) {
+    return 'Kasada Challenge';
   }
 
   // Amazon's CAPTCHA page: title "Server Busy", body linking

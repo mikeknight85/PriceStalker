@@ -232,4 +232,25 @@ describe('checkCustomStockSelectors Unit Tests', () => {
     expect(candidates).toHaveLength(1);
     expect(candidates[0].value).toBe('out_of_stock');
   });
+
+  it('ignores pre-order links inside header and nav when checking generic stock phrases', () => {
+    const html = `
+      <html>
+        <body>
+          <header>
+            <nav>
+              <a href="/category/toys/pre-order/">Toys Pre-Order</a>
+            </nav>
+          </header>
+          <div class="product-page">
+            <h1>Little Live Pets Vet Kit</h1>
+            <button type="button">Add to Cart</button>
+          </div>
+        </body>
+      </html>
+    `;
+    const $ = cheerio.load(html);
+    const candidate = checkGenericStockPhrases($, globalPhrases);
+    expect(candidate?.value).toBe('in_stock');
+  });
 });

@@ -1,4 +1,4 @@
-import type { Browser, Page } from 'puppeteer';
+import type { BrowserContext, Page } from 'patchright-core';
 
 export interface ScrapeOptions {
   proxyUrl?: string;
@@ -41,8 +41,8 @@ export interface LogContext {
 
 export interface BrowserSession {
   id: string;
-  browser: Browser | null;
-  launchPromise: Promise<Browser> | null;
+  browser: BrowserContext | null;
+  launchPromise: Promise<BrowserContext> | null;
   activePages: number;
   totalScrapes: number;
   idleTimer: NodeJS.Timeout | null;
@@ -62,6 +62,8 @@ export interface BrowserSession {
   tainted: boolean;
   /** Why the session was tainted, for the log line that closes it. */
   taintReason: string | null;
+  /** Origins that have already been warmed up in this persistent session. */
+  warmedOrigins: Set<string>;
 }
 
 export interface ScrapeResult {

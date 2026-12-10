@@ -4,8 +4,7 @@ import { settingsCache } from '../../../utils/cache';
 import { 
   detectBotChallenge, 
   fetchRemoteHtml, 
-  fetchBrowserHtml,
-  resolveUserAgent
+  fetchBrowserHtml
 } from '../transport';
 import type { RemoteScraperOptions } from './remote';
 
@@ -52,7 +51,7 @@ export async function handleAcquisitionFallback(options: FallbackOptions): Promi
       const remoteOptions: RemoteScraperOptions = {
         productId,
         isDiscovery,
-        userAgent: await resolveUserAgent(userAgent),
+        userAgent: userAgent || undefined,
         challengePatterns: await settingsCache.getGenericChallengePhrases(),
         delay: await settingsCache.getBrowserDelay(),
         timeout: await settingsCache.getBrowserTimeout(),
@@ -110,7 +109,7 @@ export async function handleAcquisitionFallback(options: FallbackOptions): Promi
   } else {
     try {
       logger.warn(`Scraper | Fallback | Local browser fallback for ${domain}`, 'Scraper', { product_id: productId });
-      html = await fetchBrowserHtml(url, await resolveUserAgent(userAgent), undefined, undefined, productId);
+      html = await fetchBrowserHtml(url, userAgent || undefined, undefined, undefined, productId);
       if (html) logger.info(`Scraper | Fallback | Local success for ${domain}`, 'Scraper', { product_id: productId });
       extractionSteps.push(html ? `Scraper | Fallback | Local Success` : `Scraper | Fallback | Local Failed`);
       

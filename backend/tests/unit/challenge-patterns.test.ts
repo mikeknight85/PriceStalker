@@ -127,10 +127,72 @@ describe('Challenge recognition does not fire on working pages', () => {
       '<script src="https://block.perimeterx.net/px.js"></script>',
       '<div class="cf-browser-verification"></div>',
       '<script src="/cdn-cgi/challenge-platform/h/b/orchestrate"></script>',
-      '<iframe src="/_Incapsula_Resource?SWJIYLWA=719d"></iframe>',
+      '<div>Incapsula incident ID: 12345</div>',
     ]) {
       expect(looksLikeChallenge('', productPage(marker), pattern)).toBe(true);
     }
+  });
+
+  it('ignores _Incapsula_Resource on a full-size product page (issue #345)', () => {
+    const html = productPage(
+      '<script src="/_Incapsula_Resource?SWJIYLWA=719d"></script>' +
+      '<h1>Sony WH-1000XM5 Headphones</h1><span class="price">$399.00</span>'
+    );
+    expect(html.length).toBeGreaterThan(CHALLENGE_BODY_MAX_BYTES);
+    expect(looksLikeChallenge('Sony WH-1000XM5 | Harvey Norman', html, pattern)).toBe(false);
+  });
+
+  it('still fires on _Incapsula_Resource on a small wall page (issue #345)', () => {
+    const html = wallPage('<iframe src="/_Incapsula_Resource?SWJIYLWA=719d"></iframe>');
+    expect(html.length).toBeLessThan(CHALLENGE_BODY_MAX_BYTES);
+    expect(looksLikeChallenge('', html, pattern)).toBe(true);
+    expect(looksLikeChallenge('', html, null)).toBe(true);
+  });
+
+  it('ignores challenge markers on a full-size page with Product/Offer JSON-LD (issue #345)', () => {
+    for (const jsonLd of [
+      '{"@context":"https://schema.org","@type":"Product","name":"Kettle","offers":{"@type":"Offer","price":"139.00"}}',
+      '{"@context":"https://schema.org","@type":["Product"],"name":"Kettle"}',
+      '{"@context":"https://schema.org","@type":"Offer","price":"139.00"}',
+    ]) {
+      const html = productPage(
+        `<script type="application/ld+json">${jsonLd}</script>` +
+        '<script src="/cdn-cgi/challenge-platform/h/b/orchestrate"></script>' +
+        '<script src="/_Incapsula_Resource?SWJIYLWA=719d"></script>'
+      );
+      expect(looksLikeChallenge('Product | Store', html, pattern)).toBe(false);
+    }
+  });
+
+  it('still fires on small wall pages or non-Product JSON-LD (issue #345)', () => {
+    const tinyWithProductLd = wallPage(
+      '<script type="application/ld+json">{"@type":"Product"}</script>' +
+      '<iframe src="/_Incapsula_Resource?SWJIYLWA=719d"></iframe>'
+    );
+    expect(tinyWithProductLd.length).toBeLessThan(CHALLENGE_BODY_MAX_BYTES);
+    expect(looksLikeChallenge('', tinyWithProductLd, pattern)).toBe(true);
+
+    const fullWithWebsiteLd = productPage(
+      '<script type="application/ld+json">{"@type":"WebSite","name":"Blocked"}</script>' +
+      '<script src="/cdn-cgi/challenge-platform/h/b/orchestrate"></script>'
+    );
+    expect(looksLikeChallenge('', fullWithWebsiteLd, pattern)).toBe(true);
+  });
+
+  it('fires on a small Kasada interstitial and ignores passive Kasada SDK on a full product page', () => {
+    const smallKasada = wallPage(
+      '<script src="/149e9513-01fa-4fb0-aad4-566afd725d1b/2d206a39-8ed7-437e-a3be-862e0f06eea3/ips.js?KP_UIDz=abc&x-kpsdk-im=xyz"></script>'
+    );
+    expect(smallKasada.length).toBeLessThan(CHALLENGE_BODY_MAX_BYTES);
+    expect(looksLikeChallenge('', smallKasada, pattern)).toBe(true);
+    expect(looksLikeChallenge('', smallKasada, null)).toBe(true);
+
+    const fullWithKasada = productPage(
+      '<script src="/149e9513-01fa-4fb0-aad4-566afd725d1b/2d206a39-8ed7-437e-a3be-862e0f06eea3/ips.js"></script>' +
+      '<h1>Little Live Pets Ouchies Vet Kit</h1><span class="price">$29.00</span>'
+    );
+    expect(fullWithKasada.length).toBeGreaterThan(CHALLENGE_BODY_MAX_BYTES);
+    expect(looksLikeChallenge('Little Live Pets Ouchies Vet Kit | Kmart', fullWithKasada, pattern)).toBe(false);
   });
 
   it('still fires on a small DataDome wall page', () => {
