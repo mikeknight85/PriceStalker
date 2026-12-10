@@ -63,7 +63,7 @@ const CHALLENGE_MARKERS =
  * mirroring `AKAMAI_SENSOR_PIXEL` and `KASADA_BODY` in `detection.ts`.
  */
 const SIZE_GATED_CHALLENGE_MARKERS =
-  /_Incapsula_Resource|149e9513-01fa-4fb0-aad4-566afd725d1b|x-kpsdk-im|KP_UIDz/i;
+  /_Incapsula_Resource|149e9513-01fa-4fb0-aad4-566afd725d1b|x-kpsdk-im|KP_UIDz|sorry,\s*we\s*couldn['’]?t\s*load\s*this\s*page\s*right\s*now/i;
 
 const JSON_LD_SCRIPT =
   /<script\b[^>]*type\s*=\s*["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi;
@@ -80,11 +80,12 @@ function hasProductStructuredData(html: string): boolean {
 /**
  * Largest body the phrase list is allowed to be tested against.
  *
- * Mirrors `GENERIC_BODY_MAX_BYTES` in the backend's `detection.ts`. The
- * challenge pages measured on this project are 2.7KB and 8.3KB; a product page
- * is hundreds of KB to several MB.
+ * Mirrors `GENERIC_BODY_MAX_BYTES` in the backend's `detection.ts`. Raised
+ * from 15KB to 25KB because adblocker cosmetic `<style>` injection adds ~16KB
+ * to small 1.3KB–8KB challenge/block pages; real product pages are hundreds of
+ * KB to several MB.
  */
-export const CHALLENGE_BODY_MAX_BYTES = 15000;
+export const CHALLENGE_BODY_MAX_BYTES = 25000;
 
 /**
  * Built-in phrase list, used when the backend sends none.
@@ -106,7 +107,8 @@ export const DEFAULT_CHALLENGE_PHRASES: readonly string[] = [
   'unusual activity',
   'access to this page has been denied',
   'press & hold',
-  'press and hold'
+  'press and hold',
+  "sorry, we couldn't load this page right now"
 ];
 
 const escapeRegExp = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

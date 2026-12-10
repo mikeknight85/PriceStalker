@@ -11,3 +11,6 @@ nodeLinker: hoisted
 allowBuilds:
   esbuild: true
   puppeteer: true
+
+minimumReleaseAgeExclude:
+  - patchright-core@1.65.2

@@ -12,20 +12,21 @@ export interface HeadlessConfig {
 }
 
 /**
- * Parses `BROWSER_HEADLESS` from the environment, defaulting to `true`.
+ * Parses `BROWSER_HEADLESS` from the environment, defaulting to `false` (Xvfb).
  *
- * Only an explicit `'false'` (case-insensitive, trimmed) switches the
- * scraper to headful mode; invalid values fall back to `true` with a
- * warning so a typo never silently fails without an X server.
+ * Headful Chromium over Xvfb passes modern anti-bot checks (Kasada, Akamai,
+ * Cloudflare) that flag headless mode. Only an explicit `'true'`
+ * (case-insensitive, trimmed) switches the scraper to headless mode; invalid
+ * values fall back to `false` with a warning.
  */
 export function parseBrowserHeadless(raw: string | undefined): HeadlessConfig {
-  if (raw === undefined) return { headless: true };
+  if (raw === undefined) return { headless: false };
   const normalized = raw.trim().toLowerCase();
-  if (normalized === '' || normalized === 'true') return { headless: true };
-  if (normalized === 'false') return { headless: false };
+  if (normalized === '' || normalized === 'false') return { headless: false };
+  if (normalized === 'true') return { headless: true };
   return {
-    headless: true,
-    warning: `Ignoring BROWSER_HEADLESS="${raw}": expected "true" or "false", using true`,
+    headless: false,
+    warning: `Ignoring BROWSER_HEADLESS="${raw}": expected "true" or "false", using false`,
   };
 }
 
@@ -34,43 +35,56 @@ export interface BuildLaunchOptionsInput {
   headless: boolean;
   userDataDir: string;
   proxyUrl: string | null;
-  userAgent: string;
+  userAgent?: string;
 }
 
-export interface BrowserLaunchOptions extends Record<string, unknown> {
+export interface BrowserLaunchOptions {
   executablePath: string;
   headless: boolean;
-  userDataDir: string;
+  viewport: { width: number; height: number };
+  userAgent?: string;
+  proxy?: { server: string; username?: string; password?: string };
   args: string[];
 }
 
+function parseProxyOption(proxyUrl: string | null): BrowserLaunchOptions['proxy'] | undefined {
+  if (!proxyUrl) return undefined;
+  try {
+    const parsed = new URL(proxyUrl);
+    const server = `${parsed.protocol}//${parsed.host}`;
+    const proxy: NonNullable<BrowserLaunchOptions['proxy']> = { server };
+    if (parsed.username) proxy.username = decodeURIComponent(parsed.username);
+    if (parsed.password) proxy.password = decodeURIComponent(parsed.password);
+    return proxy;
+  } catch {
+    return { server: proxyUrl };
+  }
+}
+
 /**
- * Builds the `puppeteer.launch()` options for a pooled browser session.
+ * Builds the `chromium.launchPersistentContext()` options for a pooled browser session.
  */
 export function buildLaunchOptions(input: BuildLaunchOptionsInput): BrowserLaunchOptions {
   const args = [
     '--no-sandbox',
     '--disable-setuid-sandbox',
     '--disable-dev-shm-usage',
-    '--disable-gpu',
     '--disable-blink-features=AutomationControlled',
     '--window-size=1920,1080',
   ];
 
-  if (!input.headless) {
+  if (input.headless) {
+    args.push('--disable-gpu');
+  } else {
     args.push('--start-maximized');
   }
-
-  if (input.proxyUrl) {
-    args.push(`--proxy-server=${input.proxyUrl}`);
-  }
-
-  args.push(`--user-agent=${input.userAgent}`);
 
   return {
     executablePath: input.executablePath || '/usr/bin/chromium',
     headless: input.headless,
-    userDataDir: input.userDataDir,
+    viewport: { width: 1920, height: 1080 },
+    userAgent: input.userAgent,
+    proxy: parseProxyOption(input.proxyUrl),
     args,
   };
 }

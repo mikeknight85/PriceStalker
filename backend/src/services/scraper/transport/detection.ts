@@ -92,8 +92,8 @@ const KASADA_BODY = /149e9513-01fa-4fb0-aad4-566afd725d1b|x-kpsdk-im|KP_UIDz/i;
  * genuine 3MB product page from taking that product offline. A challenge page
  * is small by nature -- the ones measured on this project are 2.8KB and 8.3KB.
  */
-const GENERIC_BODY = /captcha|prove you are human|are you a robot|unusual traffic|automated access/i;
-const GENERIC_BODY_MAX_BYTES = 15000;
+const GENERIC_BODY = /captcha|prove you are human|are you a robot|unusual traffic|automated access|sorry,\s*we\s*couldn['’]?t\s*load\s*this\s*page\s*right\s*now/i;
+const GENERIC_BODY_MAX_BYTES = 25000;
 
 /** Titles are cheap to test and far more specific, so they are never size-gated. */
 const AKAMAI_TITLE = /access denied/i;

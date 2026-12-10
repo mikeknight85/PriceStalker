@@ -2,8 +2,7 @@ import { logger } from '../../../utils/system/logger';
 import { settingsCache } from '../../../utils/cache';
 import {
   fetchRemoteHtml,
-  PageNotAvailableError,
-  resolveUserAgent
+  PageNotAvailableError
 } from '../transport';
 import { parseUserAgent } from '../transport/user-agent';
 import { RetailerConfig } from '../../../models';
@@ -19,7 +18,7 @@ export interface RemoteScraperOptions {
   productId?: number;
   isDiscovery: boolean;
   requestId?: string;
-  userAgent: string;
+  userAgent?: string;
   useProxy?: boolean;
   proxyUrl?: string;
   referrer?: string;
@@ -102,11 +101,14 @@ export async function acquireRemoteHtml(options: RemoteAcquisitionOptions): Prom
       productId,
       isDiscovery,
       requestId,
-      userAgent: await resolveUserAgent(domainConfig?.user_agent),
       challengePatterns: await settingsCache.getGenericChallengePhrases(),
       delay: await settingsCache.getBrowserDelay(),
       timeout: await settingsCache.getBrowserTimeout(),
     };
+
+    if (domainConfig?.user_agent) {
+      remoteOptions.userAgent = domainConfig.user_agent;
+    }
 
     if (currentProxy) {
       remoteOptions.useProxy = true;
@@ -124,10 +126,10 @@ export async function acquireRemoteHtml(options: RemoteAcquisitionOptions): Prom
     
     // "Custom" now means the retailer's own override; the resolved system
     // default is no longer indistinguishable from sending nothing at all.
-    logger.debug(`Scraper | Remote | Details | UA: ${remoteOptions.userAgent}, Proxy: ${remoteOptions.proxyUrl || 'None'}, Ref: ${remoteOptions.referrer || 'None'}`, 'Scraper');
+    logger.debug(`Scraper | Remote | Details | UA: ${remoteOptions.userAgent || 'Native'}, Proxy: ${remoteOptions.proxyUrl || 'None'}, Ref: ${remoteOptions.referrer || 'None'}`, 'Scraper');
     extractionSteps.push(`Scraper | Remote | UA: ${domainConfig?.user_agent ? 'Custom' : 'Default'} | Proxy: ${remoteOptions.proxyUrl ? 'Yes' : 'No'}`);
 
-    if (domainConfig?.user_agent) {
+    if (domainConfig?.user_agent && remoteOptions.userAgent) {
       const identity = parseUserAgent(remoteOptions.userAgent);
       const isChromium = ['chrome', 'edge', 'opera'].includes(identity.family);
       const chromiumMajor = identity.chromiumVersion ? parseInt(identity.chromiumVersion, 10) : 0;

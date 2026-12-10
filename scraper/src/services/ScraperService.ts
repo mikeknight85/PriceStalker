@@ -3,7 +3,7 @@ import { performHumanLikeActions } from '../core/Actions.js';
 import type { BrowserSession, ScrapeOptions, ScrapeResult, ScraperPage } from '../types.js';
 import { errorMessage } from '../types.js';
 import { parseUserAgent, buildUserAgentMetadata, legacyPlatformFor } from '../utils/userAgent.js';
-import { DEFAULT_SCRAPER_USER_AGENT } from '../core/SessionManager.js';
+import { applyAdblockerIfEnabled } from '../core/SessionManager.js';
 import { buildChallengePattern, looksLikeChallenge } from '../utils/challenge.js';
 import { allocateScrapeBudget, createBudgetClock, CHALLENGE_POLL_INTERVAL_MS } from '../utils/budget.js';
 import { waitForChallengeToClear } from '../utils/challengeWait.js';
@@ -29,6 +29,9 @@ export class ScraperService {
       if (!session.browser) throw new Error('Browser not available in session');
       
       page = await session.browser.newPage();
+      await applyAdblockerIfEnabled(page).catch(err =>
+        log(`Adblocker attach notice: ${errorMessage(err)}`, 'DEBUG', context)
+      );
 
       // Debugging: Capture console and request events (filtered to reduce noise)
       if (context.forceDebug) {
@@ -64,28 +67,22 @@ export class ScraperService {
         abortSignal.addEventListener('abort', onAbort);
       }
 
-      const targetUa = options.userAgent || DEFAULT_SCRAPER_USER_AGENT;
-      if (context.forceDebug) log(`Applying User-Agent: ${targetUa}`, 'DEBUG', context);
-      const identity = parseUserAgent(targetUa);
-      const metadata = buildUserAgentMetadata(identity);
+      if (options.userAgent) {
+        if (context.forceDebug) log(`Applying custom User-Agent: ${options.userAgent}`, 'DEBUG', context);
+        const identity = parseUserAgent(options.userAgent);
+        const metadata = buildUserAgentMetadata(identity);
 
-      try {
-        const client = await page.target().createCDPSession();
-        await client.send('Network.setUserAgentOverride', {
-          userAgent: targetUa,
-          acceptLanguage: options.acceptLanguage || 'en-US,en;q=0.9',
-          platform: legacyPlatformFor(identity.platform),
-          userAgentMetadata: metadata
-        });
-      } catch (cdpErr) {
-        log(`CDP UserAgentOverride notice: ${errorMessage(cdpErr)}`, 'DEBUG', context);
-      }
-
-      if (metadata) {
-        await page.setUserAgent(targetUa, metadata);
-      } else {
-        if (context.forceDebug) log(`No client hints for ${identity.family} UA`, 'DEBUG', context);
-        await page.setUserAgent(targetUa);
+        try {
+          const client = await page.context().newCDPSession(page);
+          await client.send('Network.setUserAgentOverride', {
+            userAgent: options.userAgent,
+            acceptLanguage: options.acceptLanguage || 'en-US,en;q=0.9',
+            platform: legacyPlatformFor(identity.platform),
+            userAgentMetadata: metadata
+          });
+        } catch (cdpErr) {
+          log(`CDP UserAgentOverride notice: ${errorMessage(cdpErr)}`, 'DEBUG', context);
+        }
       }
 
       if (options.referrer) {
@@ -93,11 +90,11 @@ export class ScraperService {
         await page.setExtraHTTPHeaders({ 'Referer': options.referrer });
       }
 
-      await page.setViewport({ width: 1920, height: 1080 });
-      await page.emulateMediaFeatures([
-        { name: 'prefers-color-scheme', value: 'light' },
-        { name: 'prefers-reduced-motion', value: 'no-preference' }
-      ]);
+      await page.setViewportSize({ width: 1920, height: 1080 });
+      await page.emulateMedia({
+        colorScheme: 'light',
+        reducedMotion: 'no-preference',
+      });
 
       if (abortSignal?.aborted) return null;
 
@@ -113,10 +110,14 @@ export class ScraperService {
         'DEBUG',
         context
       );
+      const waitUntil =
+        options.waitUntil === 'networkidle0' || options.waitUntil === 'networkidle2'
+          ? 'networkidle'
+          : options.waitUntil || 'domcontentloaded';
+
       await page.goto(url, {
-        waitUntil: options.waitUntil || 'domcontentloaded',
+        waitUntil,
         timeout: navigationBudgetMs,
-        referer: options.referrer || undefined
       });
       log(`Navigation complete: ${url} (${remainingMs()}ms of budget left)`, 'DEBUG', context);
 
@@ -146,7 +147,15 @@ export class ScraperService {
       }
 
       if (abortSignal?.aborted) return null;
-      let html = await page.content();
+      let html = '';
+      try {
+        html = await page.content();
+      } catch {
+        // A challenge auto-redirect can navigate while reading initial content.
+        await page.waitForLoadState('domcontentloaded', { timeout: Math.min(5000, Math.max(1000, remainingMs())) }).catch(() => null);
+        if (abortSignal?.aborted) return null;
+        html = await page.content().catch(() => '');
+      }
 
       // Some challenge interstitials ("Are you a robot?", "Just a moment...",
       // "Pardon our interruption") auto-resolve once their JS fingerprinting
@@ -171,8 +180,51 @@ export class ScraperService {
       };
 
       const initialTitle = await page.title().catch(() => '');
-      const challengeDetected = looksLikeChallenge(initialTitle, html, challengePattern);
+      let challengeDetected = looksLikeChallenge(initialTitle, html, challengePattern);
       let challengeUnresolved = challengeDetected;
+
+      // Generic cold-origin warm-up: some retailers (e.g. Kasada + Akamai)
+      // reject direct deep-links on a fresh session until the origin has been
+      // visited to mint session cookies. Only runs once per origin per session
+      // and only when a challenge/wall is actually detected.
+      if (challengeDetected) {
+        let origin: string | null = null;
+        try {
+          const parsed = new URL(url);
+          if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+            origin = parsed.origin;
+          }
+        } catch {
+          origin = null;
+        }
+
+        if (origin && !session.warmedOrigins.has(origin) && remainingMs() >= 10000) {
+          session.warmedOrigins.add(origin);
+          const warmupBudgetMs = Math.min(15000, Math.max(5000, remainingMs() - 5000));
+          log(`Cold-origin warm-up triggered for ${origin} (budget ${warmupBudgetMs}ms)...`, 'INFO', context);
+          try {
+            await page.goto(`${origin}/`, { waitUntil: 'networkidle', timeout: warmupBudgetMs }).catch(() => null);
+            if (abortSignal?.aborted) return null;
+            const retryNavMs = Math.min(navigationBudgetMs, Math.max(3000, remainingMs() - 2000));
+            await page.setExtraHTTPHeaders({ Referer: `${origin}/` });
+            await page.goto(url, {
+              waitUntil,
+              timeout: retryNavMs,
+            });
+            if (abortSignal?.aborted) return null;
+            await performHumanLikeActions(page, context);
+            html = await page.content();
+            const warmedTitle = await page.title().catch(() => '');
+            challengeDetected = looksLikeChallenge(warmedTitle, html, challengePattern);
+            challengeUnresolved = challengeDetected;
+            if (!challengeDetected) {
+              log(`Cold-origin warm-up resolved wall for ${url} (${html.length} bytes)`, 'INFO', context);
+            }
+          } catch (warmupErr) {
+            log(`Cold-origin warm-up failed for ${origin}: ${errorMessage(warmupErr)}`, 'WARN', context);
+          }
+        }
+      }
 
       for (let attempt = 1; challengeUnresolved && attempt <= interstitialRetries; attempt++) {
         const waitMs = Math.min(interstitialWaitMs, remainingMs());
@@ -225,7 +277,8 @@ export class ScraperService {
 
       if (options.captureScreenshot) {
         log(`Capturing screenshot for ${url}`, 'DEBUG', context);
-        screenshotBase64 = await page.screenshot({ encoding: 'base64', fullPage: false });
+        const buf = await page.screenshot({ type: 'png', fullPage: false });
+        screenshotBase64 = buf.toString('base64');
       }
 
       return { html, screenshotBase64, challengeDetected, challengeUnresolved };

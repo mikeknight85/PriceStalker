@@ -23,18 +23,18 @@ import type { BrowserSession } from '../../../scraper/src/types';
 
 const LIMITS = { maxPagesPerBrowser: 4, maxScrapesPerBrowser: 50 };
 
-/** A browser that answers CDP, or one that accepted the command and never will. */
+/** A context that answers IPC/CDP, or one that accepted the command and never will. */
 function fakeBrowser(
-  options: { connected?: boolean; answers?: boolean | 'hangs'; exited?: boolean } = {}
+  options: { connected?: boolean; answers?: boolean | 'hangs' } = {}
 ): CdpProbeTarget {
   const answers = options.answers ?? true;
+  const connected = options.connected ?? true;
   return {
-    connected: options.connected ?? true,
-    process: () => (options.exited ? { exitCode: 1, signalCode: null } : { exitCode: null, signalCode: null }),
-    version: () => {
-      if (answers === 'hangs') return new Promise<string>(() => {});
-      if (answers === false) return Promise.reject(new Error('Protocol error (Browser.getVersion): Target closed'));
-      return Promise.resolve('HeadlessChrome/154.0.0.0');
+    browser: () => ({ isConnected: () => connected }),
+    cookies: () => {
+      if (answers === 'hangs') return new Promise<unknown[]>(() => {});
+      if (answers === false) return Promise.reject(new Error('Target closed'));
+      return Promise.resolve([]);
     },
   };
 }
@@ -53,6 +53,7 @@ function fakeSession(over: Partial<BrowserSession> = {}): BrowserSession {
     userDataDir: '/tmp/scraper-profiles/session_1791872680287_335',
     tainted: false,
     taintReason: null,
+    warmedOrigins: new Set<string>(),
     ...over,
   };
 }
@@ -97,12 +98,10 @@ describe('probeCdp', () => {
     await expect(probeCdp(fakeBrowser({ answers: false }))).resolves.toBe(false);
   });
 
-  it('rejects a disconnected transport and an exited process without sending anything', async () => {
+  it('rejects a disconnected transport without sending anything', async () => {
     const disconnected = fakeBrowser({ connected: false, answers: 'hangs' });
-    const exited = fakeBrowser({ exited: true, answers: 'hangs' });
 
     await expect(probeCdp(disconnected)).resolves.toBe(false);
-    await expect(probeCdp(exited)).resolves.toBe(false);
   });
 });
 

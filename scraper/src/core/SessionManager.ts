@@ -1,32 +1,39 @@
-import puppeteerExtra from 'puppeteer-extra';
-import StealthPlugin from 'puppeteer-extra-plugin-stealth';
-import AdblockerPlugin from 'puppeteer-extra-plugin-adblocker';
+import { chromium, type BrowserContext, type Page } from 'patchright-core';
+import { PlaywrightBlocker } from '@ghostery/adblocker-playwright';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { log } from '../utils/logger.js';
-import type { Browser } from 'puppeteer';
 import type { BrowserSession, ScrapeOptions } from '../types.js';
 import { errorMessage } from '../types.js';
-import { isProcessGone, isSessionResponsive, type ProbeProcess } from './health.js';
+import { isSessionResponsive } from './health.js';
 import { findReusableSession } from './pool.js';
 import { parseBrowserHeadless, buildLaunchOptions } from './launch.js';
 import { scrubUrlCredentials } from '../utils/scrub.js';
 
-interface PuppeteerExtra {
-  use(plugin: unknown): void;
-  launch(options: Record<string, unknown>): Promise<Browser>;
+let adblockerPromise: Promise<PlaywrightBlocker> | null = null;
+
+/**
+ * Lazily loads the `@ghostery/adblocker-playwright` instance (ads only,
+ * preserving anti-bot telemetry scripts like Turnstile/DataDome/Reese84) and
+ * attaches it to newly created pages when `ENABLE_ADBLOCKER !== 'false'`.
+ */
+export async function applyAdblockerIfEnabled(page: Page): Promise<void> {
+  if (process.env.ENABLE_ADBLOCKER === 'false') return;
+  if (!adblockerPromise) {
+    adblockerPromise = PlaywrightBlocker.fromPrebuiltAdsOnly(fetch).catch((err: unknown) => {
+      adblockerPromise = null;
+      throw err;
+    });
+  }
+  const blocker = await adblockerPromise;
+  type BlockerPage = Parameters<PlaywrightBlocker['enableBlockingInPage']>[0];
+  await blocker.enableBlockingInPage(page as unknown as BlockerPage);
 }
 
-const puppeteer = puppeteerExtra as unknown as PuppeteerExtra;
-const createAdblockerPlugin = AdblockerPlugin as unknown as (options: { blockTrackers: boolean }) => unknown;
-
-// Initialize Puppeteer with plugins
-puppeteer.use(StealthPlugin());
-if (process.env.ENABLE_ADBLOCKER !== 'false') {
-  // blockTrackers: false ensures anti-bot verification scripts (Turnstile, Reese84, Datadome)
-  // are not blocked from reporting telemetry.
-  puppeteer.use(createAdblockerPlugin({ blockTrackers: false }));
+function isContextConnected(context: BrowserContext | null | undefined): boolean {
+  if (!context) return false;
+  return context.browser()?.isConnected() !== false;
 }
 
 export const DEFAULT_SCRAPER_USER_AGENT =
@@ -98,26 +105,9 @@ function delay(ms: number): Promise<void> {
  * BROWSER_EXIT_TIMEOUT_MS if it never does. Never rejects: a profile that
  * cannot be deleted must not take a scrape down with it.
  */
-async function waitForBrowserExit(session: BrowserSession): Promise<void> {
-  const proc = session.browser?.process();
-  if (!proc || proc.exitCode !== null || proc.signalCode !== null) return;
-
-  await new Promise<void>(resolve => {
-    let settled = false;
-    const finish = () => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      proc.removeListener('exit', finish);
-      resolve();
-    };
-    const timer = setTimeout(() => {
-      log(`Browser process for ${session.id} did not exit within ${BROWSER_EXIT_TIMEOUT_MS}ms; removing profile anyway`, 'WARN');
-      finish();
-    }, BROWSER_EXIT_TIMEOUT_MS);
-    timer.unref();
-    proc.once('exit', finish);
-  });
+async function waitForBrowserExit(_session: BrowserSession): Promise<void> {
+  // Patchright's `context.close()` awaits browser process termination;
+  // `removeDirWithRetry` handles any transient ENOTEMPTY/EBUSY lock files.
 }
 
 /**
@@ -219,44 +209,9 @@ export function markSessionTainted(session: BrowserSession, reason: string): voi
 // request path, so it is capped here and the process killed directly instead.
 const BROWSER_CLOSE_TIMEOUT_MS = 10_000;
 
-/** The part of `ChildProcess` the kill path needs. */
-interface KillableProcess extends ProbeProcess {
-  pid?: number;
-  kill?(signal: NodeJS.Signals): boolean;
-}
-
-/**
- * SIGKILLs a browser process that will not close. Never throws: the process
- * may already be gone, or may never have had a pid.
- */
-function killBrowserProcess(proc: KillableProcess | null, label: string): void {
-  if (!proc || isProcessGone(proc)) return;
-
-  // Chromium is spawned detached, so its helpers share a process group; the
-  // negative pid takes the whole tree rather than orphaning the children onto
-  // PID 1 for tini to reap one at a time.
-  if (typeof proc.pid === 'number') {
-    try {
-      process.kill(-proc.pid, 'SIGKILL');
-      return;
-    } catch {
-      // No process group (or already reaped) -- fall through to the process.
-    }
-  }
-  try {
-    proc.kill?.('SIGKILL');
-  } catch (error) {
-    log(`Could not kill browser process for ${label}: ${errorMessage(error)}`, 'DEBUG');
-  }
-}
-
-/**
- * Closes the browser, giving up on a graceful close after
- * BROWSER_CLOSE_TIMEOUT_MS and killing the process instead.
- */
 async function closeBrowserBounded(session: BrowserSession): Promise<void> {
   const browser = session.browser;
-  if (!browser || !browser.connected) return;
+  if (!isContextConnected(browser)) return;
 
   let timer: NodeJS.Timeout | undefined;
   const expired = new Promise<'timeout'>(resolve => {
@@ -265,9 +220,7 @@ async function closeBrowserBounded(session: BrowserSession): Promise<void> {
   });
 
   try {
-    // The close promise is kept handled so that a kill below cannot turn it
-    // into an unhandled rejection once it finally settles.
-    const closed = browser.close().then(
+    const closed = browser!.close().then(
       () => 'closed' as const,
       (error: unknown) => {
         log(`Browser close for ${session.id} rejected: ${errorMessage(error)}`, 'DEBUG');
@@ -276,8 +229,7 @@ async function closeBrowserBounded(session: BrowserSession): Promise<void> {
     );
     const outcome = await Promise.race([closed, expired]);
     if (outcome === 'timeout') {
-      log(`Browser ${session.id} did not close within ${BROWSER_CLOSE_TIMEOUT_MS}ms; killing the process`, 'WARN');
-      killBrowserProcess(browser.process(), session.id);
+      log(`Browser ${session.id} did not close within ${BROWSER_CLOSE_TIMEOUT_MS}ms`, 'WARN');
     }
   } finally {
     if (timer) clearTimeout(timer);
@@ -333,7 +285,7 @@ export const STUCK_SESSION_TIMEOUT_MS = 10 * 60 * 1000;
  */
 export async function sweepSessions(now: number = Date.now()): Promise<void> {
   for (const session of [...sessions]) {
-    if (session.browser && !session.browser.connected) {
+    if (session.browser && !isContextConnected(session.browser)) {
       log(`Removing dead session ${session.id}`, 'WARN');
       await closeSession(session);
       continue;
@@ -393,16 +345,16 @@ export async function createNewSession(proxyUrl: string | null = null, userAgent
     lastActivity: Date.now(),
     userDataDir,
     tainted: false,
-    taintReason: null
+    taintReason: null,
+    warmedOrigins: new Set<string>(),
   };
 
-  const effectiveUa = userAgent || DEFAULT_SCRAPER_USER_AGENT;
   const launchOptions = buildLaunchOptions({
     executablePath: process.env.PUPPETEER_EXECUTABLE_PATH,
     headless: BROWSER_HEADLESS,
     userDataDir,
     proxyUrl,
-    userAgent: effectiveUa,
+    userAgent: userAgent || undefined,
   });
 
   const proxyForLog = proxyUrl ? scrubUrlCredentials(proxyUrl) : 'None';
@@ -411,11 +363,11 @@ export async function createNewSession(proxyUrl: string | null = null, userAgent
     'INFO'
   );
 
-  session.launchPromise = fs.mkdir(userDataDir, { recursive: true }).then(() => puppeteer.launch(launchOptions)).then((browser: Browser) => {
+  session.launchPromise = fs.mkdir(userDataDir, { recursive: true }).then(() => chromium.launchPersistentContext(userDataDir, launchOptions)).then((browser: BrowserContext) => {
     session.browser = browser;
     session.launchPromise = null;
 
-    browser.on('disconnected', () => {
+    browser.on('close', () => {
       log(`Browser session ${session.id} disconnected`, 'WARN');
       const idx = sessions.indexOf(session);
       if (idx > -1) sessions.splice(idx, 1);
@@ -472,7 +424,7 @@ export async function getBrowserSession(options: ScrapeOptions = {}): Promise<Br
 
   // 1. Direct Targeting by Session ID (Debug/Control)
   if (targetId) {
-    const target = sessions.find(s => s.id === targetId && !s.tainted && (!s.browser || s.browser.connected));
+    const target = sessions.find(s => s.id === targetId && !s.tainted && (!s.browser || isContextConnected(s.browser)));
     if (target && (!target.browser || (await isSessionResponsive(target)))) {
       return claimSession(target);
     }

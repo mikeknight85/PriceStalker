@@ -19,9 +19,9 @@ export function checkGenericStockPhrases(
 
   if (targetedArea.length === 0) return null;
 
-  // Clone and prune noise for phrase matching to prevent reading from script/style/json-ld blocks
+  // Clone and prune noise for phrase matching to prevent reading from script/style/json-ld/nav blocks
   const prunedArea = targetedArea.clone();
-  prunedArea.find('script, style, noscript').remove();
+  prunedArea.find('script, style, noscript, header, footer, nav').remove();
   const textToSearch = prunedArea.text().toLowerCase();
 
   const hasAddToCartButton = prunedArea.find('button, a, .btn, .button').filter((_, el) => {

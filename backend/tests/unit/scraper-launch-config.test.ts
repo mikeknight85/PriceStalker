@@ -5,10 +5,10 @@ import {
 } from '../../../scraper/src/core/launch';
 
 describe('parseBrowserHeadless (issue #313)', () => {
-  it('defaults to headless=true with no warning when unset or blank', () => {
-    expect(parseBrowserHeadless(undefined)).toEqual({ headless: true });
-    expect(parseBrowserHeadless('')).toEqual({ headless: true });
-    expect(parseBrowserHeadless('   ')).toEqual({ headless: true });
+  it('defaults to headless=false with no warning when unset or blank', () => {
+    expect(parseBrowserHeadless(undefined)).toEqual({ headless: false });
+    expect(parseBrowserHeadless('')).toEqual({ headless: false });
+    expect(parseBrowserHeadless('   ')).toEqual({ headless: false });
   });
 
   it('accepts true (case-insensitive, trimmed) with no warning', () => {
@@ -23,10 +23,10 @@ describe('parseBrowserHeadless (issue #313)', () => {
     expect(parseBrowserHeadless(' False ')).toEqual({ headless: false });
   });
 
-  it('falls back to headless=true with a warning on invalid values', () => {
+  it('falls back to headless=false with a warning on invalid values', () => {
     for (const bad of ['0', 'no', 'flase']) {
       const result = parseBrowserHeadless(bad);
-      expect(result.headless).toBe(true);
+      expect(result.headless).toBe(false);
       expect(result.warning).toContain(bad);
     }
   });
@@ -43,12 +43,13 @@ describe('buildLaunchOptions (issue #313)', () => {
 
     expect(opts.headless).toBe(true);
     expect(opts.executablePath).toBe('/usr/bin/chromium');
-    expect(opts.userDataDir).toBe('/tmp/scraper-profiles/session_1');
+    expect(opts.viewport).toEqual({ width: 1920, height: 1080 });
+    expect(opts.userAgent).toBe('Mozilla/5.0 TestAgent');
+    expect(opts.proxy).toBeUndefined();
     expect(opts.args).toContain('--window-size=1920,1080');
     expect(opts.args).toContain('--no-sandbox');
-    expect(opts.args).toContain('--user-agent=Mozilla/5.0 TestAgent');
+    expect(opts.args).toContain('--disable-gpu');
     expect(opts.args).not.toContain('--start-maximized');
-    expect(opts.args.some(arg => arg.startsWith('--proxy-server='))).toBe(false);
   });
 
   it('builds headful options with --start-maximized and honors executablePath and proxyUrl', () => {
@@ -62,10 +63,15 @@ describe('buildLaunchOptions (issue #313)', () => {
 
     expect(opts.headless).toBe(false);
     expect(opts.executablePath).toBe('/custom/chrome');
-    expect(opts.userDataDir).toBe('/tmp/scraper-profiles/session_2');
+    expect(opts.viewport).toEqual({ width: 1920, height: 1080 });
+    expect(opts.userAgent).toBe('Mozilla/5.0 CustomAgent');
+    expect(opts.proxy).toEqual({
+      server: 'http://proxy.local:8080',
+      username: 'user',
+      password: 'pass',
+    });
     expect(opts.args).toContain('--window-size=1920,1080');
     expect(opts.args).toContain('--start-maximized');
-    expect(opts.args).toContain('--proxy-server=http://user:pass@proxy.local:8080');
-    expect(opts.args).toContain('--user-agent=Mozilla/5.0 CustomAgent');
+    expect(opts.args).not.toContain('--disable-gpu');
   });
 });
