@@ -149,7 +149,7 @@ services:
       MAX_SCRAPES_PER_BROWSER: ${SCRAPER_MAX_SCRAPES:-50}
       IDLE_TIMEOUT_MS: ${SCRAPER_IDLE_TIMEOUT_MS:-300000}
       ENABLE_ADBLOCKER: ${SCRAPER_ENABLE_ADBLOCKER:-true}
-      BROWSER_HEADLESS: ${SCRAPER_BROWSER_HEADLESS:-true}
+      BROWSER_HEADLESS: ${SCRAPER_BROWSER_HEADLESS:-false}
       TZ: ${TZ:-UTC}
       # Kept under /tmp so it lands on the capped tmpfs mounted below rather
       # than the node's overlay storage (issue #52).

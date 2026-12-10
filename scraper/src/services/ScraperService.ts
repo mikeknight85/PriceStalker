@@ -8,6 +8,23 @@ import { buildChallengePattern, looksLikeChallenge } from '../utils/challenge.js
 import { allocateScrapeBudget, createBudgetClock, CHALLENGE_POLL_INTERVAL_MS } from '../utils/budget.js';
 import { waitForChallengeToClear } from '../utils/challengeWait.js';
 
+async function readPageContent(
+  page: ScraperPage,
+  remainingMs: () => number,
+  abortSignal?: AbortSignal,
+): Promise<string | null> {
+  try {
+    return await page.content();
+  } catch {
+    // A challenge auto-redirect can navigate while reading content.
+    await page.waitForLoadState('domcontentloaded', {
+      timeout: Math.min(5000, Math.max(1000, remainingMs())),
+    }).catch(() => null);
+    if (abortSignal?.aborted) return null;
+    return await page.content().catch(() => '');
+  }
+}
+
 export class ScraperService {
   /**
    * Performs the scraping operation for a given URL using the provided session and options.
@@ -147,15 +164,9 @@ export class ScraperService {
       }
 
       if (abortSignal?.aborted) return null;
-      let html = '';
-      try {
-        html = await page.content();
-      } catch {
-        // A challenge auto-redirect can navigate while reading initial content.
-        await page.waitForLoadState('domcontentloaded', { timeout: Math.min(5000, Math.max(1000, remainingMs())) }).catch(() => null);
-        if (abortSignal?.aborted) return null;
-        html = await page.content().catch(() => '');
-      }
+      const initialHtml = await readPageContent(page, remainingMs, abortSignal);
+      if (initialHtml === null) return null;
+      let html = initialHtml;
 
       // Some challenge interstitials ("Are you a robot?", "Just a moment...",
       // "Pardon our interruption") auto-resolve once their JS fingerprinting
@@ -213,7 +224,9 @@ export class ScraperService {
             });
             if (abortSignal?.aborted) return null;
             await performHumanLikeActions(page, context);
-            html = await page.content();
+            const warmedHtml = await readPageContent(page, remainingMs, abortSignal);
+            if (warmedHtml === null) return null;
+            html = warmedHtml;
             const warmedTitle = await page.title().catch(() => '');
             challengeDetected = looksLikeChallenge(warmedTitle, html, challengePattern);
             challengeUnresolved = challengeDetected;

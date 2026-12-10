@@ -1,9 +1,9 @@
 #!/bin/sh
 set -eu
 
-mode="$(printf '%s' "${BROWSER_HEADLESS:-true}" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')"
+mode="$(printf '%s' "${BROWSER_HEADLESS:-false}" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')"
 
-if [ "${mode}" = "false" ] && [ -z "${DISPLAY:-}" ]; then
+if [ "${mode}" != "true" ] && [ -z "${DISPLAY:-}" ]; then
   DISPLAY_NUM="${XVFB_DISPLAY_NUM:-99}"
   XVFB_SCREEN="${XVFB_SCREEN:-1920x1080x24}"
   export DISPLAY=":${DISPLAY_NUM}"
