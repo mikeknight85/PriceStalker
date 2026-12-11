@@ -162,6 +162,9 @@ function handleAxiosError(err: any, url: string, extractionSteps: string[], requ
 
   if (err instanceof AxiosError && status === 403) {
     throw new BotChallengeError('HTTP 403 Forbidden');
+  } else if (err instanceof AxiosError && status === 429) {
+    extractionSteps.push('Request | Challenge | HTTP 429 Too Many Requests');
+    throw new BotChallengeError('HTTP 429 Too Many Requests');
   } else if (err.code === 'ERR_FR_TOO_MANY_REDIRECTS' || err.message?.toLowerCase().includes('maximum number of redirects exceeded')) {
     extractionSteps.push(`Request | Redirect Loop | ${err.message || 'Maximum number of redirects exceeded'}`);
     throw new BotChallengeError('Redirect Loop (Queue-it / Anti-Bot Challenge)');
