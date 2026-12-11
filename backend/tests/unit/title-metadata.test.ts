@@ -74,4 +74,26 @@ describe('extractProductTitle Unit Tests', () => {
     await extractProductTitle($spans, { domain: 'myer.com.au', name: 'Myer', name_selectors: ['.pdp-title'], retailer_name_selectors: [] } as any, [], resSpans);
     expect(resSpans.name).toBe('Australian House & Garden Cotton Towel');
   });
+
+  it('should preserve weight, size, or pack count after pipe while still stripping retailer suffix', async () => {
+    const html = `<html><head><title>Cadbury Favourites Chocolate Gift Box | 265g | Woolworths</title></head><body></body></html>`;
+    const $ = cheerio.load(html);
+    const res = { nameCandidates: [] } as unknown as ScrapedProductWithVoting;
+    await extractProductTitle($, { domain: 'woolworths.com.au', name: 'Woolworths', retailer_name_selectors: [] } as any, [], res);
+    expect(res.name).toBe('Cadbury Favourites Chocolate Gift Box | 265g');
+  });
+
+  it('should preserve middle size segment when non-retailer noise trails, and match spaced/hyphenated retailer names', async () => {
+    const htmlSizeTrail = `<html><head><title>Product Name | 265g | Buy Online</title></head><body></body></html>`;
+    const $sizeTrail = cheerio.load(htmlSizeTrail);
+    const resSizeTrail = { nameCandidates: [] } as unknown as ScrapedProductWithVoting;
+    await extractProductTitle($sizeTrail, { domain: 'example.com', name: 'Example', retailer_name_selectors: [] } as any, [], resSizeTrail);
+    expect(resSizeTrail.name).toBe('Product Name | 265g');
+
+    const htmlBrand = `<html><head><title>JB Hi-Fi | Sony WH-1000XM5</title></head><body></body></html>`;
+    const $brand = cheerio.load(htmlBrand);
+    const resBrand = { nameCandidates: [] } as unknown as ScrapedProductWithVoting;
+    await extractProductTitle($brand, { domain: 'jbhifi.com.au', name: 'jbhifi.com.au', retailer_name_selectors: [] } as any, [], resBrand);
+    expect(resBrand.name).toBe('Sony WH-1000XM5');
+  });
 });

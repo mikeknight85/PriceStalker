@@ -89,6 +89,9 @@ export async function extractProductTitle(
   }
 }
 
+const SIZE_OR_PACK_RE =
+  /^\d+(?:\.\d+)?\s*(?:m?g|kg|ml|l|oz|lb|lbs|gb|tb|mb|pack|pk|pcs|pieces?|cm|mm|m|in|inch|inches|ft|w|v|mah|hz|x\d+)\b/i;
+
 function buildRetailerTokens(retailerName?: string | null, domain?: string | null): string[] {
   const tokens = new Set<string>();
   for (const raw of [retailerName, domain]) {
@@ -116,7 +119,12 @@ export function cleanProductTitle(
   const tokens = buildRetailerTokens(retailerName, domain);
   const matchesRetailerToken = (segment: string): boolean => {
     const lower = segment.trim().toLowerCase();
-    return tokens.some(token => lower.includes(token));
+    const alnum = lower.replace(/[^a-z0-9]/g, '');
+    return tokens.some(token => {
+      if (lower.includes(token)) return true;
+      const tokenAlnum = token.replace(/[^a-z0-9]/g, '');
+      return tokenAlnum.length >= 4 && alnum.includes(tokenAlnum);
+    });
   };
   const matchesExactRetailer = (segment: string): boolean => {
     if (!retailerName) return false;
@@ -154,13 +162,16 @@ export function cleanProductTitle(
   }
 
   // 2. Pipe / em-dash / en-dash suffixes in page titles are almost always site,
-  //    category, or tagline noise (e.g. "Widget Pro | Electronics | Best Deals").
+  //    category, or tagline noise (e.g. "Widget Pro | Electronics | Best Deals"),
+  //    unless a trailing segment is a weight, size, or pack count (e.g. "265g").
   for (const sep of [' | ', ' — ', ' – ']) {
-    if (title.includes(sep)) {
-      const head = title.split(sep)[0].trim();
-      if (head.length >= 4 && !isGenericName(head)) {
-        title = head;
-      }
+    if (!title.includes(sep)) continue;
+    const parts = title.split(sep);
+    while (parts.length > 1 && !SIZE_OR_PACK_RE.test(parts[parts.length - 1].trim())) {
+      const next = parts.slice(0, -1).join(sep).trim();
+      if (next.length < 4 || isGenericName(next)) break;
+      parts.pop();
+      title = next;
     }
   }
 
