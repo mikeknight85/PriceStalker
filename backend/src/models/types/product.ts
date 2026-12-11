@@ -26,6 +26,8 @@ export interface Product {
   ai_extraction_disabled: boolean;
   category: string | null;
   checking_paused: boolean;
+  is_marketplace?: boolean;
+  is_online_only?: boolean;
   item_id?: number | null;
   is_primary?: boolean;
   created_at: Date;

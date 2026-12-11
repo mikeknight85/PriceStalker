@@ -84,6 +84,16 @@
   color: var(--text-muted);
 }
 
+.badge-neutral {
+  background: #f1f5f9;
+  color: #475569;
+}
+
+[data-theme="dark"] .badge-neutral {
+  background: #1e293b;
+  color: #cbd5e1;
+}
+
 .badge-deal {
   background: #fce7f3;
   color: #9d174d;
