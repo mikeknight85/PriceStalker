@@ -39,7 +39,15 @@ export function isGenericName(name: string | null | undefined): boolean {
     lowerName === 'shopping cart' ||
     lowerName === 'my cart' ||
     lowerName === 'view cart' ||
-    lowerName === 'your cart'
+    lowerName === 'your cart' ||
+    lowerName === 'overview' ||
+    lowerName === 'description' ||
+    lowerName === 'specifications' ||
+    lowerName === 'product details' ||
+    lowerName === 'details' ||
+    lowerName === 'reviews' ||
+    lowerName === 'shipping' ||
+    lowerName === 'delivery'
   ) {
     return true;
   }
@@ -52,8 +60,10 @@ export function isGenericName(name: string | null | undefined): boolean {
  * Returns null if the name is generic or empty.
  */
 export function sanitizeProductName(name: string | null | undefined): string | null {
-  if (!name || isGenericName(name)) return null;
-  return name.trim().substring(0, 255);
+  if (!name) return null;
+  const normalized = name.replace(/\s+/g, ' ').trim();
+  if (!normalized || isGenericName(normalized)) return null;
+  return normalized.substring(0, 255);
 }
 
 /**
