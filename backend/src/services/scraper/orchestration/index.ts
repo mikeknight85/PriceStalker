@@ -8,12 +8,13 @@ import {
 
 import { RetailerConfig } from '../../../models';
 import { PageNotAvailableError } from '../transport';
-import { acquireHtml } from '../acquisition';
+import { acquireHtml, AcquisitionResult } from '../acquisition';
 
 import { initScrapeSession } from './init';
 import { runExtractionPhase } from './extraction';
 import { runConsensusPhase } from './consensus';
 import { runVerificationPhase } from './verification';
+import { startPriceSourceQuote, applyPriceSourceQuote, hasUsablePrice } from './price-source';
 import { handleRetailerMaintenance, handleAutoMapping, handleHeuristicAutoMapping, handleRestoreStatus } from './maintenance';
 import { retailerMutationRepository } from '../../domain/retailer/repositories/retailer-mutation.repository';
 import { configCache } from '../../../utils/cache';
@@ -77,15 +78,41 @@ export async function scrapeProductWithVoting(
     extractionSteps.push(`Scraper | Identify | URL: ${url}`);
     extractionSteps.push(`Retailer | Config | ${domainConfig ? `Found for ${session.domain}` : 'Using generic'}`);
 
+    // Optional price source (issue #352). Started before the page is fetched
+    // so the two run side by side; resolves to null for any retailer without
+    // a source and a saved key, and never rejects.
+    const priceSourcePending = startPriceSourceQuote(url, domainConfig);
+
     // --- Phase 1: HTML Acquisition ---
-    const acqResult = await acquireHtml({
-      url,
-      domain: session.domain,
-      domainConfig: domainConfig || undefined,
-      productId,
-      requestId,
-      extractionSteps
-    });
+    let acqResult: AcquisitionResult;
+    // Set when the page could not be fetched but the price source answered:
+    // the scrape then continues on the source's candidate alone.
+    let pageReadError: unknown = null;
+    try {
+      acqResult = await acquireHtml({
+        url,
+        domain: session.domain,
+        domainConfig: domainConfig || undefined,
+        productId,
+        requestId,
+        extractionSteps
+      });
+    } catch (error) {
+      // A page that is gone stays gone whatever an API says, and without a
+      // usable quote a transport failure keeps its existing handling below.
+      if (error instanceof PageNotAvailableError) throw error;
+      const outcome = await priceSourcePending;
+      if (!hasUsablePrice(outcome)) {
+        applyPriceSourceQuote(outcome, result, extractionSteps);
+        throw error;
+      }
+      pageReadError = error;
+      const reason = error instanceof Error ? error.message : String(error);
+      extractionSteps.push(`Price Source | Fallback | Page could not be read (${reason}); continuing with ${outcome!.provider.label} only`);
+      const cheerio = await import('cheerio');
+      acqResult = { html: '', $: cheerio.load(''), challengeReason: null, usedRemoteFallback: false, learnedFlags: {} };
+    }
+    const priceSource = await priceSourcePending;
 
     html = acqResult.html;
     $ = acqResult.$;
@@ -107,19 +134,21 @@ export async function scrapeProductWithVoting(
     result.learnedFlags = mergedLearnedFlags;
 
     // --- Phase 2: Extraction ---
-    const extResults = await runExtractionPhase({
-      url,
-      userId,
-      html,
-      $,
-      domainConfig,
-      currencyHint,
-      localeHint,
-      extractionSteps
-    }, result);
-    
-    currencyHint = extResults.currencyHint;
-    localeHint = extResults.localeHint;
+    if (!pageReadError) {
+      const extResults = await runExtractionPhase({
+        url,
+        userId,
+        html,
+        $,
+        domainConfig,
+        currencyHint,
+        localeHint,
+        extractionSteps
+      }, result);
+
+      currencyHint = extResults.currencyHint;
+      localeHint = extResults.localeHint;
+    }
 
     // --- Phase 3: Validation & Success-First Logic ---
     if (result.priceCandidates && result.priceCandidates.length > 0 && challenge) {
@@ -128,7 +157,9 @@ export async function scrapeProductWithVoting(
       challenge = null;
     }
 
-    const maintainedConfig = await handleRetailerMaintenance(
+    // Retailer health is judged from the page. When the page was not read
+    // at all there is nothing to judge it by, so it is left as it was.
+    const maintainedConfig = pageReadError ? null : await handleRetailerMaintenance(
       domainConfig,
       challenge,
       !!overrideConfig,
@@ -139,6 +170,13 @@ export async function scrapeProductWithVoting(
     if (maintainedConfig) {
       domainConfig = maintainedConfig;
     }
+
+    // The price source's answer joins the candidates only now, after the
+    // success-first check and retailer maintenance: those judge whether the
+    // *page* was readable, and an API answer says nothing about that. A
+    // challenged page stays recorded as challenged even when the source
+    // supplies the price. From here on it is one candidate; Phase 5 decides.
+    applyPriceSourceQuote(priceSource, result, extractionSteps);
 
     // --- Phase 4: Auto-Mapping ---
     const isShellConfig = domainConfig && 
@@ -161,7 +199,8 @@ export async function scrapeProductWithVoting(
     let autoMapAttempted = false;
 
     // Never auto-map against anti-bot walls or 404/410 unavailable pages (issue #265, #274)
-    const canAttemptAutoMap = !challenge && !isDefinitivelyUnavailable;
+    // Nor against a page that was never read (price-source fallback).
+    const canAttemptAutoMap = !challenge && !isDefinitivelyUnavailable && !pageReadError;
     const wantsReAutoMap = canAttemptAutoMap && domainConfig?.re_auto_map === true;
     const isNewRetailerWithoutPrice = canAttemptAutoMap && !priceExtracted && (!domainConfig || isShellConfig);
 
@@ -227,6 +266,10 @@ export async function scrapeProductWithVoting(
       }
     }
 
+    // Re-applied after a possible Phase 4 re-extraction, which can reset the
+    // stock status. Adds nothing twice.
+    applyPriceSourceQuote(priceSource, result, extractionSteps);
+
     // --- Phase 5: Consensus & Arbitration ---
     await runConsensusPhase({
       url,
@@ -242,7 +285,9 @@ export async function scrapeProductWithVoting(
       extractionSteps
     }, result);
 
-    await handleRestoreStatus(result, domainConfig, !!overrideConfig, challenge, extractionSteps);
+    if (!pageReadError) {
+      await handleRestoreStatus(result, domainConfig, !!overrideConfig, challenge, extractionSteps);
+    }
 
     // --- Phase 6: AI Verification ---
     await runVerificationPhase({

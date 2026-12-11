@@ -34,6 +34,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Optional price source per retailer (#352): Admin -> Retailers -> Page
+  acquisition can ask a price API alongside the page, Asin for Amazon stores and
+  Waltrack for walmart.com, through a small `PriceSourceProvider` registry. Off
+  by default and inert without an API key. The answer is one weighted
+  `price-source` candidate in consensus (2.0, below a retailer's own rules) and
+  never bypasses voting or the out-of-stock guardrails; it is used alone only
+  when the page cannot be fetched. Keys are instance-wide and write-only
+  (`GET /api/admin/price-sources` reports `has_api_key`). Adds migration 034
+  (`retailer_configs.price_source`).
+
 - Model Context Protocol (MCP) server workspace (`pricestalker-mcp`) providing diagnostic and operational tools (including live URL debug extraction), 3 context resources, and a `debug-retailer` prompt over `stdio`, authenticated with scoped system API tokens and egress output scrubbing (#163, ADR 001).
 
 - Configurable SearXNG search engines in Admin -> Core System Settings. Defaults to inheriting the SearXNG instance's own `settings.yml` active engines without overriding query parameters. Administrators can optionally switch to custom engine selection with interactive tag chips, dynamic quick-add presets (`brave`, `startpage`, `duckduckgo_web`, `google`, `bing`, `qwant`, `mojeek`), and custom engine inputs (#287). Adds migration 030.

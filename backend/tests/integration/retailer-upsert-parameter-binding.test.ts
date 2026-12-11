@@ -139,6 +139,7 @@ describe.skipIf(!connectionString)('retailer_configs upsert parameter binding', 
       { column: 're_auto_map', store: true },
       { column: 'use_proxy_http', store: true },
       { column: 'use_proxy_browser', store: true },
+      { column: 'price_source', store: 'asin' },
     ];
 
     // One unrelated field to poke with, chosen so it is never the field under
@@ -184,6 +185,33 @@ describe.skipIf(!connectionString)('retailer_configs upsert parameter binding', 
       // Sharing a flag with $59/$60 would read the re-map flag as "a name was
       // supplied" and overwrite the name with the payload's absent one.
       expect(row.name).toBe('Param Binding');
+      expect(row.re_auto_map).toBe(true);
+    });
+  });
+
+  /*
+   * $62/$63, price_source (issue #352). A presence flag of its own, so the
+   * auto-mapping and learning paths, which never mention it, cannot switch a
+   * price source on or off.
+   */
+  describe('the price_source presence flag holds its own slot', () => {
+    it('stores and clears a source when it is the only field supplied', async () => {
+      await upsert({ domain: DOMAIN, name: 'Param Binding' });
+      await upsert({ domain: DOMAIN, price_source: 'waltrack' });
+      expect((await read()).price_source).toBe('waltrack');
+
+      await upsert({ domain: DOMAIN, price_source: null });
+      expect((await read()).price_source).toBeNull();
+    });
+
+    it('leaves a stored source alone when only name or re_auto_map is supplied', async () => {
+      await upsert({ domain: DOMAIN, name: 'Param Binding', price_source: 'asin' });
+      await upsert({ domain: DOMAIN, name: 'Renamed' });
+      await upsert({ domain: DOMAIN, re_auto_map: true });
+
+      const row = await read();
+      expect(row.price_source).toBe('asin');
+      expect(row.name).toBe('Renamed');
       expect(row.re_auto_map).toBe(true);
     });
   });

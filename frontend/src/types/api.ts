@@ -295,6 +295,8 @@ export interface RetailerConfig {
   created_at: string;
   updated_at: string;
   re_auto_map?: boolean;
+  /** Optional price source id (issue #352); null or absent means none. */
+  price_source?: string | null;
   forceNameRemoval?: boolean;
   skip_denoising?: boolean;
   ai_selectors?: { price?: string[]; image?: string[] } | null;
