@@ -43,6 +43,13 @@ Quotes older than 48 hours are dropped. Every step appears in the scrape trace u
 
 Both services have a free plan (50 products checked daily, 200 API requests a month) and paid plans for heavier use.
 
+Every scrape of a product on a retailer with a source makes one API request, so the number of requests follows the check interval. At the default interval of 12 hours a product makes about 60 requests a month per source, and the free plan's 200 requests cover about three products. For more, use a paid plan or a longer interval on those products.
+
+Two more things call the API:
+
+- **Test** in the retailer editor and **Debug** extraction run with the configuration being edited. If a source is selected there, they call it like a scrape does: an Asin request (and a credit unless that ASIN was read in the last three hours), or a Waltrack request that adds the item to the watchlist.
+- The API call starts at the same time as the page fetch. If the page then turns out to be gone (404, 410, soft 404), the answer is ignored, but the call has already been made and counted.
+
 ---
 
 ## API
