@@ -49,7 +49,11 @@ export class ProductDiscoveryService {
 
     if (!scrapedData.price && scrapedData.stockStatus !== 'out_of_stock' && scrapedData.stockStatus !== 'pre_order') {
       const usedBrowserScraper = Boolean(scrapedData.learnedFlags?.use_browser_scraper);
-      throw new Error(describeScrapeFailure(scrapedData.failureReason, scrapedData.failureDetail, usedBrowserScraper));
+      const err: Error & { statusCode?: number } = new Error(
+        describeScrapeFailure(scrapedData.failureReason, scrapedData.failureDetail, usedBrowserScraper)
+      );
+      err.statusCode = 400;
+      throw err;
     }
 
     const requiresCurrencyReview = Boolean(scrapedData.price && !scrapedData.price.currency);
