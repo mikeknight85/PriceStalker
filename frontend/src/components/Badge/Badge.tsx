@@ -1,7 +1,7 @@
 import React from 'react';
 import './Badge.css';
 
-export type BadgeVariant = 'success' | 'warning' | 'danger' | 'info' | 'primary' | 'secondary' | 'outline' | 'deal' | 'member';
+export type BadgeVariant = 'success' | 'warning' | 'danger' | 'info' | 'primary' | 'secondary' | 'outline' | 'neutral' | 'deal' | 'member';
 
 interface BadgeProps {
   children: React.ReactNode;

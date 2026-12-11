@@ -5,11 +5,13 @@ import { RetailerConfig } from '../../../models';
 import { extractProductStock } from './stock';
 import { extractProductTitle } from './title';
 import { extractProductImage } from './image';
+import { extractProductFulfillment } from './fulfillment';
 
 export * from './stock';
 export * from './title';
 export * from './image';
 export * from './image-url';
+export * from './fulfillment';
 export * from './utils';
 
 /**
@@ -30,4 +32,7 @@ export async function extractMetadata(
 
   // 3. Image
   await extractProductImage($, domainConfig, extractionSteps, result, pageUrl);
+
+  // 4. Fulfillment Signals (Marketplace / Online Only)
+  await extractProductFulfillment($, domainConfig, extractionSteps, result, pageUrl);
 }

@@ -90,6 +90,8 @@ export const productLifecycleRepository = {
       ai_extraction_disabled?: boolean;
       needs_price_review?: boolean;
       ai_status?: string;
+      is_marketplace?: boolean;
+      is_online_only?: boolean;
     },
     client?: any,
     options?: { asAdmin?: boolean }
@@ -108,7 +110,8 @@ export const productLifecycleRepository = {
     const updateableFields = [
       'name', 'image_url', 'refresh_interval',
       'ai_verification_disabled', 'ai_extraction_disabled',
-      'checking_paused', 'category', 'stock_status', 'needs_price_review', 'ai_status'
+      'checking_paused', 'category', 'stock_status', 'needs_price_review', 'ai_status',
+      'is_marketplace', 'is_online_only'
     ];
 
     for (const field of updateableFields) {

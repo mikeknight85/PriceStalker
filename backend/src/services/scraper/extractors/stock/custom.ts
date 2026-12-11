@@ -6,6 +6,7 @@ import { evaluateSelector } from '../../core/engine';
 import { logger } from '../../../../utils/system/logger';
 
 import type { StockCandidate } from './index';
+import { maskFulfillmentNegationPhrases, type StockPhraseSet } from './generic';
 
 /**
  * Extracts stock status using site-specific custom selectors.
@@ -13,7 +14,7 @@ import type { StockCandidate } from './index';
 export function checkCustomStockSelectors(
   $: CheerioAPI, 
   domainConfig: Partial<RetailerConfig>,
-  phrases?: { pre: string[], oos: string[], is: string[] },
+  phrases?: StockPhraseSet,
   isGlobal = false,
   html: string = ''
 ): StockCandidate[] {
@@ -50,12 +51,17 @@ export function checkCustomStockSelectors(
         }
 
         if (lowerText) {
+          const shouldMaskFulfillment = isGlobal || !domainConfig.out_of_stock_phrases?.length;
+          const oosSearchText = shouldMaskFulfillment
+            ? maskFulfillmentNegationPhrases(lowerText, phrases?.fulfillmentNegation)
+            : lowerText;
+
           let matchedStatus: StockStatus | null = null;
           if (memberPhrases.some((p: string) => lowerText.includes(p.toLowerCase()))) {
             matchedStatus = 'member_only';
           } else if (prePhrases.some((p: string) => lowerText.includes(p.toLowerCase()))) {
             matchedStatus = 'pre_order';
-          } else if (oosPhrases.some((p: string) => lowerText.includes(p.toLowerCase()))) {
+          } else if (oosPhrases.some((p: string) => oosSearchText.includes(p.toLowerCase()))) {
             matchedStatus = 'out_of_stock';
           } else if (isPhrases.some((p: string) => lowerText.includes(p.toLowerCase()))) {
             matchedStatus = 'in_stock';

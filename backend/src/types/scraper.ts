@@ -27,6 +27,8 @@ export interface ScrapedProduct {
   url: string;
   stockStatus: StockStatus;
   aiStatus: AIStatus;
+  isMarketplace?: boolean;
+  isOnlineOnly?: boolean;
   html?: string;
 }
 

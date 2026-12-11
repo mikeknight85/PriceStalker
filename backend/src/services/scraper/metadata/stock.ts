@@ -13,13 +13,14 @@ export async function extractProductStock(
   const prePhrases = await settingsCache.getGenericPreOrderPhrases();
   const oosPhrases = await settingsCache.getGenericOutOfStockPhrases();
   const isPhrases = await settingsCache.getGenericInStockPhrases();
+  const fulfillmentNegationPhrases = await settingsCache.getGenericFulfillmentNegationPhrases();
   const globalStockSelectors = await settingsCache.getGenericStockSelectors(); // Fetched ONCE
 
   // Run the primary extraction for both final status and candidates
   const { status, candidates } = await extractStock(
     $,
     domainConfig || undefined,
-    { pre: prePhrases, oos: oosPhrases, is: isPhrases },
+    { pre: prePhrases, oos: oosPhrases, is: isPhrases, fulfillmentNegation: fulfillmentNegationPhrases },
     extractionSteps,
     globalStockSelectors,
     result.html || undefined,
