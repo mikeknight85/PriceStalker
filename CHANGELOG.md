@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Plain HTTP `429 Too Many Requests` responses during scraping now escalate as
+  a `BotChallengeError` instead of aborting immediately, allowing the HTTP proxy
+  retry and Browser Scraper fallback to run automatically.
+
 - A retailer's own price rule now outranks the page's JSON-LD price (#308,
   finding 1). The weighted fallback is documented as "Custom CSS > JSON-LD >
   Generic" but scored `json-ld` above `custom-css`, and because a configured

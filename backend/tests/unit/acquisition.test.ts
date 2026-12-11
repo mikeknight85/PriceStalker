@@ -695,6 +695,18 @@ describe('bot walls disguised as HTTP 403/404/410 and soft-404s', () => {
     })).rejects.toThrow(new BotChallengeError('HTTP 403 Forbidden'));
   });
 
+  it('throws BotChallengeError for HTTP 429 Too Many Requests so proxy/browser fallback runs', async () => {
+    vi.mocked(axios.get).mockRejectedValue(httpStatusError(429, 'Too Many Requests'));
+    const steps: string[] = [];
+
+    await expect(acquireStandardHtml({
+      url: 'https://www.costco.com/p/-/4000372320',
+      domain: 'costco.com',
+      extractionSteps: steps
+    })).rejects.toThrow(new BotChallengeError('HTTP 429 Too Many Requests'));
+    expect(steps).toContain('Request | Challenge | HTTP 429 Too Many Requests');
+  });
+
   it.each([
     [
       'Akamai Access Denied on 404',
