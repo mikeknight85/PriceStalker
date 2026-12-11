@@ -20,6 +20,10 @@ export const systemSettingsRepository = {
     );
   },
 
+  remove: async (key: string): Promise<void> => {
+    await pool.query('DELETE FROM system_settings WHERE key = $1', [key]);
+  },
+
   getAISettings: async (): Promise<AISettings> => {
     const all = await systemSettingsRepository.getAll();
     return {

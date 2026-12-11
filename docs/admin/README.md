@@ -30,6 +30,9 @@ This portal contains detailed guides for administrators managing retailers, cust
 * **[7. System Event Logging](../developer/LOGGING.md)**
   Multi-target logging, level hierarchies, and querying persistent logs in the Admin viewer.
 
+* **[9. Optional Price Sources](price_sources.md)**
+  Per-retailer price APIs (Asin for Amazon, Waltrack for Walmart): opt-in setup, how their answer enters the price vote, and cost.
+
 * **[Admin API Endpoints Reference](admin_api.md)**
   A complete list and reference of the secure HTTP API endpoints used to manage PriceStalker.
 

@@ -399,6 +399,14 @@ export class SystemSettingsCache {
   async getGenericOutOfStockPhrases(): Promise<string[]> { return this.getArray('generic_out_of_stock_phrases', 'genericOutOfStockPhrases'); }
   async getGenericPreOrderPhrases(): Promise<string[]> { return this.getArray('generic_pre_order_phrases', 'genericPreOrderPhrases'); }
   async getGenericChallengePhrases(): Promise<string[]> { return this.getArray('generic_challenge_phrases', 'genericChallengePhrases'); }
+  /**
+   * A price source's API key (issue #352), or null. Read here and nowhere
+   * else: the admin endpoints only ever report whether one is set.
+   */
+  async getPriceSourceApiKey(id: string): Promise<string | null> {
+    await this.refresh();
+    return this.settings[`price_source_${id}_api_key`] || null;
+  }
   async getUrlCanonicalRules(): Promise<UrlCanonicalRule[]> {
     await this.refresh();
     const key = 'url_canonical_rules';
