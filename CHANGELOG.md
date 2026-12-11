@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Active Add to Cart / Buy Now buttons in generic stock phrase detection now
+  take precedence over stray body-text out-of-stock phrases (such as
+  `"discontinued"` in press quotes), while ignoring disabled, sold-out, or
+  hidden buy buttons and stripping closed `<dialog>` / `[hidden]` containers
+  during phrase scanning (#346).
+
 - A retailer's own price rule now outranks the page's JSON-LD price (#308,
   finding 1). The weighted fallback is documented as "Custom CSS > JSON-LD >
   Generic" but scored `json-ld` above `custom-css`, and because a configured
