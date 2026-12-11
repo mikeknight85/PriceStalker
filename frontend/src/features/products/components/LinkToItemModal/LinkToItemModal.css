@@ -90,6 +90,54 @@
   color: var(--text-muted);
 }
 
+@media (max-width: 640px) {
+  :where(:root:not([data-layout="desktop"])) .link-item-modal {
+    width: 95%;
+    padding: 1.25rem;
+  }
+
+  :where(:root:not([data-layout="desktop"])) .link-item-option {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.25rem;
+    padding: 0.65rem 0.75rem;
+  }
+
+  :where(:root:not([data-layout="desktop"])) .link-item-option-name {
+    white-space: normal;
+    word-break: break-word;
+  }
+
+  :where(:root:not([data-layout="desktop"])) .link-item-footer {
+    flex-direction: column-reverse;
+    align-items: stretch;
+    gap: 0.75rem;
+  }
+}
+
+:where(:root[data-layout="mobile"]) .link-item-modal {
+  width: 95%;
+  padding: 1.25rem;
+}
+
+:where(:root[data-layout="mobile"]) .link-item-option {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.25rem;
+  padding: 0.65rem 0.75rem;
+}
+
+:where(:root[data-layout="mobile"]) .link-item-option-name {
+  white-space: normal;
+  word-break: break-word;
+}
+
+:where(:root[data-layout="mobile"]) .link-item-footer {
+  flex-direction: column-reverse;
+  align-items: stretch;
+  gap: 0.75rem;
+}
+
 @keyframes modal-slide-up {
   from { transform: translateY(20px); opacity: 0; }
   to { transform: translateY(0); opacity: 1; }

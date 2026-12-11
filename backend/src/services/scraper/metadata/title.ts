@@ -16,6 +16,21 @@ export async function extractProductTitle(
   const genericSelectors = await settingsCache.getNameSelectors() || [];
   
   let candidates = evaluateMetadataSelectors($, siteSelectors, genericSelectors, extractionSteps, 'Title', result.html || undefined);
+
+  // When a DOM selector targets an element with multiple child elements (e.g.
+  // <h1><span>Brand</span><span>Product</span></h1>), cheerio's .text()
+  // concatenates them without spaces. Re-extract spaced text for plain DOM selectors.
+  for (const c of candidates) {
+    if (c.selector && !c.selector.includes('::attr(') && !c.selector.includes('::')) {
+      try {
+        const el = $(c.selector).first();
+        if (el.length > 0 && el.children().length > 0) {
+          const spaced = extractSpacedElementText($, el.get(0));
+          if (spaced) c.value = spaced;
+        }
+      } catch {}
+    }
+  }
   
   result.nameCandidates = candidates;
 
@@ -64,34 +79,114 @@ export async function extractProductTitle(
     result.retailerName = retailerResult.name;
     result.retailerNameCandidates = retailerResult.candidates;
     const retailerName = retailerResult.name;
-    
-    if (rawName && retailerName) {
-      const separators = [' | ', ' - ', ' — '];
-      for (const sep of separators) {
-        if (rawName.includes(sep)) {
-          const parts = rawName.split(sep);
-          if (parts[parts.length - 1].toLowerCase().includes(retailerName.toLowerCase())) {
-            parts.pop();
-            const candidate = parts.join(sep).trim();
-            if (!isGenericName(candidate)) {
-              result.name = candidate;
-              break;
-            }
-          } else if (parts[0].toLowerCase().includes(retailerName.toLowerCase())) {
-            parts.shift();
-            const candidate = parts.join(sep).trim();
-            if (!isGenericName(candidate)) {
-              result.name = candidate;
-              break;
-            }
-          }
-        }
-      }
-    }
-    if (!result.name && !isGenericName(rawName)) {
-      result.name = rawName;
+
+    const cleaned = cleanProductTitle(rawName, retailerName, domainConfig?.domain);
+    if (cleaned && !isGenericName(cleaned)) {
+      result.name = cleaned;
     }
   } else if (isGenericName(result.name)) {
     result.name = null;
   }
+}
+
+function buildRetailerTokens(retailerName?: string | null, domain?: string | null): string[] {
+  const tokens = new Set<string>();
+  for (const raw of [retailerName, domain]) {
+    if (!raw) continue;
+    const lower = raw.trim().toLowerCase();
+    if (lower.length >= 2) tokens.add(lower);
+    const base = lower.replace(/^www\./, '').split('.')[0];
+    if (base && base.length >= 3) tokens.add(base);
+  }
+  return Array.from(tokens);
+}
+
+/**
+ * Strips storefront/site suffixes on pipe/dash-like title separators (`|`, `—`, `–`)
+ * and exact retailer-name segments on `-`, while leaving hyphenated product names untouched.
+ */
+export function cleanProductTitle(
+  rawName: string,
+  retailerName?: string | null,
+  domain?: string | null
+): string {
+  let title = rawName.replace(/\s+/g, ' ').trim();
+  if (!title) return '';
+
+  const tokens = buildRetailerTokens(retailerName, domain);
+  const matchesRetailerToken = (segment: string): boolean => {
+    const lower = segment.trim().toLowerCase();
+    return tokens.some(token => lower.includes(token));
+  };
+  const matchesExactRetailer = (segment: string): boolean => {
+    if (!retailerName) return false;
+    return segment.trim().toLowerCase().includes(retailerName.trim().toLowerCase());
+  };
+
+  // 1. Strip segments matching the retailer name/domain on pipe/em-dash/en-dash,
+  //    and only strip ` - ` when the segment matches the full retailerName.
+  for (const sep of [' | ', ' — ', ' – ']) {
+    if (!title.includes(sep)) continue;
+    const parts = title.split(sep);
+    while (parts.length > 1 && matchesRetailerToken(parts[parts.length - 1])) {
+      const next = parts.slice(0, -1).join(sep).trim();
+      if (isGenericName(next)) break;
+      parts.pop();
+      title = next;
+    }
+    while (parts.length > 1 && matchesRetailerToken(parts[0])) {
+      const next = parts.slice(1).join(sep).trim();
+      if (isGenericName(next)) break;
+      parts.shift();
+      title = next;
+    }
+  }
+
+  if (title.includes(' - ')) {
+    const parts = title.split(' - ');
+    if (parts.length > 1 && matchesExactRetailer(parts[parts.length - 1])) {
+      const next = parts.slice(0, -1).join(' - ').trim();
+      if (!isGenericName(next)) title = next;
+    } else if (parts.length > 1 && matchesExactRetailer(parts[0])) {
+      const next = parts.slice(1).join(' - ').trim();
+      if (!isGenericName(next)) title = next;
+    }
+  }
+
+  // 2. Pipe / em-dash / en-dash suffixes in page titles are almost always site,
+  //    category, or tagline noise (e.g. "Widget Pro | Electronics | Best Deals").
+  for (const sep of [' | ', ' — ', ' – ']) {
+    if (title.includes(sep)) {
+      const head = title.split(sep)[0].trim();
+      if (head.length >= 4 && !isGenericName(head)) {
+        title = head;
+      }
+    }
+  }
+
+  // 3. Colon-separated trailing retailer suffix (e.g. "Product: Category: Amazon.com.au").
+  if (title.includes(': ') && tokens.length > 0) {
+    const parts = title.split(': ');
+    if (parts.length > 1 && matchesRetailerToken(parts[parts.length - 1])) {
+      parts.pop();
+      const next = parts.join(': ').trim();
+      if (next.length >= 4 && !isGenericName(next)) {
+        title = next;
+      }
+    }
+  }
+
+  return title.trim();
+}
+
+function extractSpacedElementText($: CheerioAPI, node: any): string {
+  if (!node) return '';
+  if (node.type === 'text') return String(node.data || '').replace(/\s+/g, ' ').trim();
+  if (!Array.isArray(node.children)) return $(node).text().replace(/\s+/g, ' ').trim();
+  return node.children
+    .map((child: any) => extractSpacedElementText($, child))
+    .filter(Boolean)
+    .join(' ')
+    .replace(/\s+/g, ' ')
+    .trim();
 }

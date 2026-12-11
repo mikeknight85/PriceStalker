@@ -47,6 +47,9 @@ export const productLifecycleRepository = {
         if (category === null || category === undefined) {
           category = item.category;
         }
+        if (imageUrl) {
+          await itemRepository.updateImageIfMissingOrCorrupted(targetItemId, imageUrl, client);
+        }
       } else {
         const item = await itemRepository.create(
           userId,

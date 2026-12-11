@@ -91,7 +91,7 @@ describe('generic-name matching does not swallow real product titles', () => {
     expect(sanitizeProductName(name)).toBe(name);
   });
 
-  const noise = ['cart', 'Checkout', '  shopping cart  ', 'Add to Cart', 'your cart is empty'];
+  const noise = ['cart', 'Checkout', '  shopping cart  ', 'Add to Cart', 'your cart is empty', 'Overview', 'Specifications'];
 
   it.each(noise)('still rejects %s', (name) => {
     expect(isGenericName(name)).toBe(true);

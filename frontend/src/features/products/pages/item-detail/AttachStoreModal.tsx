@@ -85,7 +85,7 @@ export const AttachStoreModal: React.FC<AttachStoreModalProps> = ({
           />
         </div>
 
-        <div className="link-item-list" style={{ maxHeight: '340px', overflowY: 'auto' }}>
+        <div className="link-item-list attach-store-list">
           {itemsQuery.isLoading ? (
             <LoadingSpinner centered />
           ) : candidates.length === 0 ? (
@@ -100,36 +100,15 @@ export const AttachStoreModal: React.FC<AttachStoreModalProps> = ({
                 .slice(0, 3)
                 .join(', ');
               const storeCount = candidate.store_count || (candidate.listings?.length ?? 1);
+              const thumbUrl = candidate.image_url || candidate.listings?.find(l => l.image_url)?.image_url || null;
 
               return (
-                <div
-                  key={candidate.id}
-                  className="link-item-row"
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    padding: '0.85rem 0.75rem',
-                    borderBottom: '1px solid var(--border)',
-                    gap: '0.75rem',
-                  }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', minWidth: 0, flex: '1 1 auto' }}>
-                    <div style={{
-                      width: '40px',
-                      height: '40px',
-                      borderRadius: '0.375rem',
-                      overflow: 'hidden',
-                      background: 'var(--background)',
-                      border: '1px solid var(--border)',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      flexShrink: 0,
-                    }}>
-                      {candidate.image_url ? (
+                <div key={candidate.id} className="link-item-row attach-store-row">
+                  <div className="attach-store-main">
+                    <div className="attach-store-thumb">
+                      {thumbUrl ? (
                         <img
-                          src={candidate.image_url}
+                          src={thumbUrl}
                           alt=""
                           style={{ width: '100%', height: '100%', objectFit: 'contain' }}
                         />
@@ -138,18 +117,18 @@ export const AttachStoreModal: React.FC<AttachStoreModalProps> = ({
                       )}
                     </div>
 
-                    <div style={{ minWidth: 0, flex: '1 1 auto' }}>
-                      <div style={{ fontWeight: 600, color: 'var(--text)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                    <div className="attach-store-text">
+                      <div className="attach-store-name" title={candidate.name}>
                         {candidate.name}
                       </div>
-                      <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                      <div className="attach-store-meta">
                         {storeCount} {storeCount === 1 ? 'store' : 'stores'}{storeListText ? ` (${storeListText})` : ''}
                       </div>
                     </div>
                   </div>
 
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem', flex: '0 0 auto' }}>
-                    <span style={{ fontWeight: 700, color: 'var(--text)', fontSize: '0.95rem' }}>
+                  <div className="attach-store-actions">
+                    <span className="attach-store-price">
                       {candidate.best_price !== null && candidate.best_price !== undefined
                         ? formatPrice(candidate.best_price, candidate.best_price_currency, userLocale)
                         : '—'}

@@ -94,7 +94,7 @@ export function groupIntoItems(
     items.push({
       id: itemId,
       name: (primary as any).item_name || primary.name || primary.url,
-      image_url: (primary as any).item_image_url ?? primary.image_url ?? null,
+      image_url: (primary as any).item_image_url || primary.image_url || listings.find(l => l.image_url)?.image_url || null,
       category: (primary as any).item_category ?? primary.category ?? null,
       user_id: primary.user_id,
       target_price: primary.target_price,
