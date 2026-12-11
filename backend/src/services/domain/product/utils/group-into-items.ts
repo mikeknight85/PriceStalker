@@ -94,7 +94,7 @@ export function groupIntoItems(
     items.push({
       id: itemId,
       name: (primary as any).item_name || primary.name || primary.url,
-      image_url: (primary as any).item_image_url || primary.image_url || listings.find(l => l.image_url)?.image_url || null,
+      image_url: pickItemDisplayImage((primary as any).item_image_url, primary.image_url, ...listings.map(l => l.image_url)),
       category: (primary as any).item_category ?? primary.category ?? null,
       user_id: primary.user_id,
       target_price: primary.target_price,
@@ -175,6 +175,21 @@ function finiteOrNull(value: unknown): number | null {
 /** Currency arithmetic, kept to two places so a spread reads as money. */
 function round2(value: number): number {
   return Math.round(value * 100) / 100;
+}
+
+function nonEmptyUrl(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  return trimmed || null;
+}
+
+function isCorruptedImageUrl(url: string): boolean {
+  return url.endsWith('/c_fill') || url.endsWith('/c_fill/') || url.endsWith('/');
+}
+
+function pickItemDisplayImage(...candidates: Array<unknown>): string | null {
+  const validUrls = candidates.map(nonEmptyUrl).filter((u): u is string => u !== null);
+  return validUrls.find(u => !isCorruptedImageUrl(u)) ?? validUrls[0] ?? null;
 }
 
 /**

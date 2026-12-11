@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { itemListQuery } from '../../../../api/queries';
 import { ItemWithListings } from '../../../../types/api';
@@ -34,7 +34,15 @@ export const AttachStoreModal: React.FC<AttachStoreModalProps> = ({
 }) => {
   const [search, setSearch] = useState('');
   const [attachingId, setAttachingId] = useState<number | null>(null);
+  const [brokenImageIds, setBrokenImageIds] = useState<Set<number>>(new Set());
   const itemsQuery = useQuery({ ...itemListQuery(), enabled: isOpen });
+
+  useEffect(() => {
+    if (!isOpen) {
+      setSearch('');
+      setBrokenImageIds(new Set());
+    }
+  }, [isOpen]);
 
   const candidates = useMemo(() => {
     const all: ItemWithListings[] = Array.isArray(itemsQuery.data) ? itemsQuery.data : [];
@@ -106,11 +114,18 @@ export const AttachStoreModal: React.FC<AttachStoreModalProps> = ({
                 <div key={candidate.id} className="link-item-row attach-store-row">
                   <div className="attach-store-main">
                     <div className="attach-store-thumb">
-                      {thumbUrl ? (
+                      {thumbUrl && !brokenImageIds.has(candidate.id) ? (
                         <img
                           src={thumbUrl}
                           alt=""
                           style={{ width: '100%', height: '100%', objectFit: 'contain' }}
+                          onError={() => {
+                            setBrokenImageIds(prev => {
+                              const next = new Set(prev);
+                              next.add(candidate.id);
+                              return next;
+                            });
+                          }}
                         />
                       ) : (
                         <Icon name="package" size="1.2rem" />

@@ -1,8 +1,25 @@
 import pool from '../../../../config/database';
 import { Item } from '../../../../models/types';
 import { syncUserCategories } from '../utils/category-sync';
+import { resolveImageUrl } from '../../../scraper/metadata/image-url';
 
 type Executor = { query: (text: string, values?: unknown[]) => Promise<{ rows: any[]; rowCount: number | null }> };
+
+/**
+ * Picks the first usable, non-corrupted, non-placeholder image URL from a list
+ * of candidates. Used when propagating images onto an item during attach/merge/add.
+ */
+export function pickUsableImageUrl(...urls: Array<string | null | undefined>): string | null {
+  for (const raw of urls) {
+    if (typeof raw !== 'string') continue;
+    const trimmed = raw.trim();
+    if (!trimmed) continue;
+    if (trimmed.endsWith('/c_fill') || trimmed.endsWith('/c_fill/') || trimmed.endsWith('/')) continue;
+    const resolved = resolveImageUrl(trimmed, null);
+    if (resolved) return resolved;
+  }
+  return null;
+}
 
 /**
  * The canonical item a product listing belongs to (issue #143).
@@ -196,7 +213,10 @@ export const itemRepository = {
         await syncUserCategories(userId, finalTags);
       }
 
-      const candidateImage = product.rows[0].product_image_url || product.rows[0].item_image_url;
+      const candidateImage = pickUsableImageUrl(
+        product.rows[0].product_image_url,
+        product.rows[0].item_image_url
+      );
       if (candidateImage) {
         await itemRepository.updateImageIfMissingOrCorrupted(itemId, candidateImage, client);
       }
@@ -353,7 +373,7 @@ export const itemRepository = {
       }
 
       const movedListings = await client.query(
-        `SELECT image_url FROM products WHERE item_id = $1 AND user_id = $2 AND image_url IS NOT NULL AND image_url <> '' ORDER BY is_primary DESC, id ASC LIMIT 1`,
+        `SELECT image_url FROM products WHERE item_id = $1 AND user_id = $2 AND image_url IS NOT NULL AND image_url <> '' ORDER BY is_primary DESC, id ASC`,
         [sourceItemId, userId]
       );
 
@@ -363,7 +383,10 @@ export const itemRepository = {
       );
       const movedCount = updateRes.rowCount ?? 0;
 
-      const candidateImage = source.rows[0].image_url || movedListings.rows[0]?.image_url;
+      const candidateImage = pickUsableImageUrl(
+        source.rows[0].image_url,
+        ...movedListings.rows.map((r: { image_url?: string | null }) => r.image_url)
+      );
       if (candidateImage) {
         await itemRepository.updateImageIfMissingOrCorrupted(targetItemId, candidateImage, client);
       }
@@ -450,6 +473,7 @@ export const itemRepository = {
          AND (
            image_url IS NULL
            OR image_url = ''
+           OR BTRIM(image_url) = ''
            OR image_url LIKE '%/c\\_fill' ESCAPE '\\'
            OR image_url LIKE '%/c\\_fill/' ESCAPE '\\'
            OR image_url LIKE '%/'

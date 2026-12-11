@@ -5,7 +5,7 @@ import {
   AIStatus
 } from '../../../../models/types';
 import { getSmartJitter } from '../../../../utils/system/scheduler-helpers';
-import { itemRepository } from './item.repository';
+import { itemRepository, pickUsableImageUrl } from './item.repository';
 
 export const productLifecycleRepository = {
   create: async (
@@ -47,8 +47,9 @@ export const productLifecycleRepository = {
         if (category === null || category === undefined) {
           category = item.category;
         }
-        if (imageUrl) {
-          await itemRepository.updateImageIfMissingOrCorrupted(targetItemId, imageUrl, client);
+        const usableImage = pickUsableImageUrl(imageUrl);
+        if (usableImage) {
+          await itemRepository.updateImageIfMissingOrCorrupted(targetItemId, usableImage, client);
         }
       } else {
         const item = await itemRepository.create(

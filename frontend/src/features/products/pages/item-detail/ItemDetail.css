@@ -464,6 +464,8 @@
 .attach-store-list {
   max-height: 340px;
   overflow-y: auto;
+  flex: 1 1 auto;
+  min-height: 0;
 }
 
 .attach-store-row {
@@ -557,7 +559,6 @@
   :where(:root:not([data-layout="desktop"])) .attach-store-actions {
     justify-content: space-between;
     width: 100%;
-    padding-left: calc(40px + 0.75rem);
   }
 }
 
@@ -582,7 +583,6 @@
 :where(:root[data-layout="mobile"]) .attach-store-actions {
   justify-content: space-between;
   width: 100%;
-  padding-left: calc(40px + 0.75rem);
 }
 
 /* Multi-Store Price History Chart */

@@ -172,6 +172,38 @@ describe('itemRepository.mergeItems and promotion guards', () => {
     );
   });
 
+  it('skips corrupted or placeholder source image_url and falls back to valid moved listing image_url', async () => {
+    mockClient.query.mockImplementation(async (sql: string) => {
+      if (sql.includes('BEGIN')) return {};
+      if (sql.includes('SELECT id, category FROM items WHERE id = $1')) return { rowCount: 1, rows: [{ id: 20, category: null }] };
+      if (sql.includes('SELECT id, category,') && sql.includes('target_price')) {
+        return {
+          rowCount: 1,
+          rows: [{ id: 10, category: null, image_url: 'https://cdn.example.com/c_fill/', target_price: null, price_drop_threshold: null, notify_back_in_stock: false }],
+        };
+      }
+      if (sql.includes('SELECT image_url FROM products')) {
+        return {
+          rowCount: 2,
+          rows: [
+            { image_url: 'https://cdn.example.com/placeholder.png' },
+            { image_url: 'https://cdn.example.com/valid-product.jpg' },
+          ],
+        };
+      }
+      if (sql.includes('UPDATE products SET item_id = $1, is_primary = false')) return { rowCount: 2 };
+      if (sql.includes('UPDATE items') && sql.includes('SET image_url = $1')) return { rowCount: 1 };
+      if (sql.includes('COMMIT')) return {};
+      return { rowCount: 0, rows: [] };
+    });
+
+    await itemRepository.mergeItems(10, 20, 1);
+    expect(mockClient.query).toHaveBeenCalledWith(
+      expect.stringContaining('SET image_url = $1'),
+      ['https://cdn.example.com/valid-product.jpg', 20]
+    );
+  });
+
   it('syncProductCategoryToItem updates parent item and sibling listings when product has item_id', async () => {
     mockClient.query.mockImplementation(async (sql: string) => {
       if (sql.includes('SELECT item_id FROM products')) {
