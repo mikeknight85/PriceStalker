@@ -109,7 +109,9 @@ export function detectBotChallenge(html: string, $: CheerioAPI): string | null {
   // ourselves in a browser".
   if (
     AKAMAI_BEHAVIORAL_BODY.test(html) ||
-    (html.length < GENERIC_BODY_MAX_BYTES && AKAMAI_SENSOR_PIXEL.test(html))
+    (html.length < GENERIC_BODY_MAX_BYTES &&
+      AKAMAI_SENSOR_PIXEL.test(html) &&
+      !detectSiteMaintenance(html, $))
   ) {
     return 'Akamai Behavioural Challenge';
   }

@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { load } from 'cheerio';
 import axios, { AxiosError, AxiosHeaders, type InternalAxiosRequestConfig } from 'axios';
-import { detectSiteMaintenance } from '../../src/services/scraper/transport/detection';
+import { detectBotChallenge, detectSiteMaintenance } from '../../src/services/scraper/transport/detection';
 import { SiteMaintenanceError } from '../../src/services/scraper/transport/errors';
 import { acquireStandardHtml, BotChallengeError } from '../../src/services/scraper/acquisition/standard';
 import { acquireHtml } from '../../src/services/scraper/acquisition/index';
@@ -135,6 +135,26 @@ describe('detectSiteMaintenance', () => {
     expect(detectSiteMaintenance(html, $)).toBe('Site Down Notice');
     expect($('script').length).toBe(1);
   });
+
+  it('takes precedence over the weak Akamai sensor pixel on a small outage page', () => {
+    const akamaiOutage = `${WOOLWORTHS_OUTAGE_HTML.replace(
+      '</head>',
+      '<script src="https://www.woolworths.com.au/akam/13/48e2a791" defer></script></head>'
+    ).replace(
+      '</body>',
+      '<noscript><img src="https://www.woolworths.com.au/akam/13/pixel_48e2a791?a=dD0yYjM4OWI4NDdiNTN" alt=""></noscript></body>'
+    )}`;
+    expect(akamaiOutage.length).toBeLessThan(15000);
+    const $ = load(akamaiOutage);
+    expect(detectBotChallenge(akamaiOutage, $)).toBeNull();
+    expect(detectSiteMaintenance(akamaiOutage, $)).toBe('Site Down Notice');
+  });
+
+  it('still flags a tiny Akamai sensor page without maintenance text as a bot challenge', () => {
+    const sensorOnly = '<html><head><title>Loading</title></head><body><noscript><img src="/akam/13/pixel_abc123?a=1"></noscript></body></html>';
+    const $ = load(sensorOnly);
+    expect(detectBotChallenge(sensorOnly, $)).toBe('Akamai Behavioural Challenge');
+  });
 });
 
 describe('acquireStandardHtml & acquireHtml maintenance handling', () => {
@@ -247,6 +267,34 @@ describe('acquireStandardHtml & acquireHtml maintenance handling', () => {
 
     expect(result.maintenanceReason).toBe('Site Down Notice');
     expect(result.challengeReason).toBeNull();
+    expect(result.usedRemoteFallback).toBe(false);
+    expect(axios.get).toHaveBeenCalledTimes(1);
+    expect(axios.post).not.toHaveBeenCalled();
+  });
+
+  it('returns maintenanceReason in a single HTTP request when Akamai sensor pixel is injected on the outage page', async () => {
+    const akamaiOutage = WOOLWORTHS_OUTAGE_HTML.replace(
+      '</head>',
+      '<script src="https://www.woolworths.com.au/akam/13/48e2a791" defer></script></head>'
+    ).replace(
+      '</body>',
+      '<noscript><img src="https://www.woolworths.com.au/akam/13/pixel_48e2a791?a=dD0yYjM4OWI4NDdiNTN" alt=""></noscript></body>'
+    );
+    vi.mocked(axios.get).mockResolvedValue({
+      status: 200,
+      data: akamaiOutage,
+      request: { res: { responseUrl: 'https://www.woolworths.com.au/shop/productdetails/1127340881' } },
+    });
+    const steps: string[] = [];
+
+    const result = await acquireHtml({
+      url: 'https://www.woolworths.com.au/shop/productdetails/1127340881',
+      domain: 'woolworths.com.au',
+      extractionSteps: steps,
+    });
+
+    expect(result.challengeReason).toBeNull();
+    expect(result.maintenanceReason).toBe('Site Down Notice');
     expect(result.usedRemoteFallback).toBe(false);
     expect(axios.get).toHaveBeenCalledTimes(1);
     expect(axios.post).not.toHaveBeenCalled();
