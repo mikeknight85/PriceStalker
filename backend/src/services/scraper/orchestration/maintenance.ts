@@ -267,8 +267,12 @@ export async function handleHeuristicAutoMapping(options: {
   let jsonldNameKey: string | null = null;
 
   findInJsonLd($, 'Product', (obj) => {
-    if (obj.price || (obj.offers && (obj.offers.price || (Array.isArray(obj.offers) && obj.offers[0]?.price)))) {
-      jsonldPriceKey = obj.offers?.price ? 'offers.price' : (Array.isArray(obj.offers) ? 'offers[0].price' : 'price');
+    const offers = obj.offers as Record<string, unknown> | Array<Record<string, unknown>> | undefined;
+    const firstOffer = Array.isArray(offers) ? offers[0] : offers;
+    if (obj.price || (firstOffer && typeof firstOffer === 'object' && 'price' in firstOffer && firstOffer.price)) {
+      jsonldPriceKey = offers && !Array.isArray(offers) && 'price' in offers && offers.price
+        ? 'offers.price'
+        : (Array.isArray(offers) ? 'offers[0].price' : 'price');
     }
     if (obj.image) {
       jsonldImageKey = 'image';

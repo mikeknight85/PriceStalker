@@ -5,6 +5,7 @@ import { settingsCache } from '../../../utils/cache';
 import { extractRetailerName } from '../extractors/metadata';
 import { extractMetaWithCandidates, findInJsonLd, evaluateMetadataSelectors } from './utils';
 import { isGenericName } from '../../domain/product/utils/metadata';
+import { decodeBasicHtmlEntities, resolveJsonLdPath } from '../extractors/jsonld-utils';
 
 export async function extractProductTitle(
   $: CheerioAPI,
@@ -22,13 +23,30 @@ export async function extractProductTitle(
   const settings = await settingsCache.getAISettings();
   const jsonLdNameKey = domainConfig?.jsonld_name_key || settings?.jsonld_name_key || 'name';
 
-  // Check JSON-LD
-  findInJsonLd($, 'Product', (obj) => {
-    const val = obj[jsonLdNameKey];
+  // Check JSON-LD: prefer ProductGroup name over individual hasVariant Product names
+  let foundProductGroupName = false;
+  findInJsonLd($, 'ProductGroup', (obj) => {
+    const val = resolveJsonLdPath(obj, jsonLdNameKey);
     if (val && typeof val === 'string') {
-      result.nameCandidates?.push({ value: val.trim(), method: 'json-ld', confidence: 1.0 });
+      const decoded = decodeBasicHtmlEntities(val.trim());
+      if (decoded && !isGenericName(decoded)) {
+        foundProductGroupName = true;
+        result.nameCandidates?.push({ value: decoded, method: 'json-ld', confidence: 1.0 });
+      }
     }
   });
+
+  if (!foundProductGroupName) {
+    findInJsonLd($, 'Product', (obj) => {
+      const val = resolveJsonLdPath(obj, jsonLdNameKey);
+      if (val && typeof val === 'string') {
+        const decoded = decodeBasicHtmlEntities(val.trim());
+        if (decoded) {
+          result.nameCandidates?.push({ value: decoded, method: 'json-ld', confidence: 1.0 });
+        }
+      }
+    });
+  }
 
   const ogTitle = $('meta[property="og:title"]').attr('content');
   if (ogTitle) result.nameCandidates.push({ value: ogTitle, method: 'og:title', confidence: 0.8 });
