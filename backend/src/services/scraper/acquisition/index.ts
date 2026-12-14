@@ -1,7 +1,7 @@
 import { load, type CheerioAPI } from 'cheerio';
 import { logger } from '../../../utils/system/logger';
 import { settingsCache } from '../../../utils/cache';
-import { detectBotChallenge, PageNotAvailableError } from '../transport';
+import { detectBotChallenge, detectSiteMaintenance, PageNotAvailableError, SiteMaintenanceError } from '../transport';
 import { RetailerConfig } from '../../../models';
 
 import { acquireRemoteHtml } from './remote';
@@ -21,6 +21,7 @@ export interface AcquisitionResult {
   html: string;
   $: CheerioAPI;
   challengeReason: string | null;
+  maintenanceReason?: string | null;
   usedRemoteFallback: boolean;
   learnedFlags: any;
 }
@@ -30,6 +31,7 @@ export async function acquireHtml(options: AcquisitionOptions): Promise<Acquisit
   let html = '';
   let learnedFlags: any = {};
   let challengeReason: string | null = null;
+  let maintenanceReason: string | null = null;
   let usedRemoteFallback = false;
 
   const useBrowserScraper = domainConfig?.use_browser_scraper || false;
@@ -81,7 +83,13 @@ export async function acquireHtml(options: AcquisitionOptions): Promise<Acquisit
      if (htmlChallenge) {
        challengeReason = htmlChallenge;
      } else {
-       checkSoft404($, html, extractionSteps);
+       const htmlMaintenance = detectSiteMaintenance(html, $);
+       if (htmlMaintenance) {
+         maintenanceReason = htmlMaintenance;
+         extractionSteps.push(`Request | Maintenance | ${htmlMaintenance}`);
+       } else {
+         checkSoft404($, html, extractionSteps);
+       }
      }
   }
 
@@ -110,18 +118,27 @@ export async function acquireHtml(options: AcquisitionOptions): Promise<Acquisit
         const proxied$ = load(proxiedHtml);
         const proxiedChallenge = detectBotChallenge(proxiedHtml, proxied$);
         if (!proxiedChallenge) {
-          html = proxiedHtml;
-          $ = proxied$;
-          challengeReason = null;
-          learnedFlags = { ...learnedFlags, use_proxy_http: true };
-          extractionSteps.push(`Request | HTTP | Success via HTTP Proxy. Learned use_proxy_http = true.`);
-          checkSoft404($, html, extractionSteps);
+          const proxiedMaintenance = detectSiteMaintenance(proxiedHtml, proxied$);
+          if (proxiedMaintenance) {
+            html = proxiedHtml;
+            $ = proxied$;
+            challengeReason = null;
+            maintenanceReason = proxiedMaintenance;
+            extractionSteps.push(`Request | Maintenance | ${proxiedMaintenance} (via HTTP Proxy)`);
+          } else {
+            html = proxiedHtml;
+            $ = proxied$;
+            challengeReason = null;
+            learnedFlags = { ...learnedFlags, use_proxy_http: true };
+            extractionSteps.push(`Request | HTTP | Success via HTTP Proxy. Learned use_proxy_http = true.`);
+            checkSoft404($, html, extractionSteps);
+          }
         } else {
           extractionSteps.push(`Request | HTTP | Blocked even with HTTP Proxy (${proxiedChallenge}). Escalating.`);
         }
       }
     } catch (e) {
-      if (e instanceof PageNotAvailableError) {
+      if (e instanceof PageNotAvailableError || e instanceof SiteMaintenanceError) {
         throw e;
       } else if (e instanceof BotChallengeError) {
         challengeReason = e.message;
@@ -146,8 +163,20 @@ export async function acquireHtml(options: AcquisitionOptions): Promise<Acquisit
     });
 
     if (fallbackResult) {
+      if (!fallbackResult.challengeReason && fallbackResult.html) {
+        const fallbackMaintenance = detectSiteMaintenance(fallbackResult.html, fallbackResult.$);
+        if (fallbackMaintenance) {
+          extractionSteps.push(`Request | Maintenance | ${fallbackMaintenance} (via Fallback)`);
+          return {
+            ...fallbackResult,
+            maintenanceReason: fallbackMaintenance,
+            usedRemoteFallback: true
+          };
+        }
+      }
       return {
         ...fallbackResult,
+        maintenanceReason: null,
         usedRemoteFallback: true
       };
     }
@@ -162,7 +191,7 @@ export async function acquireHtml(options: AcquisitionOptions): Promise<Acquisit
     // stay self-healing on the next scrape.
   }
 
-  return { html, $, challengeReason, usedRemoteFallback, learnedFlags };
+  return { html, $, challengeReason, maintenanceReason, usedRemoteFallback, learnedFlags };
 }
 
 function checkSoft404($: CheerioAPI, html: string, extractionSteps: string[]) {
