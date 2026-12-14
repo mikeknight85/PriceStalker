@@ -24,6 +24,35 @@ const SKIPPED_PRICE_TYPES: ReadonlySet<string> = new Set([
   'invoiceprice',
 ]);
 
+const SINGLE_UNIT_CODES: ReadonlySet<string> = new Set([
+  'c62',
+  'h87',
+  'ea',
+  'each',
+  'pc',
+  'pcs',
+  'piece',
+  'pieces',
+  'unit',
+  'units',
+  '1',
+]);
+
+function isUnitRateReferenceQuantity(refQty: unknown): boolean {
+  if (refQty === undefined || refQty === null) return false;
+  if (typeof refQty !== 'object' || Array.isArray(refQty)) return true;
+
+  const rec = refQty as Record<string, unknown>;
+  if (Number(rec.value) !== 1) return true;
+
+  const unitCode = typeof rec.unitCode === 'string' ? rec.unitCode.trim().toLowerCase() : '';
+  const unitText = typeof rec.unitText === 'string' ? rec.unitText.trim().toLowerCase() : '';
+  if (unitCode && !SINGLE_UNIT_CODES.has(unitCode)) return true;
+  if (unitText && !SINGLE_UNIT_CODES.has(unitText)) return true;
+
+  return false;
+}
+
 function normalizeJsonLdCurrency(raw: unknown, fallback?: string): string {
   let currency = typeof raw === 'string' && raw.trim() ? raw.trim() : (fallback || '');
   if (currency === '$') {
@@ -41,7 +70,7 @@ function isScalarPriceValue(val: unknown): val is string | number {
 
 function isNonUnitPriceSpecification(spec: Record<string, unknown>, priceTypeToken: string): boolean {
   if (hasSchemaType(spec, 'DeliveryChargeSpecification')) return true;
-  if (spec.referenceQuantity !== undefined && spec.referenceQuantity !== null) return true;
+  if (isUnitRateReferenceQuantity(spec.referenceQuantity)) return true;
   if (spec.billingDuration !== undefined || spec.billingIncrement !== undefined) return true;
   if (SKIPPED_PRICE_TYPES.has(priceTypeToken)) return true;
 
@@ -84,7 +113,9 @@ export function extractJsonLdCandidates(
   jsonLdPriceKey: string = 'price',
   localeHint?: string
 ): PriceCandidate[] {
-  const candidates: PriceCandidate[] = [];
+  const customCandidates: PriceCandidate[] = [];
+  const defaultCandidates: PriceCandidate[] = [];
+  const secondaryCandidates: PriceCandidate[] = [];
 
   const findData = (obj: unknown, depth = 0, inheritedCurrency?: string) => {
     if (!obj || typeof obj !== 'object' || depth > JSONLD_MAX_DEPTH) return;
@@ -121,7 +152,8 @@ export function extractJsonLdCandidates(
       // direction that fires a price-drop alert.
       const p = parsePrice(String(val), candidateCurrency, localeHint);
       if (p && p.price > 0) {
-        candidates.push({
+        const target = hasCustomScalar ? customCandidates : defaultCandidates;
+        target.push({
           price: p.price,
           currency: candidateCurrency,
           method: 'json-ld',
@@ -147,7 +179,8 @@ export function extractJsonLdCandidates(
         const specCustomHit = jsonLdPriceKey !== 'price'
           ? resolveJsonLdPathWithParent(specRecord, jsonLdPriceKey)
           : { value: undefined, parent: null };
-        const specVal = isScalarPriceValue(specCustomHit.value)
+        const hasSpecCustomScalar = isScalarPriceValue(specCustomHit.value);
+        const specVal = hasSpecCustomScalar
           ? specCustomHit.value
           : (specRecord.price ?? specRecord.minPrice);
 
@@ -163,7 +196,12 @@ export function extractJsonLdCandidates(
 
           const p = parsePrice(String(specVal), specCurrency, localeHint);
           if (p && p.price > 0) {
-            candidates.push({
+            const target = method !== 'json-ld'
+              ? secondaryCandidates
+              : hasSpecCustomScalar
+                ? customCandidates
+                : defaultCandidates;
+            target.push({
               price: p.price,
               currency: specCurrency,
               method,
@@ -189,6 +227,9 @@ export function extractJsonLdCandidates(
   for (const data of parseJsonLdScripts($)) {
     findData(data);
   }
+
+  const primaryCandidates = customCandidates.length > 0 ? customCandidates : defaultCandidates;
+  const candidates = [...primaryCandidates, ...secondaryCandidates];
 
   // Deduplicated before returning (issue #169). A @graph that cross-references
   // by @id, or nests priceSpecification inside offers, yields the same figure

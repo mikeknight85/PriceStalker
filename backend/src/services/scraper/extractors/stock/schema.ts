@@ -29,7 +29,8 @@ function parseAvailability(val: unknown): StockStatus | null {
     a.includes('sold out') ||
     a.includes('backorder') ||
     a.includes('back-order') ||
-    a.includes('reserved')
+    a === 'reserved' ||
+    a.endsWith('/reserved')
   ) {
     return 'out_of_stock';
   } else if (
@@ -43,11 +44,11 @@ function parseAvailability(val: unknown): StockStatus | null {
     return 'pre_order';
   } else if (
     a.endsWith('/instock') ||
-    a.endsWith('/limitedavailability') ||
+    a.includes('limitedavailability') ||
     a.includes('instock') ||
     a === 'in stock' ||
     a === 'available' ||
-    a.endsWith('/onlineonly') ||
+    a.includes('onlineonly') ||
     a.endsWith('/instoreonly') ||
     a.includes('instoreonly')
   ) {

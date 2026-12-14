@@ -45,10 +45,8 @@ export function isJsonLdScript($: CheerioAPI, el: Parameters<CheerioAPI>[0]): bo
 export function cleanJsonLdText(raw: string): string {
   let cleaned = raw.replace(/^\uFEFF/, '').trim();
   cleaned = cleaned
-    .replace(/^(?:\/\/\s*)?<!\[CDATA\[/, '')
-    .replace(/^<!--/, '')
-    .replace(/(?:\/\/\s*)?\]\]>$/, '')
-    .replace(/-->$/, '')
+    .replace(/^(?:\/\*\s*<!\[CDATA\[\s*\*\/|(?:\/\/\s*)?<!\[CDATA\[|<!--)/, '')
+    .replace(/(?:\/\*\s*\]\]>\s*\*\/|(?:\/\/\s*)?\]\]>|-->)$/, '')
     .trim();
   return cleaned;
 }

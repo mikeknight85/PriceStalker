@@ -10,6 +10,7 @@ import { resolveJsonLdPath, decodeBasicHtmlEntities } from '../../src/services/s
 import { acquireHtml } from '../../src/services/scraper/acquisition/index';
 import { acquireStandardHtml } from '../../src/services/scraper/acquisition/standard';
 import type { ScrapedProductWithVoting } from '../../src/types/scraper';
+import type { RetailerConfig } from '../../src/models';
 
 vi.mock('../../src/utils/cache', () => ({
   settingsCache: {
@@ -34,12 +35,14 @@ describe('Schema.org easy wins', () => {
   });
 
   describe('Tolerant JSON-LD script matching & parsing + denoiser preservation', () => {
-    it('parses application/ld+json with charset, uppercase TYPE, BOM, CDATA, and trailing commas', () => {
+    it('parses application/ld+json with charset, uppercase TYPE, BOM, CDATA (/* */ and //), and trailing commas', () => {
       const payload = `\uFEFF// <![CDATA[\n{\n  "@context": "https://schema.org",\n  "@type": "Product",\n  "offers": {\n    "@type": "Offer",\n    "price": "199.95",\n    "priceCurrency": "USD",\n  },\n}\n// ]]>`;
+      const blockCommentPayload = `/* <![CDATA[ */\n{ "@type": "Product", "offers": { "@type": "Offer", "price": "59.00", "priceCurrency": "CAD" } }\n/* ]]> */`;
       const html = `
         <html>
           <head>
             <script TYPE="APPLICATION/LD+JSON; charset=utf-8">${payload}</script>
+            <script type="application/ld+json">${blockCommentPayload}</script>
           </head>
           <body><h1>Test</h1></body>
         </html>
@@ -48,6 +51,7 @@ describe('Schema.org easy wins', () => {
       const candidates = extractJsonLdCandidates($);
       expect(candidates).toEqual([
         { price: 199.95, currency: 'USD', method: 'json-ld', confidence: 0.95 },
+        { price: 59, currency: 'CAD', method: 'json-ld', confidence: 0.95 },
       ]);
     });
 
@@ -132,24 +136,36 @@ describe('Schema.org easy wins', () => {
   });
 
   describe('Dot/bracket path resolution and prototype safety', () => {
-    it('resolves nested jsonld_price_key paths and inherits parent offer currency', () => {
-      const html = `
+    it('resolves nested jsonld_price_key paths without leaking fallback Offer.price or sibling offers', () => {
+      const htmlSale = `
+        <script type="application/ld+json">
+        {
+          "@type": "Product",
+          "offers": {
+            "@type": "Offer",
+            "price": "299.00",
+            "salePrice": "199.00",
+            "priceCurrency": "USD"
+          }
+        }
+        </script>
+      `;
+      expect(extractJsonLdCandidates(cheerio.load(htmlSale), undefined, 'offers.salePrice')).toEqual([
+        { price: 199, currency: 'USD', method: 'json-ld', confidence: 0.95 },
+      ]);
+
+      const htmlIndexed = `
         <script type="application/ld+json">
         {
           "@type": "Product",
           "offers": [
-            {
-              "@type": "Offer",
-              "priceCurrency": "AUD",
-              "pricing": { "salePrice": "249.00" }
-            }
+            { "@type": "Offer", "priceCurrency": "AUD", "pricing": { "salePrice": "249.00" } },
+            { "@type": "Offer", "priceCurrency": "AUD", "price": "399.00" }
           ]
         }
         </script>
       `;
-      const $ = cheerio.load(html);
-      const candidates = extractJsonLdCandidates($, undefined, 'offers[0].pricing.salePrice');
-      expect(candidates).toEqual([
+      expect(extractJsonLdCandidates(cheerio.load(htmlIndexed), undefined, 'offers[0].pricing.salePrice')).toEqual([
         { price: 249, currency: 'AUD', method: 'json-ld', confidence: 0.95 },
       ]);
     });
@@ -171,8 +187,9 @@ describe('Schema.org easy wins', () => {
             "@type": "Offer",
             "priceCurrency": "USD",
             "priceSpecification": [
-              { "@type": "UnitPriceSpecification", "price": "199.00", "priceCurrency": "USD" },
+              { "@type": "UnitPriceSpecification", "price": "199.00", "priceCurrency": "USD", "referenceQuantity": { "@type": "QuantitativeValue", "value": 1, "unitCode": "C62" } },
               { "@type": "UnitPriceSpecification", "price": "2.50", "referenceQuantity": { "@type": "QuantitativeValue", "value": 100, "unitCode": "GRM" } },
+              { "@type": "UnitPriceSpecification", "price": "12.50", "referenceQuantity": { "@type": "QuantitativeValue", "value": 1, "unitCode": "KGM" } },
               { "@type": "UnitPriceSpecification", "price": "19.99", "billingDuration": 12, "billingIncrement": 1 },
               { "@type": "UnitPriceSpecification", "price": "150.00", "eligibleQuantity": { "@type": "QuantitativeValue", "minValue": 10 } },
               { "@type": "DeliveryChargeSpecification", "price": "12.00" },
@@ -199,8 +216,11 @@ describe('Schema.org easy wins', () => {
     it.each([
       ['https://schema.org/PreSale', 'pre_order'],
       ['https://schema.org/InStoreOnly', 'in_stock'],
+      ['LimitedAvailability', 'in_stock'],
+      ['OnlineOnly', 'in_stock'],
       ['https://schema.org/BackOrder', 'out_of_stock'],
       ['https://schema.org/Reserved', 'out_of_stock'],
+      ['Reserved', 'out_of_stock'],
     ])('maps %s to %s', (availability, expected) => {
       const $ = cheerio.load(`
         <script type="application/ld+json">
@@ -210,6 +230,13 @@ describe('Schema.org easy wins', () => {
       const candidates = checkSchemaStock($);
       expect(candidates).toHaveLength(1);
       expect(candidates[0].value).toBe(expected);
+    });
+
+    it('does not false-match "Rights reserved" in Microdata [itemprop="availability"]', () => {
+      const $ = cheerio.load(`<span itemprop="availability">All rights reserved</span>`);
+      const candidates = checkSchemaStock($);
+      expect(candidates).toHaveLength(1);
+      expect(candidates[0].value).toBe('unknown');
     });
 
     it('reads text-only Microdata [itemprop="availability"]', () => {
@@ -308,7 +335,7 @@ describe('Schema.org easy wins', () => {
       const result = { nameCandidates: [] } as unknown as ScrapedProductWithVoting;
       await extractProductTitle(
         $,
-        { domain: 'example.com', name: 'Example', jsonld_name_key: 'meta.title' } as any,
+        { domain: 'example.com', name: 'Example', jsonld_name_key: 'meta.title' } as unknown as RetailerConfig,
         [],
         result
       );
@@ -338,7 +365,7 @@ describe('Schema.org easy wins', () => {
       const result = { imageCandidates: [] } as unknown as ScrapedProductWithVoting;
       await extractProductImage(
         $,
-        { domain: 'example.com' } as any,
+        { domain: 'example.com' } as unknown as RetailerConfig,
         [],
         result,
         'https://example.com/shoes'
