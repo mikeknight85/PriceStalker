@@ -161,6 +161,18 @@ export async function scrapeProductWithVoting(
         domainConfig = maintainedConfig;
       }
 
+      if (challenge) {
+        // Discard misleading metadata/stock extracted from a bot-challenge
+        // wall so phrases like "unavailable" on an interstitial cannot turn a
+        // blocked scrape into a fake out_of_stock success.
+        result.stockStatus = 'unknown';
+        result.stockCandidates = [];
+        result.name = null;
+        result.nameCandidates = [];
+        result.imageUrl = null;
+        result.imageCandidates = [];
+      }
+
       // --- Phase 4: Auto-Mapping ---
       const isShellConfig = domainConfig &&
         (!domainConfig.price_selectors || domainConfig.price_selectors.length === 0) &&
