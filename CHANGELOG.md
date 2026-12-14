@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Product refreshes no longer block waiting for notification delivery,
+  preventing the product page action buttons from hanging when an SMTP server
+  or external notification channel is slow or unreachable. Email and HTTP
+  notification providers (including the system mailer) now also enforce bounded
+  connection and request timeouts instead of relying on multi-minute defaults.
+
 - A retailer's own price rule now outranks the page's JSON-LD price (#308,
   finding 1). The weighted fallback is documented as "Custom CSS > JSON-LD >
   Generic" but scored `json-ld` above `custom-css`, and because a configured
