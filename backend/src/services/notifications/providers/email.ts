@@ -1,5 +1,5 @@
 import nodemailer from 'nodemailer';
-import { NotificationProvider, NotificationPayload } from '../types';
+import { NotificationProvider, NotificationPayload, NOTIFICATION_TIMEOUT_MS } from '../types';
 import { logger } from '../../../utils/system/logger';
 import { interpolateTemplate, defaultEmailTemplate } from '../utils';
 
@@ -27,6 +27,9 @@ export class EmailProvider implements NotificationProvider {
         host: this.smtpHost,
         port: this.smtpPort,
         secure: false, // Open relay, no encryption
+        connectionTimeout: NOTIFICATION_TIMEOUT_MS,
+        greetingTimeout: NOTIFICATION_TIMEOUT_MS,
+        socketTimeout: 15000,
         tls: {
           rejectUnauthorized: false, // Allow self-signed or internal certs
         }
