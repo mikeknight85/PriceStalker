@@ -164,3 +164,64 @@ export function selectAnchoredOptionCandidate(
     optionCount: groups.length,
   };
 }
+
+const GENERIC_JSONLD_OPTION_LABELS = new Set([
+  'Base / starting option',
+  'Upgraded / top option',
+]);
+
+const DOM_DONOR_METHOD_PRIORITY = [
+  'custom-css',
+  'deal-price',
+  'pre-order-price',
+  'generic-css',
+] as const;
+
+function isDescriptiveDomLabel(context: string | undefined): boolean {
+  if (!context) return false;
+  const stripped = context
+    .replace(/\b(?:AUD|USD|EUR|GBP|CAD|NZD|CHF|JPY|CNY|INR|SGD|HKD)\b/gi, '')
+    .replace(/(?:AU|US|CA|NZ|SG|HK|A|C|S)\$/gi, '')
+    .replace(/\bFr\./gi, '')
+    .replace(/[\d\s.,$€£¥₹+\-–—/():]+/g, '');
+  return /[a-zA-Z]{2,}/.test(stripped);
+}
+
+/**
+ * Enriches multi-option JSON-LD candidates that only carry generic fallback
+ * labels (or no label) with descriptive DOM option labels extracted at the
+ * same exact price. Leaves single-price JSON-LD candidates untouched.
+ */
+export function enrichJsonLdOptionLabels(candidates: PriceCandidate[]): PriceCandidate[] {
+  const jsonLdCandidates = candidates.filter(c => c.method === 'json-ld');
+  if (jsonLdCandidates.length === 0) return candidates;
+
+  const distinctJsonLdPrices = new Set(jsonLdCandidates.map(c => c.price));
+  const hasGenericLabel = jsonLdCandidates.some(
+    c => c.context !== undefined && GENERIC_JSONLD_OPTION_LABELS.has(c.context)
+  );
+  if (distinctJsonLdPrices.size < 2 && !hasGenericLabel) {
+    return candidates;
+  }
+
+  const donors: PriceCandidate[] = [];
+  for (const method of DOM_DONOR_METHOD_PRIORITY) {
+    for (const c of candidates) {
+      if (c.method === method && isDescriptiveDomLabel(c.context)) {
+        donors.push(c);
+      }
+    }
+  }
+
+  if (donors.length === 0) return candidates;
+
+  for (const c of jsonLdCandidates) {
+    if (c.context && !GENERIC_JSONLD_OPTION_LABELS.has(c.context)) continue;
+    const match = donors.find(d => Math.abs(d.price - c.price) < 0.01);
+    if (match?.context) {
+      c.context = match.context;
+    }
+  }
+
+  return candidates;
+}

@@ -6,6 +6,7 @@ import {
 import { RetailerConfig } from '../../models';
 import { settingsCache } from '../../utils/cache';
 import { extractCustomCandidates, extractGenericPriceCandidates, extractJsonLdCandidates } from './extractors/prices';
+import { enrichJsonLdOptionLabels } from './arbitrators/multi-option';
 import { logger } from '../../utils/system/logger';
 
 /**
@@ -156,5 +157,5 @@ export async function extractAllPriceCandidates(
     }
   }
 
-  return allCandidates;
+  return enrichJsonLdOptionLabels(allCandidates);
 }

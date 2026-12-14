@@ -14,10 +14,14 @@ interface ExtractedOffer {
   context: any;
 }
 
-function extractOfferNumericPrice(o: any): number | undefined {
+function extractOfferNumericPrice(o: any, inheritedCurrency?: string): number | undefined {
   const rawPrice = o?.price ?? o?.lowPrice;
   if (rawPrice === undefined || rawPrice === null || rawPrice === '') return undefined;
-  const parsed = parsePrice(String(rawPrice));
+  const currency =
+    typeof o?.priceCurrency === 'string' && o.priceCurrency.trim()
+      ? o.priceCurrency.trim()
+      : inheritedCurrency;
+  const parsed = parsePrice(String(rawPrice), currency);
   return parsed && Number.isFinite(parsed.price) && parsed.price > 0 ? parsed.price : undefined;
 }
 
@@ -123,9 +127,14 @@ export function checkSchemaStock($: CheerioAPI, targetUrl?: string, anchorPrice?
        * limit, rather than everything (issue #166).
        */
       const MAX_DEPTH = 64;
-      const walk = (obj: any, depth = 0) => {
+      const walk = (obj: any, depth = 0, inheritedCurrency?: string) => {
         if (!obj || depth > MAX_DEPTH) return;
-        
+
+        const currentCurrency =
+          typeof obj.priceCurrency === 'string' && obj.priceCurrency.trim()
+            ? obj.priceCurrency.trim()
+            : inheritedCurrency;
+
         if (obj.offers) {
           const offersList = Array.isArray(obj.offers) ? obj.offers : [obj.offers];
           for (const o of offersList) {
@@ -155,7 +164,7 @@ export function checkSchemaStock($: CheerioAPI, targetUrl?: string, anchorPrice?
                   url: typeof o.url === 'string' ? o.url : undefined,
                   sku: typeof o.sku === 'string' || typeof o.sku === 'number' ? String(o.sku) : undefined,
                   seller,
-                  price: extractOfferNumericPrice(o),
+                  price: extractOfferNumericPrice(o, currentCurrency),
                   hasVariantIndicator,
                   context: o.availability
                 });
@@ -175,7 +184,7 @@ export function checkSchemaStock($: CheerioAPI, targetUrl?: string, anchorPrice?
              * offers already processed on the parent are still not re-walked.
              */
             if (o && o.offers) {
-              walk(o, depth + 1);
+              walk(o, depth + 1, currentCurrency);
             }
           }
         } else if (obj['@type'] === 'Offer' && obj.availability) {
@@ -204,7 +213,7 @@ export function checkSchemaStock($: CheerioAPI, targetUrl?: string, anchorPrice?
               url: typeof obj.url === 'string' ? obj.url : undefined,
               sku: typeof obj.sku === 'string' || typeof obj.sku === 'number' ? String(obj.sku) : undefined,
               seller,
-              price: extractOfferNumericPrice(obj),
+              price: extractOfferNumericPrice(obj, currentCurrency),
               hasVariantIndicator,
               context: obj.availability
             });
@@ -212,15 +221,15 @@ export function checkSchemaStock($: CheerioAPI, targetUrl?: string, anchorPrice?
         }
 
         if (obj['@graph']) {
-          if (Array.isArray(obj['@graph'])) obj['@graph'].forEach((n: any) => walk(n, depth + 1));
-          else walk(obj['@graph'], depth + 1);
+          if (Array.isArray(obj['@graph'])) obj['@graph'].forEach((n: any) => walk(n, depth + 1, currentCurrency));
+          else walk(obj['@graph'], depth + 1, currentCurrency);
         } else if (Array.isArray(obj)) {
-          obj.forEach((n: any) => walk(n, depth + 1));
+          obj.forEach((n: any) => walk(n, depth + 1, currentCurrency));
         } else if (typeof obj === 'object') {
           for (const [key, val] of Object.entries(obj)) {
             // Skip descending into offers if we already processed them on the parent object
             if (key !== 'offers') {
-              walk(val, depth + 1);
+              walk(val, depth + 1, currentCurrency);
             }
           }
         }

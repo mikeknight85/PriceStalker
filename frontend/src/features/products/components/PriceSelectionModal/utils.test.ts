@@ -45,4 +45,36 @@ describe('PriceSelectionModal multi-option helpers (#277)', () => {
     expect(prepared[1].price).toBe(1249);
     expect(prepared[1].context).toBe('Upgraded / top option');
   });
+
+  it('places higher-confidence json-ld options above broad regex custom-css matches when reviewReason is multiple_options', () => {
+    const input = [
+      {
+        price: 249,
+        currency: 'AUD',
+        method: 'custom-css',
+        selector: 'regex:/[\\d,]+\\.\\d{2}/',
+        confidence: 0.9,
+      },
+      {
+        price: 1049,
+        currency: 'AUD',
+        method: 'json-ld',
+        confidence: 0.95,
+        context: 'Base / starting option',
+      },
+      {
+        price: 1249,
+        currency: 'AUD',
+        method: 'json-ld',
+        confidence: 0.95,
+        context: 'Upgraded / top option',
+      },
+    ];
+
+    const multiOption = prepareModalCandidates(input, 'multiple_options');
+    expect(multiOption.map(c => c.price)).toEqual([1049, 1249, 249]);
+
+    const defaultOrder = prepareModalCandidates(input, 'no_consensus');
+    expect(defaultOrder.map(c => c.price)).toEqual([249, 1049, 1249]);
+  });
 });

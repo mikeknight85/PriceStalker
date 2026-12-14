@@ -5,6 +5,7 @@ import { evaluatePriceSelectors } from '../../src/services/scraper/extractors/pr
 import {
   hasMultiplePriceOptions,
   selectAnchoredOptionCandidate,
+  enrichJsonLdOptionLabels,
 } from '../../src/services/scraper/arbitrators/multi-option';
 import { runConsensusPhase } from '../../src/services/scraper/orchestration/consensus';
 import { checkSchemaStock } from '../../src/services/scraper/extractors/stock/schema';
@@ -190,6 +191,20 @@ describe('Issue #277: Multi-option and variant product selection', () => {
 
       expect(candidates).toHaveLength(1);
       expect(candidates[0].context).toBe('$1,049.00');
+    });
+
+    it('gracefully skips DOM context walking when a selector matches more than 60 elements', () => {
+      let cards = '';
+      for (let i = 1; i <= 65; i++) {
+        cards += `<div class="card"><h3>Option ${i}</h3><span class="price">$${100 + i}.00</span></div>`;
+      }
+      const html = `<div class="grid">${cards}</div>`;
+      const $ = cheerio.load(html);
+      const candidates = evaluatePriceSelectors($, ['.price'], 'custom-css', 0.9, 'USD', 'en-US', 40, false, html);
+
+      expect(candidates).toHaveLength(40);
+      expect(candidates[0].price).toBe(101);
+      expect(candidates[0].context).toBe('$101.00');
     });
   });
 
@@ -538,6 +553,75 @@ describe('Issue #277: Multi-option and variant product selection', () => {
       const candidates = checkSchemaStock($, 'https://marketplace.example/item', 199);
       expect(candidates).toHaveLength(1);
       expect(candidates[0].value).toBe('out_of_stock');
+    });
+
+    it('uses offer or inherited EUR currency so thousands-separated European prices match anchorPrice', () => {
+      const $ = withJsonLd({
+        '@type': 'Product',
+        offers: {
+          '@type': 'AggregateOffer',
+          priceCurrency: 'EUR',
+          offers: [
+            { '@type': 'Offer', sku: 'DE-BASE', price: '1.099', availability: 'https://schema.org/OutOfStock' },
+            { '@type': 'Offer', sku: 'DE-PRO', price: '1.299', availability: 'https://schema.org/InStock' },
+          ],
+        },
+      });
+      const candidates = checkSchemaStock($, 'https://shop.example.de/laptop', 1299);
+      expect(candidates).toHaveLength(1);
+      expect(candidates[0].value).toBe('in_stock');
+    });
+  });
+
+  describe('enrichJsonLdOptionLabels', () => {
+    it('upgrades generic AggregateOffer labels using descriptive DOM labels, preferring custom-css over generic-css', () => {
+      const candidates: PriceCandidate[] = [
+        { price: 1049, currency: 'AUD', method: 'json-ld', confidence: 0.95, context: 'Base / starting option' },
+        { price: 1249, currency: 'AUD', method: 'json-ld', confidence: 0.95, context: 'Upgraded / top option' },
+        { price: 1049, currency: 'AUD', method: 'generic-css', confidence: 0.6, context: 'Entry model' },
+        { price: 1049, currency: 'AUD', method: 'custom-css', confidence: 0.9, context: '256GB Storage' },
+        { price: 1249, currency: 'AUD', method: 'generic-css', confidence: 0.6, context: '512GB Storage' },
+      ];
+
+      const enriched = enrichJsonLdOptionLabels(candidates);
+      expect(enriched[0].context).toBe('256GB Storage');
+      expect(enriched[1].context).toBe('512GB Storage');
+    });
+
+    it('ignores raw price-only DOM substrings', () => {
+      const candidates: PriceCandidate[] = [
+        { price: 1049, currency: 'AUD', method: 'json-ld', confidence: 0.95, context: 'Base / starting option' },
+        { price: 1249, currency: 'AUD', method: 'json-ld', confidence: 0.95, context: 'Upgraded / top option' },
+        { price: 1049, currency: 'AUD', method: 'custom-css', confidence: 0.9, context: '$1,049.00' },
+        { price: 1249, currency: 'AUD', method: 'custom-css', confidence: 0.9, context: 'A$1,249.00' },
+        { price: 1049, currency: 'AUD', method: 'generic-css', confidence: 0.6, context: 'AUD 1,049' },
+      ];
+
+      const enriched = enrichJsonLdOptionLabels(candidates);
+      expect(enriched[0].context).toBe('Base / starting option');
+      expect(enriched[1].context).toBe('Upgraded / top option');
+    });
+
+    it('does not overwrite existing specific JSON-LD offer names', () => {
+      const candidates: PriceCandidate[] = [
+        { price: 2897, currency: 'AUD', method: 'json-ld', confidence: 0.95, context: '16GB / 256GB Platinum' },
+        { price: 3299, currency: 'AUD', method: 'json-ld', confidence: 0.95, context: '16GB / 512GB Platinum' },
+        { price: 3299, currency: 'AUD', method: 'custom-css', confidence: 0.9, context: 'Generic DOM Label' },
+      ];
+
+      const enriched = enrichJsonLdOptionLabels(candidates);
+      expect(enriched[0].context).toBe('16GB / 256GB Platinum');
+      expect(enriched[1].context).toBe('16GB / 512GB Platinum');
+    });
+
+    it('leaves single-price json-ld candidates untouched', () => {
+      const candidates: PriceCandidate[] = [
+        { price: 1049, currency: 'AUD', method: 'json-ld', confidence: 0.95 },
+        { price: 1049, currency: 'AUD', method: 'custom-css', confidence: 0.9, context: '256GB Storage' },
+      ];
+
+      const enriched = enrichJsonLdOptionLabels(candidates);
+      expect(enriched[0].context).toBeUndefined();
     });
   });
 });

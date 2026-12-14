@@ -35,10 +35,30 @@ export function getModalTitle(reviewReason: string | undefined, uniqueCandidateC
   return uniqueCandidateCount > 1 ? 'Multiple Prices Found' : 'Confirm Price';
 }
 
-export function prepareModalCandidates<T extends ModalPriceCandidate>(candidates: T[]): T[] {
+function isRegexSelector(c: ModalPriceCandidate): boolean {
+  if (c.method === 'custom-regex') return true;
+  const sel = c.selector || '';
+  return sel.startsWith('regex:') || (sel.startsWith('~') && sel.endsWith('~'));
+}
+
+export function prepareModalCandidates<T extends ModalPriceCandidate>(
+  candidates: T[],
+  reviewReason?: string
+): T[] {
+  const isMultiOption = reviewReason === 'multiple_options';
   const sorted = [...candidates].sort((a, b) => {
     const tierA = METHOD_TIERS[a.method] ?? 99;
     const tierB = METHOD_TIERS[b.method] ?? 99;
+
+    if (isMultiOption) {
+      const regexA = isRegexSelector(a);
+      const regexB = isRegexSelector(b);
+      if (regexA !== regexB) return regexA ? 1 : -1;
+      if (b.confidence !== a.confidence) return b.confidence - a.confidence;
+      if (tierA !== tierB) return tierA - tierB;
+      return a.price - b.price;
+    }
+
     if (tierA !== tierB) return tierA - tierB;
     if (b.confidence !== a.confidence) return b.confidence - a.confidence;
     return a.price - b.price;

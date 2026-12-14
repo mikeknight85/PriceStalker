@@ -91,7 +91,10 @@ const PriceSelectionModal: React.FC<PriceSelectionModalProps> = ({
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   // Method tier + confidence hybrid sort, ascending price tie-break, and (price, tier) deduplication
-  const uniqueCandidates = useMemo(() => prepareModalCandidates(candidates), [candidates]);
+  const uniqueCandidates = useMemo(
+    () => prepareModalCandidates(candidates, reviewReason),
+    [candidates, reviewReason]
+  );
 
   // Zone A: Price Context summary extraction
   const priceContext = useMemo(() => {

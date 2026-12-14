@@ -29,12 +29,11 @@ function cleanDomContextText(raw: string | undefined, matchedVal: string): strin
 
 function extractElementDomContext(
   $: CheerioAPI,
-  el: any,
+  $el: ReturnType<CheerioAPI>,
   matched: ReturnType<CheerioAPI>,
   matchedSelector: string,
   val: string
 ): string | undefined {
-  const $el = $(el);
 
   for (const attr of CONTEXT_ATTRS) {
     const cleaned = cleanDomContextText($el.attr(attr), val);
@@ -46,10 +45,13 @@ function extractElementDomContext(
   let container: ReturnType<CheerioAPI> | null = null;
   let current = $el.parent();
   for (let depth = 0; depth < 3 && current.length > 0; depth++) {
-    const tagName = (current[0] as any)?.tagName?.toLowerCase() || '';
+    const containerNode = current[0];
+    const tagName =
+      containerNode && 'tagName' in containerNode && typeof containerNode.tagName === 'string'
+        ? containerNode.tagName.toLowerCase()
+        : '';
     if (STOP_TAGS.has(tagName)) break;
 
-    const containerNode = current[0];
     const matchCount = matched.filter((_, m) => m === containerNode || $.contains(containerNode, m)).length;
     if (matchCount > 1) break;
 
@@ -176,7 +178,7 @@ export function evaluateSelector(
 
   // Default: CSS (Cheerio)
   const matched = $(parsed.realSelector);
-  const hasMultipleMatches = matched.length > 1;
+  const hasMultipleMatches = matched.length > 1 && matched.length <= 60;
   matched.each((_, el) => {
     let val: string | null = null;
     if (parsed.method === 'attr' && parsed.attribute) {
@@ -193,7 +195,7 @@ export function evaluateSelector(
       const modified = applyModifier({ value: val }, parsed);
       if (modified) {
         if (hasMultipleMatches) {
-          const domContext = extractElementDomContext($, el, matched, parsed.realSelector, val);
+          const domContext = extractElementDomContext($, $(el), matched, parsed.realSelector, val);
           if (domContext) {
             modified.domContext = domContext;
           }
