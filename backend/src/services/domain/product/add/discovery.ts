@@ -1,10 +1,11 @@
 import { productRepository } from '../../../../models';
 import { scrapeProductWithVoting } from '../../../scraper';
+import { hasMultiplePriceOptions } from '../../../scraper/arbitrators/multi-option';
 import { productPersistenceService } from '../ProductPersistenceService';
 import { sanitizeProductName } from '../utils';
 import { assertUrlIsSafe } from '../../../../utils/system/url-safety';
 import { FALLBACK_REFRESH_INTERVAL_SECONDS } from '../../../../utils/system/check-interval';
-import type { ScrapeFailureReason } from '../../../../types/scraper';
+import type { ReviewReason, ScrapeFailureReason } from '../../../../types/scraper';
 
 /**
  * Turns the scrape's failure reason into something the person adding the
@@ -53,10 +54,11 @@ export class ProductDiscoveryService {
     }
 
     const requiresCurrencyReview = Boolean(scrapedData.price && !scrapedData.price.currency);
+    const hasMultipleOptions = hasMultiplePriceOptions(scrapedData.priceCandidates || [], scrapedData.selectedMethod);
 
     // AUTO-TRACK: Consensus is clear (either we have a price, or it's out of stock / pre-order).
-    // A numeric price without a known currency must be confirmed manually.
-    if (!requiresCurrencyReview && scrapedData.needsReview === false && (scrapedData.price || scrapedData.stockStatus === 'out_of_stock' || scrapedData.stockStatus === 'pre_order')) {
+    // A numeric price without a known currency or multi-option product page must be confirmed manually.
+    if (!requiresCurrencyReview && !hasMultipleOptions && scrapedData.needsReview === false && (scrapedData.price || scrapedData.stockStatus === 'out_of_stock' || scrapedData.stockStatus === 'pre_order')) {
       const product = await productRepository.create(
         userId,
         url,
@@ -107,13 +109,24 @@ export class ProductDiscoveryService {
       });
     }
 
+    let reviewReason: ReviewReason;
+    if (requiresCurrencyReview) {
+      reviewReason = scrapedData.reviewReason || 'missing_currency';
+    } else if (scrapedData.reviewReason === 'oos_guardrail' || scrapedData.reviewReason === 'ai_correction') {
+      reviewReason = scrapedData.reviewReason;
+    } else if (hasMultipleOptions) {
+      reviewReason = 'multiple_options';
+    } else {
+      reviewReason = scrapedData.reviewReason || 'first_scan';
+    }
+
     return {
       needsReview: true,
       name: scrapedData.name ? scrapedData.name.substring(0, 255) : null,
       imageUrl: scrapedData.imageUrl,
       stockStatus: scrapedData.stockStatus,
       priceCandidates: candidates,
-      reviewReason: scrapedData.reviewReason || 'first_scan',
+      reviewReason,
       url,
       category,
       html: scrapedData.html ? scrapedData.html.substring(0, 100_000) : null

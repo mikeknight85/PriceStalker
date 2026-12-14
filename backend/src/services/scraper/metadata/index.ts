@@ -20,10 +20,11 @@ export async function extractMetadata(
   domainConfig: RetailerConfig | undefined,
   extractionSteps: string[],
   result: ScrapedProductWithVoting,
-  pageUrl?: string | null
+  pageUrl?: string | null,
+  anchorPrice?: number
 ): Promise<void> {
   // 1. Stock Status
-  await extractProductStock($, domainConfig, extractionSteps, result);
+  await extractProductStock($, domainConfig, extractionSteps, result, anchorPrice);
 
   // 2. Title (Name)
   await extractProductTitle($, domainConfig, extractionSteps, result);

@@ -117,7 +117,7 @@ describe('Scraper Pipeline Orchestration: Init & Extraction', () => {
 
       expect(currencyHint).toBe('USD');
       expect(localeHint).toBe('en-US');
-      expect(extractMetadata).toHaveBeenCalledWith($, undefined, extractionSteps, result, 'https://store.test/p');
+      expect(extractMetadata).toHaveBeenCalledWith($, undefined, extractionSteps, result, 'https://store.test/p', undefined);
     });
   });
 });

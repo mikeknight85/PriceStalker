@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Multi-option and variant product pages (such as `AggregateOffer` ranges and
+  multi-tier configurators) now prompt the price selection modal during product
+  onboarding with option context labels, anchor future scheduled refreshes to
+  the selected tier, and resolve JSON-LD variant stock against the anchored
+  option (#277).
+
 ### Fixed
 
 - A retailer's own price rule now outranks the page's JSON-LD price (#308,

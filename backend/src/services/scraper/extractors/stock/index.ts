@@ -22,7 +22,8 @@ export async function extractStock(
   extractionSteps: string[] = [],
   globalStockSelectors?: string[],
   html: string = '',
-  targetUrl?: string
+  targetUrl?: string,
+  anchorPrice?: number
 ): Promise<{ status: StockStatus; candidates: StockCandidate[] }> {
   const candidates: StockCandidate[] = [];
 
@@ -37,7 +38,7 @@ export async function extractStock(
   }
 
   // 3. Check schema.org availability and JSON-LD
-  const schemaCandidates = checkSchemaStock($, targetUrl);
+  const schemaCandidates = checkSchemaStock($, targetUrl, anchorPrice);
   candidates.push(...schemaCandidates);
 
   // 3b. Global System Stock Selectors (New Layer)

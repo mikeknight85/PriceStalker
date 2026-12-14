@@ -115,6 +115,7 @@ export async function scrapeProductWithVoting(
       domainConfig,
       currencyHint,
       localeHint,
+      anchorPrice,
       extractionSteps
     }, result);
     
@@ -219,6 +220,7 @@ export async function scrapeProductWithVoting(
           domainConfig,
           currencyHint,
           localeHint,
+          anchorPrice,
           extractionSteps
         }, result);
         currencyHint = reExtract.currencyHint;

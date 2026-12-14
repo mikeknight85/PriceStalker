@@ -46,6 +46,7 @@ export class ProductConfirmationService {
       userId, 
       {
         ...options,
+        needsReview: false,
         price: { price: selectedPrice, currency: selectedCurrency },
         memberPrice,
         originalPrice,

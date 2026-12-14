@@ -1,14 +1,24 @@
 import { CheerioAPI } from 'cheerio';
 import { StockStatus } from '../../../../types/scraper';
 import { StockCandidate } from './index';
+import { parsePrice } from '../../../../utils/scraping/priceParser';
+import { pricesMatch } from '../../arbitrators/utils';
 
 interface ExtractedOffer {
   value: StockStatus;
   url?: string;
   sku?: string;
   seller?: string;
+  price?: number;
   hasVariantIndicator: boolean;
   context: any;
+}
+
+function extractOfferNumericPrice(o: any): number | undefined {
+  const rawPrice = o?.price ?? o?.lowPrice;
+  if (rawPrice === undefined || rawPrice === null || rawPrice === '') return undefined;
+  const parsed = parsePrice(String(rawPrice));
+  return parsed && Number.isFinite(parsed.price) && parsed.price > 0 ? parsed.price : undefined;
 }
 
 function parseAvailability(val: any): StockStatus | null {
@@ -73,7 +83,7 @@ function matchesTargetUrl(offerUrl: string | undefined, offerSku: string | undef
 /**
  * Checks for stock status using schema.org availability metadata and JSON-LD offers.
  */
-export function checkSchemaStock($: CheerioAPI, targetUrl?: string): StockCandidate[] {
+export function checkSchemaStock($: CheerioAPI, targetUrl?: string, anchorPrice?: number): StockCandidate[] {
   const candidates: StockCandidate[] = [];
 
   // itemprop availability Check
@@ -145,6 +155,7 @@ export function checkSchemaStock($: CheerioAPI, targetUrl?: string): StockCandid
                   url: typeof o.url === 'string' ? o.url : undefined,
                   sku: typeof o.sku === 'string' || typeof o.sku === 'number' ? String(o.sku) : undefined,
                   seller,
+                  price: extractOfferNumericPrice(o),
                   hasVariantIndicator,
                   context: o.availability
                 });
@@ -193,6 +204,7 @@ export function checkSchemaStock($: CheerioAPI, targetUrl?: string): StockCandid
               url: typeof obj.url === 'string' ? obj.url : undefined,
               sku: typeof obj.sku === 'string' || typeof obj.sku === 'number' ? String(obj.sku) : undefined,
               seller,
+              price: extractOfferNumericPrice(obj),
               hasVariantIndicator,
               context: obj.availability
             });
@@ -239,17 +251,30 @@ export function checkSchemaStock($: CheerioAPI, targetUrl?: string): StockCandid
           // Multiple marketplace sellers: primary buybox offer (first offer) takes precedence
           resolvedOffer = jsonLdOffers[0];
         } else {
-          // 3. Same seller or no seller info: check if offers are product variants
-          const anyHasVariant = jsonLdOffers.some(o => o.hasVariantIndicator);
-          if (anyHasVariant) {
-            // Variant listing from the same retailer (e.g. Shopify sizes S, M, L):
-            // On a base product URL, any available variant means the product can be purchased.
-            const inStockVariant = jsonLdOffers.find(o => o.value === 'in_stock');
-            const preOrderVariant = jsonLdOffers.find(o => o.value === 'pre_order');
-            resolvedOffer = inStockVariant || preOrderVariant || jsonLdOffers[0];
+          // 3. Same seller or no seller info: if an anchor price is set, prefer
+          // offers matching the user's chosen tier/option first.
+          const hasAnchor = typeof anchorPrice === 'number' && Number.isFinite(anchorPrice) && anchorPrice > 0;
+          const anchorMatchedOffers = hasAnchor
+            ? jsonLdOffers.filter(o => o.price !== undefined && pricesMatch(o.price, anchorPrice))
+            : [];
+
+          if (anchorMatchedOffers.length > 0) {
+            const inStockMatch = anchorMatchedOffers.find(o => o.value === 'in_stock');
+            const preOrderMatch = anchorMatchedOffers.find(o => o.value === 'pre_order');
+            resolvedOffer = inStockMatch || preOrderMatch || anchorMatchedOffers[0];
           } else {
-            // Non-variant multi-offer: default to primary/buybox offer
-            resolvedOffer = jsonLdOffers[0];
+            // Check if offers are product variants
+            const anyHasVariant = jsonLdOffers.some(o => o.hasVariantIndicator);
+            if (anyHasVariant) {
+              // Variant listing from the same retailer (e.g. Shopify sizes S, M, L):
+              // On a base product URL, any available variant means the product can be purchased.
+              const inStockVariant = jsonLdOffers.find(o => o.value === 'in_stock');
+              const preOrderVariant = jsonLdOffers.find(o => o.value === 'pre_order');
+              resolvedOffer = inStockVariant || preOrderVariant || jsonLdOffers[0];
+            } else {
+              // Non-variant multi-offer: default to primary/buybox offer
+              resolvedOffer = jsonLdOffers[0];
+            }
           }
         }
       }

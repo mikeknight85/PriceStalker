@@ -15,6 +15,7 @@ export interface ExtractionOptions {
   domainConfig: RetailerConfig | null;
   currencyHint: string | null;
   localeHint: string;
+  anchorPrice?: number;
   extractionSteps: string[];
 }
 
@@ -22,7 +23,7 @@ export async function runExtractionPhase(
   options: ExtractionOptions,
   result: ScrapedProductWithVoting
 ): Promise<{ currencyHint: string | null; localeHint: string }> {
-  const { url, userId, html, $, domainConfig, extractionSteps } = options;
+  const { url, userId, html, $, domainConfig, anchorPrice, extractionSteps } = options;
   let { currencyHint, localeHint } = options;
 
   // Re-resolve locale and currency with HTML content
@@ -56,7 +57,7 @@ export async function runExtractionPhase(
   }
 
   // 1. Metadata (Name, Image, Stock) first
-  await extractMetadata($, domainConfig || undefined, extractionSteps, result, url);
+  await extractMetadata($, domainConfig || undefined, extractionSteps, result, url, anchorPrice);
 
   // 2. Extract Price Candidates
   extractionSteps.push(`HTML | Metadata | Length: ${html.length} chars`);

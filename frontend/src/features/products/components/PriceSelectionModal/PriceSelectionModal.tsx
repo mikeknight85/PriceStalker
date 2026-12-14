@@ -6,15 +6,14 @@ import './PriceSelectionModal.css';
 import Icon from '../../../../components/Icon';
 import { useQuery } from '@tanstack/react-query';
 import { currenciesQuery } from '../../../../api/queries';
+import {
+  REVIEW_REASON_COPY,
+  getModalTitle,
+  prepareModalCandidates,
+  type ModalPriceCandidate,
+} from './utils';
 
-export interface PriceCandidate {
-  price: number;
-  currency: string;
-  method: string;
-  context?: string;
-  confidence: number;
-  selector?: string;
-}
+export type PriceCandidate = ModalPriceCandidate;
 
 interface PriceSelectionModalProps {
   isOpen: boolean;
@@ -57,28 +56,6 @@ const METHOD_DESCRIPTIONS: Record<string, string> = {
   'pre-order-price': 'Price for item currently in pre-order',
 };
 
-const METHOD_TIERS: Record<string, number> = {
-  'deal-price': 1,
-  'member-price': 1,
-  'pre-order-price': 1,
-  'original-price': 1,
-  'custom-css': 2,
-  'custom-regex': 2,
-  'json-ld': 3,
-  'ai': 4,
-  'standard-css': 4,
-  'generic-css': 5,
-};
-
-const REVIEW_REASON_COPY: Record<string, string> = {
-  no_consensus: 'Our scrapers found multiple conflicting prices. Please confirm the correct price.',
-  missing_currency: 'We found a price but could not determine its currency. Please confirm the price and select its currency.',
-  ai_correction: 'Our AI suggested a different price from the raw layout. Please review and confirm.',
-  oos_guardrail: 'This item appears to be out of stock. Please confirm the last known price.',
-  manual_rescan: 'You requested a manual re-scan. Please verify the current price.',
-  first_scan: 'This is the first scan for this product. Please select the correct price to track.',
-};
-
 type PriceTypeFilter = 'all' | 'standard' | 'deal' | 'member' | 'rrp';
 
 const FILTER_METHODS: Record<PriceTypeFilter, string[]> = {
@@ -113,27 +90,8 @@ const PriceSelectionModal: React.FC<PriceSelectionModalProps> = ({
   const [warningMessage, setWarningMessage] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  // Method tier + confidence hybrid sort and (price, tier) deduplication
-  const uniqueCandidates = useMemo(() => {
-    const sorted = [...candidates].sort((a, b) => {
-      const tierA = METHOD_TIERS[a.method] ?? 99;
-      const tierB = METHOD_TIERS[b.method] ?? 99;
-      if (tierA !== tierB) return tierA - tierB;
-      return b.confidence - a.confidence;
-    });
-
-    const result: PriceCandidate[] = [];
-    const seen = new Set<string>();
-    for (const c of sorted) {
-      const tier = METHOD_TIERS[c.method] ?? 99;
-      const key = `${c.price.toFixed(2)}_${tier}`;
-      if (!seen.has(key)) {
-        seen.add(key);
-        result.push(c);
-      }
-    }
-    return result;
-  }, [candidates]);
+  // Method tier + confidence hybrid sort, ascending price tie-break, and (price, tier) deduplication
+  const uniqueCandidates = useMemo(() => prepareModalCandidates(candidates), [candidates]);
 
   // Zone A: Price Context summary extraction
   const priceContext = useMemo(() => {
@@ -236,7 +194,7 @@ const PriceSelectionModal: React.FC<PriceSelectionModalProps> = ({
       <div className="price-modal">
         <div className="price-modal-header">
           <h2 className="price-modal-title">
-            {uniqueCandidates.length > 1 ? 'Multiple Prices Found' : 'Confirm Price'}
+            {getModalTitle(reviewReason, uniqueCandidates.length)}
           </h2>
           <p className="price-modal-subtitle">
             {reviewReason && REVIEW_REASON_COPY[reviewReason]
@@ -383,12 +341,30 @@ const PriceSelectionModal: React.FC<PriceSelectionModalProps> = ({
                         {getConfidenceLabel(candidate.confidence)} confidence
                       </span>
                     </div>
-                    <div className="price-candidate-method">
-                      {METHOD_LABELS[candidate.method] || candidate.method}
-                    </div>
-                    <div className="price-candidate-context">
-                      {candidate.context || METHOD_DESCRIPTIONS[candidate.method] || 'No additional context'}
-                    </div>
+                    {candidate.context ? (
+                      <>
+                        <div className="price-candidate-option">
+                          {candidate.context}
+                        </div>
+                        <div className="price-candidate-method">
+                          {METHOD_LABELS[candidate.method] || candidate.method}
+                        </div>
+                        {METHOD_DESCRIPTIONS[candidate.method] && (
+                          <div className="price-candidate-context">
+                            {METHOD_DESCRIPTIONS[candidate.method]}
+                          </div>
+                        )}
+                      </>
+                    ) : (
+                      <>
+                        <div className="price-candidate-method">
+                          {METHOD_LABELS[candidate.method] || candidate.method}
+                        </div>
+                        <div className="price-candidate-context">
+                          {METHOD_DESCRIPTIONS[candidate.method] || 'No additional context'}
+                        </div>
+                      </>
+                    )}
                     {candidate.selector && (
                       <div className="candidate-selector-wrapper">
                         <code className="candidate-selector" title={candidate.selector}>
