@@ -41,10 +41,58 @@ function isProductNode(obj: any): boolean {
   return t === 'Product';
 }
 
+function isProductGroupNode(obj: any): boolean {
+  const t = obj?.['@type'];
+  if (Array.isArray(t)) return t.includes('ProductGroup');
+  return t === 'ProductGroup';
+}
+
 function formatJsonLdContext(raw: string): string | undefined {
   const normalized = raw.replace(/\s+/g, ' ').trim();
   if (!normalized) return undefined;
   return normalized.length > 80 ? normalized.substring(0, 80).trimEnd() : normalized;
+}
+
+function readSchemaAttrValue(val: unknown): string | undefined {
+  if (typeof val === 'string') return val.trim() || undefined;
+  if (typeof val === 'number' && Number.isFinite(val)) return String(val);
+  if (val && typeof val === 'object') {
+    const obj = val as Record<string, unknown>;
+    if (typeof obj.name === 'string' && obj.name.trim()) return obj.name.trim();
+    if (typeof obj.value === 'string' && obj.value.trim()) return obj.value.trim();
+    if (typeof obj.value === 'number' && Number.isFinite(obj.value)) return String(obj.value);
+  }
+  return undefined;
+}
+
+function buildVariantAttributeLabel(obj: Record<string, unknown>): string | undefined {
+  const parts: string[] = [];
+  const seen = new Set<string>();
+  const pushPart = (raw: string | undefined) => {
+    if (!raw || raw.length > 40) return;
+    const normalized = raw.replace(/\s+/g, ' ').trim();
+    if (!normalized) return;
+    const key = normalized.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    parts.push(normalized);
+  };
+
+  for (const prop of ['color', 'size', 'material', 'pattern']) {
+    pushPart(readSchemaAttrValue(obj[prop]));
+  }
+
+  if (obj.additionalProperty !== undefined) {
+    const props = Array.isArray(obj.additionalProperty) ? obj.additionalProperty : [obj.additionalProperty];
+    for (const entry of props) {
+      if (entry && typeof entry === 'object') {
+        pushPart(readSchemaAttrValue((entry as Record<string, unknown>).value));
+      }
+    }
+  }
+
+  if (parts.length === 0) return undefined;
+  return formatJsonLdContext(parts.slice(0, 4).join(' / '));
 }
 
 /**
@@ -67,20 +115,46 @@ export function extractJsonLdCandidates(
         depth = 0,
         inheritedCurrency?: string,
         parentProductName?: string,
-        isMultiOfferList = false
+        isMultiOfferList = false,
+        variantName?: string,
+        isVariantEntry = false
       ) => {
         if (!obj || typeof obj !== 'object' || depth > MAX_DEPTH) return;
 
         if (Array.isArray(obj)) {
-          obj.forEach(item => findData(item, depth + 1, inheritedCurrency, parentProductName, isMultiOfferList));
+          obj.forEach(item =>
+            findData(item, depth + 1, inheritedCurrency, parentProductName, isMultiOfferList, variantName, isVariantEntry)
+          );
           return;
         }
 
         const resolvedCurrency = normalizeJsonLdCurrency(obj.priceCurrency, inheritedCurrency || currencyHint);
         const productName =
-          isProductNode(obj) && typeof obj.name === 'string' && obj.name.trim()
+          (isProductGroupNode(obj) || (isProductNode(obj) && !isVariantEntry)) &&
+          typeof obj.name === 'string' &&
+          obj.name.trim()
             ? obj.name.trim()
             : parentProductName;
+
+        let currentVariantName = variantName;
+        if (isVariantEntry) {
+          if (typeof obj.name === 'string' && obj.name.trim()) {
+            const trimmedVariantName = obj.name.trim();
+            if (!productName || trimmedVariantName.toLowerCase() !== productName.toLowerCase()) {
+              currentVariantName = trimmedVariantName;
+            }
+          }
+          if (!currentVariantName) {
+            currentVariantName = buildVariantAttributeLabel(obj);
+          }
+        }
+
+        if (obj.hasVariant !== undefined) {
+          const variants = Array.isArray(obj.hasVariant) ? obj.hasVariant : [obj.hasVariant];
+          for (const variant of variants) {
+            findData(variant, depth + 1, resolvedCurrency, productName, false, undefined, true);
+          }
+        }
 
         // Walk child offers first so specific Offer names/SKUs take precedence
         // over synthetic AggregateOffer range labels during deduplication.
@@ -88,7 +162,7 @@ export function extractJsonLdCandidates(
           const offers = Array.isArray(obj.offers) ? obj.offers : [obj.offers];
           const multiOffers = offers.length > 1;
           for (const offer of offers) {
-            findData(offer, depth + 1, resolvedCurrency, productName, multiOffers);
+            findData(offer, depth + 1, resolvedCurrency, productName, multiOffers, currentVariantName, isVariantEntry);
           }
         }
 
@@ -108,7 +182,22 @@ export function extractJsonLdCandidates(
                   context = formatJsonLdContext(offerName);
                 }
               }
-              if (!context && isMultiOfferList && (typeof obj.sku === 'string' || typeof obj.sku === 'number')) {
+              if (
+                !context &&
+                !isProductNode(obj) &&
+                obj.itemOffered &&
+                typeof obj.itemOffered === 'object' &&
+                typeof obj.itemOffered.name === 'string'
+              ) {
+                const itemOfferedName = obj.itemOffered.name.trim();
+                if (itemOfferedName && (!productName || itemOfferedName.toLowerCase() !== productName.toLowerCase())) {
+                  context = formatJsonLdContext(itemOfferedName);
+                }
+              }
+              if (!context && currentVariantName) {
+                context = formatJsonLdContext(currentVariantName);
+              }
+              if (!context && (isMultiOfferList || isVariantEntry) && (typeof obj.sku === 'string' || typeof obj.sku === 'number')) {
                 const sku = String(obj.sku).trim();
                 if (sku) {
                   context = formatJsonLdContext(`SKU: ${sku}`);
@@ -178,7 +267,10 @@ export function extractJsonLdCandidates(
             if (specVal) {
               const specCurrency = normalizeJsonLdCurrency(spec.priceCurrency, resolvedCurrency);
               const isMember = !!spec.validForMemberTier;
-              const method = isMember ? 'member-price' : 'json-ld';
+              const priceType = typeof spec.priceType === 'string' ? spec.priceType.toLowerCase() : '';
+              const isOriginal =
+                priceType.includes('strikethroughprice') || priceType.includes('listprice');
+              const method = isMember ? 'member-price' : isOriginal ? 'original-price' : 'json-ld';
 
               const p = parsePrice(String(specVal), specCurrency, localeHint);
               if (p && p.price > 0) {
@@ -195,8 +287,8 @@ export function extractJsonLdCandidates(
 
         // Recurse into remaining child properties
         for (const key of Object.keys(obj)) {
-          if (key !== 'offers' && key !== 'priceSpecification') {
-            findData(obj[key], depth + 1, resolvedCurrency, productName, false);
+          if (key !== 'offers' && key !== 'priceSpecification' && key !== 'hasVariant') {
+            findData(obj[key], depth + 1, resolvedCurrency, productName, false, currentVariantName, isVariantEntry);
           }
         }
       };

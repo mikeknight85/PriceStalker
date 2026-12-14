@@ -158,6 +158,145 @@ describe('Issue #277: Multi-option and variant product selection', () => {
         context: 'SKU: EP2-9999',
       });
     });
+
+    it('extracts ProductGroup hasVariant names as option contexts (Apple iPad Pro pattern)', () => {
+      const $ = withJsonLd({
+        '@context': 'https://schema.org',
+        '@type': 'ProductGroup',
+        name: 'iPad Pro',
+        hasVariant: [
+          {
+            '@type': 'Product',
+            name: '11-inch iPad\u00a0Pro Wi-Fi + Cellular 256GB with standard glass — Space Black',
+            sku: 'ME2N4X/A',
+            offers: {
+              '@type': 'Offer',
+              priceCurrency: 'AUD',
+              price: 2349.0,
+              sku: 'ME2N4X/A',
+            },
+          },
+          {
+            '@type': 'Product',
+            name: '13-inch iPad Pro Wi-Fi 512GB with standard glass — Space Black',
+            sku: 'MDYL4X/A',
+            offers: {
+              '@type': 'Offer',
+              priceCurrency: 'AUD',
+              price: 2949.0,
+              sku: 'MDYL4X/A',
+            },
+          },
+          {
+            '@type': 'Product',
+            name: 'iPad Pro',
+            offers: {
+              '@type': 'Offer',
+              priceCurrency: 'AUD',
+              price: 3999.0,
+              sku: 'ME8D4X/A',
+            },
+          },
+        ],
+      });
+
+      const candidates = extractJsonLdCandidates($);
+      expect(candidates).toHaveLength(3);
+      expect(candidates.find(c => c.price === 2349)?.context).toBe(
+        '11-inch iPad Pro Wi-Fi + Cellular 256GB with standard glass — Space Black'
+      );
+      expect(candidates.find(c => c.price === 2949)?.context).toBe(
+        '13-inch iPad Pro Wi-Fi 512GB with standard glass — Space Black'
+      );
+      expect(candidates.find(c => c.price === 3999)?.context).toBe('SKU: ME8D4X/A');
+    });
+
+    it('synthesizes variant labels from color, size, and additionalProperty when hasVariant repeats base name', () => {
+      const $ = withJsonLd({
+        '@context': 'https://schema.org',
+        '@type': 'ProductGroup',
+        name: 'Running Shoe',
+        hasVariant: [
+          {
+            '@type': 'Product',
+            name: 'Running Shoe',
+            color: 'Black',
+            size: { '@type': 'SizeSpecification', name: '10' },
+            offers: { '@type': 'Offer', priceCurrency: 'AUD', price: 180 },
+          },
+          {
+            '@type': 'Product',
+            name: 'Running Shoe',
+            color: 'Space Black',
+            additionalProperty: [{ '@type': 'PropertyValue', name: 'Storage', value: '512GB' }],
+            offers: { '@type': 'Offer', priceCurrency: 'AUD', price: 220 },
+          },
+        ],
+      });
+
+      const candidates = extractJsonLdCandidates($);
+      expect(candidates.find(c => c.price === 180)?.context).toBe('Black / 10');
+      expect(candidates.find(c => c.price === 220)?.context).toBe('Space Black / 512GB');
+    });
+
+    it('uses Offer.itemOffered.name as option context when Offer.name is absent', () => {
+      const $ = withJsonLd({
+        '@context': 'https://schema.org',
+        '@type': 'Product',
+        name: 'Studio Display',
+        offers: [
+          {
+            '@type': 'Offer',
+            price: 2499,
+            priceCurrency: 'AUD',
+            itemOffered: { '@type': 'Product', name: 'Standard glass' },
+          },
+          {
+            '@type': 'Offer',
+            price: 2999,
+            priceCurrency: 'AUD',
+            itemOffered: { '@type': 'Product', name: 'Nano-texture glass' },
+          },
+        ],
+      });
+
+      const candidates = extractJsonLdCandidates($);
+      expect(candidates.find(c => c.price === 2499)?.context).toBe('Standard glass');
+      expect(candidates.find(c => c.price === 2999)?.context).toBe('Nano-texture glass');
+    });
+
+    it('maps StrikethroughPrice and ListPrice priceSpecification entries to original-price without triggering multi-option review', () => {
+      const $ = withJsonLd({
+        '@context': 'https://schema.org',
+        '@type': 'Product',
+        name: 'Discounted Headphones',
+        offers: {
+          '@type': 'Offer',
+          priceCurrency: 'USD',
+          priceSpecification: [
+            { '@type': 'UnitPriceSpecification', price: 199, priceCurrency: 'USD' },
+            {
+              '@type': 'UnitPriceSpecification',
+              price: 299,
+              priceCurrency: 'USD',
+              priceType: 'https://schema.org/StrikethroughPrice',
+            },
+            {
+              '@type': 'UnitPriceSpecification',
+              price: 319,
+              priceCurrency: 'USD',
+              priceType: 'https://schema.org/ListPrice',
+            },
+          ],
+        },
+      });
+
+      const candidates = extractJsonLdCandidates($);
+      expect(candidates.find(c => c.price === 199)?.method).toBe('json-ld');
+      expect(candidates.find(c => c.price === 299)?.method).toBe('original-price');
+      expect(candidates.find(c => c.price === 319)?.method).toBe('original-price');
+      expect(hasMultiplePriceOptions(candidates)).toBe(false);
+    });
   });
 
   describe('evaluatePriceSelectors DOM context', () => {
