@@ -297,6 +297,40 @@ describe('Issue #277: Multi-option and variant product selection', () => {
       expect(candidates.find(c => c.price === 319)?.method).toBe('original-price');
       expect(hasMultiplePriceOptions(candidates)).toBe(false);
     });
+
+    it('preserves ProductGroup hasVariant names on Offer.priceSpecification and ignores nested brand names', () => {
+      const $ = withJsonLd({
+        '@context': 'https://schema.org',
+        '@type': 'ProductGroup',
+        name: 'Mac Studio',
+        hasVariant: [
+          {
+            '@type': 'Product',
+            name: 'M4 Max / 36GB / 512GB',
+            brand: { '@type': 'Brand', name: 'Apple' },
+            offers: {
+              '@type': 'Offer',
+              priceCurrency: 'AUD',
+              priceSpecification: [{ '@type': 'UnitPriceSpecification', price: 3499, priceCurrency: 'AUD' }],
+            },
+          },
+          {
+            '@type': 'Product',
+            name: 'M3 Ultra / 96GB / 1TB',
+            brand: { '@type': 'Brand', name: 'Apple' },
+            offers: {
+              '@type': 'Offer',
+              priceCurrency: 'AUD',
+              priceSpecification: [{ '@type': 'UnitPriceSpecification', price: 6999, priceCurrency: 'AUD' }],
+            },
+          },
+        ],
+      });
+
+      const candidates = extractJsonLdCandidates($);
+      expect(candidates.find(c => c.price === 3499)?.context).toBe('M4 Max / 36GB / 512GB');
+      expect(candidates.find(c => c.price === 6999)?.context).toBe('M3 Ultra / 96GB / 1TB');
+    });
   });
 
   describe('evaluatePriceSelectors DOM context', () => {
@@ -710,6 +744,41 @@ describe('Issue #277: Multi-option and variant product selection', () => {
       expect(candidates).toHaveLength(1);
       expect(candidates[0].value).toBe('in_stock');
     });
+
+    it('inherits hasVariant Product.sku for variant stock and URL matching without breaking #169 flat Product rules', () => {
+      const $group = withJsonLd({
+        '@type': 'ProductGroup',
+        name: 'Widget',
+        hasVariant: [
+          {
+            '@type': 'Product',
+            sku: 'VAR-1',
+            offers: { '@type': 'Offer', price: 100, availability: 'https://schema.org/OutOfStock' },
+          },
+          {
+            '@type': 'Product',
+            sku: 'VAR-2',
+            offers: { '@type': 'Offer', price: 150, availability: 'https://schema.org/InStock' },
+          },
+        ],
+      });
+
+      // Unanchored base URL: any variant in stock -> in_stock
+      expect(checkSchemaStock($group, 'https://shop.example/widget')[0]?.value).toBe('in_stock');
+      // URL targeting ?sku=VAR-1 matches variant Product.sku -> out_of_stock
+      expect(checkSchemaStock($group, 'https://shop.example/widget?sku=VAR-1')[0]?.value).toBe('out_of_stock');
+
+      // #169 invariant: flat Product with top-level sku and non-variant offers must NOT inherit Product.sku
+      const $flat = withJsonLd({
+        '@type': 'Product',
+        sku: 'FLAT-1',
+        offers: [
+          { '@type': 'Offer', price: 100, itemCondition: 'https://schema.org/NewCondition', availability: 'https://schema.org/OutOfStock' },
+          { '@type': 'Offer', price: 80, itemCondition: 'https://schema.org/UsedCondition', availability: 'https://schema.org/InStock' },
+        ],
+      });
+      expect(checkSchemaStock($flat)[0]?.value).toBe('out_of_stock');
+    });
   });
 
   describe('enrichJsonLdOptionLabels', () => {
@@ -739,6 +808,20 @@ describe('Issue #277: Multi-option and variant product selection', () => {
       const enriched = enrichJsonLdOptionLabels(candidates);
       expect(enriched[0].context).toBe('Base / starting option');
       expect(enriched[1].context).toBe('Upgraded / top option');
+    });
+
+    it('rejects price-boilerplate DOM text and accepts non-Latin Unicode variant labels', () => {
+      const candidates: PriceCandidate[] = [
+        { price: 1049, currency: 'AUD', method: 'json-ld', confidence: 0.95, context: 'Base / starting option' },
+        { price: 1249, currency: 'AUD', method: 'json-ld', confidence: 0.95, context: 'Upgraded / top option' },
+        { price: 1049, currency: 'AUD', method: 'custom-css', confidence: 0.9, context: 'From $1,049.00' },
+        { price: 1049, currency: 'AUD', method: 'generic-css', confidence: 0.6, context: '$1,049 inc. GST' },
+        { price: 1249, currency: 'AUD', method: 'custom-css', confidence: 0.9, context: '256GB 日本語' },
+      ];
+
+      const enriched = enrichJsonLdOptionLabels(candidates);
+      expect(enriched[0].context).toBe('Base / starting option');
+      expect(enriched[1].context).toBe('256GB 日本語');
     });
 
     it('does not overwrite existing specific JSON-LD offer names', () => {

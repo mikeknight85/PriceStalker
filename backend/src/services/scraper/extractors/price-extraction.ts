@@ -95,6 +95,41 @@ function buildVariantAttributeLabel(obj: Record<string, unknown>): string | unde
   return formatJsonLdContext(parts.slice(0, 4).join(' / '));
 }
 
+function resolveOfferContext(
+  obj: any,
+  productName: string | undefined,
+  currentVariantName: string | undefined,
+  allowSkuFallback: boolean
+): string | undefined {
+  if (!isProductNode(obj) && typeof obj.name === 'string') {
+    const offerName = obj.name.trim();
+    if (offerName && (!productName || offerName.toLowerCase() !== productName.toLowerCase())) {
+      return formatJsonLdContext(offerName);
+    }
+  }
+  if (
+    !isProductNode(obj) &&
+    obj.itemOffered &&
+    typeof obj.itemOffered === 'object' &&
+    typeof obj.itemOffered.name === 'string'
+  ) {
+    const itemOfferedName = obj.itemOffered.name.trim();
+    if (itemOfferedName && (!productName || itemOfferedName.toLowerCase() !== productName.toLowerCase())) {
+      return formatJsonLdContext(itemOfferedName);
+    }
+  }
+  if (currentVariantName) {
+    return formatJsonLdContext(currentVariantName);
+  }
+  if (allowSkuFallback && (typeof obj.sku === 'string' || typeof obj.sku === 'number')) {
+    const sku = String(obj.sku).trim();
+    if (sku) {
+      return formatJsonLdContext(`SKU: ${sku}`);
+    }
+  }
+  return undefined;
+}
+
 /**
  * Extracts price candidates from JSON-LD metadata.
  */
@@ -137,7 +172,7 @@ export function extractJsonLdCandidates(
             : parentProductName;
 
         let currentVariantName = variantName;
-        if (isVariantEntry) {
+        if (isVariantEntry && isProductNode(obj)) {
           if (typeof obj.name === 'string' && obj.name.trim()) {
             const trimmedVariantName = obj.name.trim();
             if (!productName || trimmedVariantName.toLowerCase() !== productName.toLowerCase()) {
@@ -175,34 +210,12 @@ export function extractJsonLdCandidates(
           if (val !== undefined && val !== null && val !== '') {
             const p = parsePrice(String(val), resolvedCurrency, localeHint);
             if (p && p.price > 0) {
-              let context: string | undefined;
-              if (!isProductNode(obj) && typeof obj.name === 'string') {
-                const offerName = obj.name.trim();
-                if (offerName && (!productName || offerName.toLowerCase() !== productName.toLowerCase())) {
-                  context = formatJsonLdContext(offerName);
-                }
-              }
-              if (
-                !context &&
-                !isProductNode(obj) &&
-                obj.itemOffered &&
-                typeof obj.itemOffered === 'object' &&
-                typeof obj.itemOffered.name === 'string'
-              ) {
-                const itemOfferedName = obj.itemOffered.name.trim();
-                if (itemOfferedName && (!productName || itemOfferedName.toLowerCase() !== productName.toLowerCase())) {
-                  context = formatJsonLdContext(itemOfferedName);
-                }
-              }
-              if (!context && currentVariantName) {
-                context = formatJsonLdContext(currentVariantName);
-              }
-              if (!context && (isMultiOfferList || isVariantEntry) && (typeof obj.sku === 'string' || typeof obj.sku === 'number')) {
-                const sku = String(obj.sku).trim();
-                if (sku) {
-                  context = formatJsonLdContext(`SKU: ${sku}`);
-                }
-              }
+              const context = resolveOfferContext(
+                obj,
+                productName,
+                currentVariantName,
+                isMultiOfferList || isVariantEntry
+              );
 
               candidates.push({
                 price: p.price,
@@ -274,11 +287,21 @@ export function extractJsonLdCandidates(
 
               const p = parsePrice(String(specVal), specCurrency, localeHint);
               if (p && p.price > 0) {
+                const context =
+                  method === 'json-ld'
+                    ? resolveOfferContext(
+                        obj,
+                        productName,
+                        currentVariantName,
+                        isMultiOfferList || isVariantEntry
+                      )
+                    : undefined;
                 candidates.push({
                   price: p.price,
                   currency: specCurrency,
                   method,
                   confidence: 0.95,
+                  ...(context ? { context } : {}),
                 });
               }
             }
@@ -288,7 +311,7 @@ export function extractJsonLdCandidates(
         // Recurse into remaining child properties
         for (const key of Object.keys(obj)) {
           if (key !== 'offers' && key !== 'priceSpecification' && key !== 'hasVariant') {
-            findData(obj[key], depth + 1, resolvedCurrency, productName, false, currentVariantName, isVariantEntry);
+            findData(obj[key], depth + 1, resolvedCurrency, productName, false, undefined, false);
           }
         }
       };

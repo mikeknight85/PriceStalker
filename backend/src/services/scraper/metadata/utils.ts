@@ -39,7 +39,9 @@ export function findInJsonLd($: CheerioAPI, type: string, extractor: (obj: any) 
       const data = JSON.parse(content);
       const walk = (obj: any) => {
         if (!obj) return;
-        if (obj['@type'] === type) extractor(obj);
+        const objType = obj['@type'];
+        const matchesType = Array.isArray(objType) ? objType.includes(type) : objType === type;
+        if (matchesType) extractor(obj);
         if (obj['@graph']) {
           if (Array.isArray(obj['@graph'])) obj['@graph'].forEach(walk);
           else walk(obj['@graph']);

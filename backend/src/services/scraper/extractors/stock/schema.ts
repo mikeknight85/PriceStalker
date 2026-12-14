@@ -127,13 +127,33 @@ export function checkSchemaStock($: CheerioAPI, targetUrl?: string, anchorPrice?
        * limit, rather than everything (issue #166).
        */
       const MAX_DEPTH = 64;
-      const walk = (obj: any, depth = 0, inheritedCurrency?: string) => {
+      const walk = (
+        obj: any,
+        depth = 0,
+        inheritedCurrency?: string,
+        inheritedVariantSku?: string,
+        inVariantGroup = false
+      ) => {
         if (!obj || depth > MAX_DEPTH) return;
 
         const currentCurrency =
           typeof obj.priceCurrency === 'string' && obj.priceCurrency.trim()
             ? obj.priceCurrency.trim()
             : inheritedCurrency;
+
+        // Inherit SKU only when inside a ProductGroup > hasVariant entry (#169 invariant:
+        // flat non-variant Product.sku must not turn marketplace offers into variants).
+        const currentVariantSku =
+          inVariantGroup && (typeof obj.sku === 'string' || typeof obj.sku === 'number')
+            ? String(obj.sku)
+            : inheritedVariantSku;
+
+        if (obj.hasVariant !== undefined) {
+          const variants = Array.isArray(obj.hasVariant) ? obj.hasVariant : [obj.hasVariant];
+          for (const variant of variants) {
+            walk(variant, depth + 1, currentCurrency, undefined, true);
+          }
+        }
 
         if (obj.offers) {
           const offersList = Array.isArray(obj.offers) ? obj.offers : [obj.offers];
@@ -142,6 +162,10 @@ export function checkSchemaStock($: CheerioAPI, targetUrl?: string, anchorPrice?
               const status = parseAvailability(o.availability);
               if (status) {
                 const seller = extractSeller(o);
+                const offerSku =
+                  typeof o.sku === 'string' || typeof o.sku === 'number'
+                    ? String(o.sku)
+                    : currentVariantSku;
                 /*
                  * `itemCondition` is deliberately not a variant indicator. It appears on
                  * practically every marketplace offer -- NewCondition, UsedCondition,
@@ -153,16 +177,17 @@ export function checkSchemaStock($: CheerioAPI, targetUrl?: string, anchorPrice?
                  * `distinctSellers.size > 1` would have caught it, but only when both
                  * offers name a seller, and seller is the field sites most often omit.
                  *
-                 * `sku` and the `variant=`/`sku=` URL markers are the real signals.
+                 * `sku`, `hasVariant`, and the `variant=`/`sku=` URL markers are the real signals.
                  */
                 const hasVariantIndicator = Boolean(
-                  o.sku ||
+                  inVariantGroup ||
+                  offerSku ||
                   (typeof o.url === 'string' && (o.url.includes('variant=') || o.url.includes('sku=')))
                 );
                 jsonLdOffers.push({
                   value: status,
                   url: typeof o.url === 'string' ? o.url : undefined,
-                  sku: typeof o.sku === 'string' || typeof o.sku === 'number' ? String(o.sku) : undefined,
+                  sku: offerSku,
                   seller,
                   price: extractOfferNumericPrice(o, currentCurrency),
                   hasVariantIndicator,
@@ -184,13 +209,17 @@ export function checkSchemaStock($: CheerioAPI, targetUrl?: string, anchorPrice?
              * offers already processed on the parent are still not re-walked.
              */
             if (o && o.offers) {
-              walk(o, depth + 1, currentCurrency);
+              walk(o, depth + 1, currentCurrency, currentVariantSku, inVariantGroup);
             }
           }
         } else if (obj['@type'] === 'Offer' && obj.availability) {
           const status = parseAvailability(obj.availability);
           if (status) {
             const seller = extractSeller(obj);
+            const offerSku =
+              typeof obj.sku === 'string' || typeof obj.sku === 'number'
+                ? String(obj.sku)
+                : currentVariantSku;
             /*
              * `itemCondition` is deliberately not a variant indicator. It appears on
              * practically every marketplace offer -- NewCondition, UsedCondition,
@@ -202,16 +231,17 @@ export function checkSchemaStock($: CheerioAPI, targetUrl?: string, anchorPrice?
              * `distinctSellers.size > 1` would have caught it, but only when both
              * offers name a seller, and seller is the field sites most often omit.
              *
-             * `sku` and the `variant=`/`sku=` URL markers are the real signals.
+             * `sku`, `hasVariant`, and the `variant=`/`sku=` URL markers are the real signals.
              */
             const hasVariantIndicator = Boolean(
-              obj.sku ||
+              inVariantGroup ||
+              offerSku ||
               (typeof obj.url === 'string' && (obj.url.includes('variant=') || obj.url.includes('sku=')))
             );
             jsonLdOffers.push({
               value: status,
               url: typeof obj.url === 'string' ? obj.url : undefined,
-              sku: typeof obj.sku === 'string' || typeof obj.sku === 'number' ? String(obj.sku) : undefined,
+              sku: offerSku,
               seller,
               price: extractOfferNumericPrice(obj, currentCurrency),
               hasVariantIndicator,
@@ -224,11 +254,11 @@ export function checkSchemaStock($: CheerioAPI, targetUrl?: string, anchorPrice?
           if (Array.isArray(obj['@graph'])) obj['@graph'].forEach((n: any) => walk(n, depth + 1, currentCurrency));
           else walk(obj['@graph'], depth + 1, currentCurrency);
         } else if (Array.isArray(obj)) {
-          obj.forEach((n: any) => walk(n, depth + 1, currentCurrency));
+          obj.forEach((n: any) => walk(n, depth + 1, currentCurrency, currentVariantSku, inVariantGroup));
         } else if (typeof obj === 'object') {
           for (const [key, val] of Object.entries(obj)) {
-            // Skip descending into offers if we already processed them on the parent object
-            if (key !== 'offers') {
+            // Skip descending into offers/hasVariant if we already processed them on the parent object
+            if (key !== 'offers' && key !== 'hasVariant') {
               walk(val, depth + 1, currentCurrency);
             }
           }

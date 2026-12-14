@@ -183,8 +183,9 @@ function isDescriptiveDomLabel(context: string | undefined): boolean {
     .replace(/\b(?:AUD|USD|EUR|GBP|CAD|NZD|CHF|JPY|CNY|INR|SGD|HKD)\b/gi, '')
     .replace(/(?:AU|US|CA|NZ|SG|HK|A|C|S)\$/gi, '')
     .replace(/\bFr\./gi, '')
+    .replace(/\b(?:from|now|was|rrp|msrp|price|sale|only|starting|at|inc|incl|excl|gst|vat|tax|each|per|total|approx|save|off|your)\b/gi, '')
     .replace(/[\d\s.,$€£¥₹+\-–—/():]+/g, '');
-  return /[a-zA-Z]{2,}/.test(stripped);
+  return /\p{L}{2,}/u.test(stripped);
 }
 
 /**

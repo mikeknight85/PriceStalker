@@ -26,9 +26,12 @@ export async function extractProductTitle(
   let foundProductGroupName = false;
   findInJsonLd($, 'ProductGroup', (obj) => {
     const val = obj[jsonLdNameKey];
-    if (val && typeof val === 'string' && val.trim()) {
-      foundProductGroupName = true;
-      result.nameCandidates?.push({ value: val.trim(), method: 'json-ld', confidence: 1.0 });
+    if (val && typeof val === 'string') {
+      const trimmed = val.trim();
+      if (trimmed && !isGenericName(trimmed)) {
+        foundProductGroupName = true;
+        result.nameCandidates?.push({ value: trimmed, method: 'json-ld', confidence: 1.0 });
+      }
     }
   });
 
