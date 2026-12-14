@@ -2,6 +2,13 @@ import { type CheerioAPI } from 'cheerio';
 import { ExtractionCandidate } from '../../../types/scraper';
 import { parseSelector } from '../extractors/metadata';
 import { evaluateSelector } from '../core/engine';
+import {
+  IGNORED_SCHEMA_KEYS,
+  JSONLD_MAX_DEPTH,
+  hasSchemaType,
+  isIgnoredSchemaNode,
+  parseJsonLdScripts,
+} from '../extractors/jsonld-utils';
 
 /**
  * Extracts metadata using a list of selectors and a method label.
@@ -31,27 +38,42 @@ export function extractMetaWithCandidates(
 /**
  * Recursively searches JSON-LD object for a specific key and type.
  */
-export function findInJsonLd($: CheerioAPI, type: string, extractor: (obj: any) => void) {
-  $('script[type="application/ld+json"]').each((_, el) => {
-    try {
-      const content = $(el).html();
-      if (!content) return;
-      const data = JSON.parse(content);
-      const walk = (obj: any) => {
-        if (!obj) return;
-        if (obj['@type'] === type) extractor(obj);
-        if (obj['@graph']) {
-          if (Array.isArray(obj['@graph'])) obj['@graph'].forEach(walk);
-          else walk(obj['@graph']);
-        } else if (Array.isArray(obj)) {
-          obj.forEach(walk);
-        } else if (typeof obj === 'object') {
-          Object.values(obj).forEach(walk);
+export function findInJsonLd(
+  $: CheerioAPI,
+  type: string | ReadonlyArray<string>,
+  extractor: (obj: Record<string, unknown>) => void
+) {
+  const walk = (obj: unknown, depth = 0) => {
+    if (!obj || typeof obj !== 'object' || depth > JSONLD_MAX_DEPTH) return;
+    if (Array.isArray(obj)) {
+      obj.forEach(item => walk(item, depth + 1));
+      return;
+    }
+    if (isIgnoredSchemaNode(obj)) return;
+
+    const record = obj as Record<string, unknown>;
+    if (hasSchemaType(record, type)) {
+      extractor(record);
+    }
+
+    if (record['@graph']) {
+      if (Array.isArray(record['@graph'])) {
+        record['@graph'].forEach(item => walk(item, depth + 1));
+      } else {
+        walk(record['@graph'], depth + 1);
+      }
+    } else {
+      for (const [key, val] of Object.entries(record)) {
+        if (!IGNORED_SCHEMA_KEYS.has(key)) {
+          walk(val, depth + 1);
         }
-      };
-      walk(data);
-    } catch (e) {}
-  });
+      }
+    }
+  };
+
+  for (const data of parseJsonLdScripts($)) {
+    walk(data);
+  }
 }
 
 export function evaluateMetadataSelectors(

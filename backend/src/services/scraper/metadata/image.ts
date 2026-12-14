@@ -7,6 +7,7 @@ import { parseSelector } from '../extractors/metadata';
 import { extractByRegex } from '../extractors/price-extraction';
 import { resolveImageUrl } from './image-url';
 import { looksLikeRealImage, needsVerification } from './image-verify';
+import { resolveJsonLdPath } from '../extractors/jsonld-utils';
 
 export interface ImageDimensions {
   width: number;
@@ -227,26 +228,23 @@ export async function extractProductImage(
   const settings = await settingsCache.getAISettings();
   const resolvedImageKey = domainConfig?.jsonld_image_key || settings?.jsonld_image_key || 'image';
 
-  findInJsonLd($, 'Product', (obj) => {
-    // Support direct property, bracket notation (image[0]), and dot paths (image.url, image[0].contentUrl)
-    let imgVal: any;
-    if (obj[resolvedImageKey] !== undefined) {
-      imgVal = obj[resolvedImageKey];
-    } else {
-      const normalizedPath = resolvedImageKey.replace(/\[(\w+)\]/g, '.$1').replace(/^\./, '');
-      imgVal = normalizedPath.split('.').reduce((acc: any, part: string) => (acc && acc[part] !== undefined ? acc[part] : undefined), obj);
-    }
+  findInJsonLd($, ['ProductGroup', 'Product'], (obj) => {
+    const imgVal = resolveJsonLdPath(obj, resolvedImageKey);
 
     if (imgVal) {
-      let imageUrl: any = Array.isArray(imgVal) ? imgVal[0] : imgVal;
-      if (imageUrl && typeof imageUrl === 'object') {
-        imageUrl = imageUrl.contentUrl || imageUrl.url || null;
-      }
-      if (typeof imageUrl === 'string') {
-        // JSON-LD is the worst offender for directory-style and relative values.
-        const resolved = resolveImageUrl(imageUrl, pageUrl);
-        if (resolved) {
-          result.imageCandidates?.push({ value: resolved, method: 'json-ld', confidence: 0.99 });
+      const imgEntries = Array.isArray(imgVal) ? imgVal : [imgVal];
+      for (const entry of imgEntries) {
+        let imageUrl: unknown = entry;
+        if (imageUrl && typeof imageUrl === 'object' && !Array.isArray(imageUrl)) {
+          const imgObj = imageUrl as Record<string, unknown>;
+          imageUrl = imgObj.contentUrl || imgObj.url || null;
+        }
+        if (typeof imageUrl === 'string') {
+          // JSON-LD is the worst offender for directory-style and relative values.
+          const resolved = resolveImageUrl(imageUrl, pageUrl);
+          if (resolved) {
+            result.imageCandidates?.push({ value: resolved, method: 'json-ld', confidence: 0.99 });
+          }
         }
       }
     }
