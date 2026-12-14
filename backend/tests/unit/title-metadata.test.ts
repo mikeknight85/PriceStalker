@@ -40,4 +40,34 @@ describe('extractProductTitle Unit Tests', () => {
     await extractProductTitle($, domainConfig, steps, result);
     expect(result.name).toBe('Awesome Product');
   });
+
+  it('prefers ProductGroup.name over hasVariant[0].name in JSON-LD', async () => {
+    const html = `
+      <html>
+        <head>
+          <script type="application/ld+json">
+          {
+            "@context": "https://schema.org",
+            "@type": "ProductGroup",
+            "name": "iPad Pro",
+            "hasVariant": [
+              {
+                "@type": "Product",
+                "name": "13-inch iPad Pro Wi-Fi + Cellular 1TB with standard glass — Space Black"
+              }
+            ]
+          }
+          </script>
+        </head>
+        <body></body>
+      </html>
+    `;
+    const $ = cheerio.load(html);
+    const domainConfig = { domain: 'apple.com', name: 'Apple', retailer_name_selectors: [] } as any;
+    const result = { nameCandidates: [] } as unknown as ScrapedProductWithVoting;
+    const steps: string[] = [];
+
+    await extractProductTitle($, domainConfig, steps, result);
+    expect(result.name).toBe('iPad Pro');
+  });
 });
