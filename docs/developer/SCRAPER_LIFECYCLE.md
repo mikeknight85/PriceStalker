@@ -120,7 +120,7 @@ JSON-LD is not part of this cascade: it is a structured-data source, always eval
 - Checks the acquisition challenge and site-maintenance results after extraction.
 - **Success-first logic:** If extraction produced price candidates despite a challenge or maintenance signal, the signal is ignored for that scrape.
 - If a maintenance signal remains with no price candidates, metadata/stock extracted from the splash page is discarded (`stockStatus = 'unknown'`), retailer maintenance/auto-mapping/consensus/AI verification are skipped, and the scrape records transient `unavailableReason = 'site_maintenance'` (so monitoring is never paused).
-- Otherwise, flags the retailer configuration as blocked/under maintenance when a configured retailer is affected by a bot challenge.
+- Otherwise, if an unresolved bot challenge remains, extracted splash metadata/stock is discarded, Phases 4–6 are skipped, and the retailer configuration is flagged as `BLOCKED` when a configured retailer is affected.
 - A page-unavailable error is handled by the top-level orchestration and becomes `stockStatus = not_available`; it does not pass through retailer maintenance handling.
 
 ---

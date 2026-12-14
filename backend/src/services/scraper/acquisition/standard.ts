@@ -192,7 +192,13 @@ function handleAxiosError(err: any, url: string, extractionSteps: string[], requ
         if (detectErr instanceof BotChallengeError) throw detectErr;
       }
     }
-    const detail = maintenance ? `${maintenance} (HTTP ${status})` : `HTTP ${status} Service Unavailable`;
+    const statusLabels: Record<number, string> = {
+      502: 'Bad Gateway',
+      503: 'Service Unavailable',
+      504: 'Gateway Timeout',
+    };
+    const statusLabel = statusLabels[status] || 'Origin Server Error';
+    const detail = maintenance ? `${maintenance} (HTTP ${status})` : `HTTP ${status} ${statusLabel}`;
     extractionSteps.push(`Request | Maintenance | ${detail}`);
     throw new SiteMaintenanceError(detail);
   }

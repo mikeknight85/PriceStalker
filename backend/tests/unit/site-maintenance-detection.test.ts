@@ -190,8 +190,12 @@ describe('acquireStandardHtml & acquireHtml maintenance handling', () => {
     ).rejects.toThrow(BotChallengeError);
   });
 
-  it.each([502, 504])('throws SiteMaintenanceError on HTTP %s', async (status) => {
-    vi.mocked(axios.get).mockRejectedValue(httpStatusError(status, 'Bad Gateway'));
+  it.each([
+    [502, 'HTTP 502 Bad Gateway'],
+    [504, 'HTTP 504 Gateway Timeout'],
+    [522, 'HTTP 522 Origin Server Error'],
+  ])('throws SiteMaintenanceError on HTTP %s with accurate label', async (status, expectedMessage) => {
+    vi.mocked(axios.get).mockRejectedValue(httpStatusError(status, 'Error'));
     const steps: string[] = [];
 
     await expect(
@@ -200,7 +204,7 @@ describe('acquireStandardHtml & acquireHtml maintenance handling', () => {
         domain: 'example.com',
         extractionSteps: steps,
       })
-    ).rejects.toThrow(SiteMaintenanceError);
+    ).rejects.toThrow(expectedMessage);
   });
 
   it('throws SiteMaintenanceError instead of PageNotAvailableError when HTTP 404 serves a maintenance notice', async () => {

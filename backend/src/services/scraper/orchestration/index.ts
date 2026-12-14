@@ -260,31 +260,33 @@ export async function scrapeProductWithVoting(
       }
 
       // --- Phase 5: Consensus & Arbitration ---
-      await runConsensusPhase({
-        url,
-        html,
-        userId,
-        productId,
-        finalSkipAiExtraction: session.finalSkipAiExtraction,
-        anchorPrice,
-        // The caller's saved Troubleshoot Price choice. Declared here since the
-        // voting modal shipped and never forwarded, so it decided nothing
-        // (issue #159).
-        preferredMethod,
-        extractionSteps
-      }, result);
+      if (!challenge) {
+        await runConsensusPhase({
+          url,
+          html,
+          userId,
+          productId,
+          finalSkipAiExtraction: session.finalSkipAiExtraction,
+          anchorPrice,
+          // The caller's saved Troubleshoot Price choice. Declared here since the
+          // voting modal shipped and never forwarded, so it decided nothing
+          // (issue #159).
+          preferredMethod,
+          extractionSteps
+        }, result);
 
-      await handleRestoreStatus(result, domainConfig, !!overrideConfig, challenge, extractionSteps);
+        await handleRestoreStatus(result, domainConfig, !!overrideConfig, challenge, extractionSteps);
 
-      // --- Phase 6: AI Verification ---
-      await runVerificationPhase({
-        url,
-        html,
-        userId,
-        productId,
-        finalSkipAiVerification: session.finalSkipAiVerification,
-        extractionSteps
-      }, result);
+        // --- Phase 6: AI Verification ---
+        await runVerificationPhase({
+          url,
+          html,
+          userId,
+          productId,
+          finalSkipAiVerification: session.finalSkipAiVerification,
+          extractionSteps
+        }, result);
+      }
     }
 
     result.html = html;

@@ -169,6 +169,7 @@ export async function acquireHtml(options: AcquisitionOptions): Promise<Acquisit
           extractionSteps.push(`Request | Maintenance | ${fallbackMaintenance} (via Fallback)`);
           return {
             ...fallbackResult,
+            learnedFlags: {},
             maintenanceReason: fallbackMaintenance,
             usedRemoteFallback: true
           };

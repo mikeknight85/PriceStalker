@@ -22,6 +22,10 @@ import type { ScrapedProductWithVoting } from '../../src/types/scraper';
 
 const challenge: { reason: string | null } = { reason: 'Akamai Behavioural Challenge' };
 const candidates: { push: boolean; pushMisleadingOos: boolean } = { push: false, pushMisleadingOos: false };
+const spies = vi.hoisted(() => ({
+  runConsensusPhase: vi.fn().mockResolvedValue(undefined),
+  runVerificationPhase: vi.fn().mockResolvedValue(undefined),
+}));
 
 vi.mock('../../src/services/scraper/orchestration/init', () => ({
   initScrapeSession: async () => ({
@@ -68,11 +72,11 @@ vi.mock('../../src/services/scraper/orchestration/extraction', () => ({
 }));
 
 vi.mock('../../src/services/scraper/orchestration/consensus', () => ({
-  runConsensusPhase: async () => {},
+  runConsensusPhase: spies.runConsensusPhase,
 }));
 
 vi.mock('../../src/services/scraper/orchestration/verification', () => ({
-  runVerificationPhase: async () => {},
+  runVerificationPhase: spies.runVerificationPhase,
 }));
 
 vi.mock('../../src/services/scraper/orchestration/maintenance', () => ({
@@ -92,6 +96,7 @@ async function scrape() {
 
 describe('a detected challenge records a reason the refresh path can read', () => {
   beforeEach(() => {
+    vi.clearAllMocks();
     challenge.reason = 'Akamai Behavioural Challenge';
     candidates.push = false;
     candidates.pushMisleadingOos = false;
@@ -141,5 +146,14 @@ describe('a detected challenge records a reason the refresh path can read', () =
     expect(result.imageUrl).toBeNull();
     expect(result.failureReason).toBe('bot_challenge');
     expect(result.unavailableReason).toBe('bot_or_challenge');
+    expect(spies.runConsensusPhase).not.toHaveBeenCalled();
+    expect(spies.runVerificationPhase).not.toHaveBeenCalled();
+  });
+
+  it('still runs consensus and verification when success-first clears the challenge', async () => {
+    candidates.push = true;
+    await scrape();
+    expect(spies.runConsensusPhase).toHaveBeenCalledTimes(1);
+    expect(spies.runVerificationPhase).toHaveBeenCalledTimes(1);
   });
 });
