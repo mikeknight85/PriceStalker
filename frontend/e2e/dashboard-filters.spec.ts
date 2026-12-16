@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { authenticatedUser, seedAuth } from './helpers';
 
 /**
  * The dashboard's tracking and stock filters, in both views (issues #246, #248).
@@ -8,16 +9,6 @@ import { expect, test } from '@playwright/test';
  * filter, so the dropdown moved and nothing happened. Only driving the real
  * controls against both views can catch that coming back.
  */
-
-const authenticatedUser = {
-  id: 1,
-  email: 'acceptance@example.test',
-  name: 'Acceptance User',
-  currency: 'USD',
-  locale: 'en-US',
-  is_admin: false,
-  categories: [],
-};
 
 function listing(overrides: Record<string, unknown>) {
   return {
@@ -112,10 +103,7 @@ test.beforeEach(async ({ page }) => {
     };
     await route.fulfill({ json: responses[path] ?? {} });
   });
-  await page.addInitScript((user) => {
-    localStorage.setItem('token', 'acceptance-token');
-    localStorage.setItem('user', JSON.stringify(user));
-  }, authenticatedUser);
+  await seedAuth(page);
 });
 
 const tracking = (page: import('@playwright/test').Page) =>

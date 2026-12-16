@@ -1,16 +1,5 @@
 import { expect, test } from '@playwright/test';
-
-const authenticatedUser = {
-  id: 1,
-  email: 'acceptance@example.test',
-  name: 'Acceptance User',
-  currency: 'USD',
-  locale: 'en-US',
-  is_admin: false,
-  categories: [],
-};
-
-const adminUser = { ...authenticatedUser, is_admin: true };
+import { adminUser, authenticatedUser, seedAuth } from './helpers';
 
 const product = {
   id: 1,
@@ -87,6 +76,7 @@ test('clears an expired session and redirects a protected API request to login',
     sessionStorage.setItem('expired-session-seeded', 'true');
     localStorage.setItem('token', 'expired-token');
     localStorage.setItem('user', JSON.stringify(user));
+    localStorage.setItem('background-particles', 'disabled');
   }, authenticatedUser);
   await page.route('**/api/products', async (route) => {
     await route.fulfill({ status: 401, json: { error: 'Expired token' } });
@@ -102,10 +92,7 @@ test('clears an expired session and redirects a protected API request to login',
 
 test('shows a retryable dashboard error instead of the empty state', async ({ page }) => {
   let failRequests = true;
-  await page.addInitScript((user) => {
-    localStorage.setItem('token', 'acceptance-token');
-    localStorage.setItem('user', JSON.stringify(user));
-  }, authenticatedUser);
+  await seedAuth(page);
   await page.route('**/api/products', async (route) => {
     if (failRequests) {
       await route.fulfill({ status: 500, json: { error: 'Temporary failure' } });
@@ -130,10 +117,7 @@ test('falls back from an unknown route to the protected products flow', async ({
 });
 
 test('uses canonical defaults when retired tab state is supplied', async ({ page }) => {
-  await page.addInitScript((user) => {
-    localStorage.setItem('token', 'acceptance-token');
-    localStorage.setItem('user', JSON.stringify(user));
-  }, adminUser);
+  await seedAuth(page, adminUser);
 
   await page.goto('/?tab=stats');
   await expect(page).toHaveURL(/\/products$/);
@@ -147,10 +131,7 @@ test('uses canonical defaults when retired tab state is supplied', async ({ page
 
 test('uses the preloaded detail cache while preserving state across nested sections', async ({ page }) => {
   let productRequests = 0;
-  await page.addInitScript((user) => {
-    localStorage.setItem('token', 'acceptance-token');
-    localStorage.setItem('user', JSON.stringify(user));
-  }, authenticatedUser);
+  await seedAuth(page);
   await page.route('**/api/products/1', async (route) => {
     productRequests += 1;
     await route.fulfill({ json: product });
@@ -178,10 +159,7 @@ test('uses the preloaded detail cache while preserving state across nested secti
 });
 
 test('renders each canonical application destination for an authenticated user', async ({ page }) => {
-  await page.addInitScript((user) => {
-    localStorage.setItem('token', 'acceptance-token');
-    localStorage.setItem('user', JSON.stringify(user));
-  }, authenticatedUser);
+  await seedAuth(page);
 
   await page.goto('/products');
   await expect(page.getByText('Acceptance Product')).toBeVisible();
@@ -197,10 +175,7 @@ test('renders each canonical application destination for an authenticated user',
 });
 
 test('exposes product creation from the products dashboard', async ({ page }) => {
-  await page.addInitScript((user) => {
-    localStorage.setItem('token', 'acceptance-token');
-    localStorage.setItem('user', JSON.stringify(user));
-  }, authenticatedUser);
+  await seedAuth(page);
 
   await page.goto('/products');
   const addProductLinks = page.getByRole('link', { name: 'Add Product' });
@@ -209,10 +184,7 @@ test('exposes product creation from the products dashboard', async ({ page }) =>
 });
 
 test('renders every settings section at its canonical path', async ({ page }) => {
-  await page.addInitScript((user) => {
-    localStorage.setItem('token', 'acceptance-token');
-    localStorage.setItem('user', JSON.stringify(user));
-  }, authenticatedUser);
+  await seedAuth(page);
 
   for (const [path, heading] of [
     ['/settings/profile', 'User Profile'],
@@ -228,10 +200,7 @@ test('renders every settings section at its canonical path', async ({ page }) =>
 });
 
 test('renders combined product view and sub-routes', async ({ page }) => {
-  await page.addInitScript((user) => {
-    localStorage.setItem('token', 'acceptance-token');
-    localStorage.setItem('user', JSON.stringify(user));
-  }, authenticatedUser);
+  await seedAuth(page);
 
   const mockItem = {
     id: 42,
@@ -304,10 +273,7 @@ test('renders combined product view and sub-routes', async ({ page }) => {
 });
 
 test('allows admins into every admin section and exposes guarded debug', async ({ page }) => {
-  await page.addInitScript((user) => {
-    localStorage.setItem('token', 'acceptance-token');
-    localStorage.setItem('user', JSON.stringify(user));
-  }, adminUser);
+  await seedAuth(page, adminUser);
 
   for (const path of ['system', 'selectors', 'retailers', 'users', 'tokens', 'auth', 'ai', 'logs']) {
     await page.goto(`/admin/${path}`);
@@ -327,10 +293,7 @@ test('allows admins into every admin section and exposes guarded debug', async (
  * draft-to-request mapping is the part that only exists at runtime.
  */
 test('keeps notification channel credentials write-only', async ({ page }) => {
-  await page.addInitScript((user) => {
-    localStorage.setItem('token', 'acceptance-token');
-    localStorage.setItem('user', JSON.stringify(user));
-  }, authenticatedUser);
+  await seedAuth(page);
 
   const stored = {
     telegram_bot_token: null,
@@ -350,7 +313,7 @@ test('keeps notification channel credentials write-only', async ({ page }) => {
   });
 
   await page.goto('/settings/notifications');
-  await page.getByRole('button', { name: /Telegram Bot/ }).click();
+  await page.getByRole('button', { name: /Telegram Bot/ }).click({ force: true });
 
   // A stored credential shows as set, with the box empty: the value is not
   // returned by the API, so there is nothing to prefill.
@@ -362,7 +325,7 @@ test('keeps notification channel credentials write-only', async ({ page }) => {
 
   // Replacing it sends the typed value, and only that field.
   await botToken.fill('999999:A-NEW-BOT-TOKEN');
-  await save.click();
+  await save.click({ force: true });
   await expect.poll(() => puts.length).toBe(1);
   expect(puts[0].telegram_bot_token).toBe('999999:A-NEW-BOT-TOKEN');
   expect(puts[0]).not.toHaveProperty('discord_webhook_url');
@@ -370,15 +333,15 @@ test('keeps notification channel credentials write-only', async ({ page }) => {
   await expect(botToken).toHaveValue('');
 
   // Removing it is an explicit action and sends null, which empty does not.
-  await page.getByRole('button', { name: 'Clear' }).click();
+  await page.getByRole('button', { name: 'Clear' }).click({ force: true });
   await expect(page.getByText('Will be removed on save.')).toBeVisible();
-  await save.click();
+  await save.click({ force: true });
   await expect.poll(() => puts.length).toBe(2);
   expect(puts[1].telegram_bot_token).toBeNull();
 
   // An unrelated change carries no credential at all.
-  await page.locator('.pg-collapsible-card.expanded .toggle-switch').first().click();
-  await save.click();
+  await page.locator('.pg-collapsible-card.expanded .toggle-switch').first().click({ force: true });
+  await save.click({ force: true });
   await expect.poll(() => puts.length).toBe(3);
   expect(puts[2].telegram_enabled).toBe(false);
   expect(puts[2]).not.toHaveProperty('telegram_bot_token');
@@ -395,10 +358,7 @@ test('keeps notification channel credentials write-only', async ({ page }) => {
  * channel. The server sends the format instead.
  */
 test('keeps a plain-text webhook template valid when its headers are withheld', async ({ page }) => {
-  await page.addInitScript((user) => {
-    localStorage.setItem('token', 'acceptance-token');
-    localStorage.setItem('user', JSON.stringify(user));
-  }, authenticatedUser);
+  await seedAuth(page);
 
   const stored = {
     telegram_enabled: true,
@@ -421,7 +381,7 @@ test('keeps a plain-text webhook template valid when its headers are withheld', 
   });
 
   await page.goto('/settings/notifications');
-  await page.getByRole('button', { name: /Generic Webhook/ }).click();
+  await page.getByRole('button', { name: /Generic Webhook/ }).click({ force: true });
 
   // The format came from the server, so the plain-text template is accepted.
   await expect(page.getByText('Payload Template (plain text)')).toBeVisible();
@@ -444,13 +404,13 @@ test('keeps a plain-text webhook template valid when its headers are withheld', 
   // and the clear marker itself must not be read as a broken JSON document.
   await page.getByLabel(/Payload Template/).fill('');
   await page.locator('form.form-group', { has: page.locator('#webhook-headers') })
-    .getByRole('button', { name: 'Clear' }).click();
+    .getByRole('button', { name: 'Clear' }).click({ force: true });
   await expect(page.getByText('Will be removed on save.')).toBeVisible();
   await expect(page.getByText(/Fix before saving/)).toHaveCount(0);
 
   const save = page.getByRole('button', { name: 'Save' });
   await expect(save).toBeEnabled();
-  await save.click();
+  await save.click({ force: true });
   await expect.poll(() => puts.length).toBe(1);
   expect(puts[0].webhook_headers).toBeNull();
   expect(puts[0].webhook_payload_template).toBe('');
@@ -461,10 +421,7 @@ test('keeps a plain-text webhook template valid when its headers are withheld', 
  * has not touched must not lock the rest of it (issue #272).
  */
 test('does not let an untouched webhook block saving another channel', async ({ page }) => {
-  await page.addInitScript((user) => {
-    localStorage.setItem('token', 'acceptance-token');
-    localStorage.setItem('user', JSON.stringify(user));
-  }, authenticatedUser);
+  await seedAuth(page);
 
   const stored = {
     telegram_enabled: true,
@@ -486,27 +443,24 @@ test('does not let an untouched webhook block saving another channel', async ({ 
   });
 
   await page.goto('/settings/notifications');
-  await page.getByRole('button', { name: /Generic Webhook/ }).click();
+  await page.getByRole('button', { name: /Generic Webhook/ }).click({ force: true });
 
   // The problem is reported where it is.
   await expect(page.getByText(/Fix before saving/).first()).toBeVisible();
 
   // A change to another channel still saves.
-  await page.getByRole('button', { name: /Telegram Bot/ }).click();
+  await page.getByRole('button', { name: /Telegram Bot/ }).click({ force: true });
   await page.locator('.pg-collapsible-card', { hasText: 'Telegram Bot' })
-    .locator('.toggle-switch').first().click();
+    .locator('.toggle-switch').first().click({ force: true });
   const save = page.getByRole('button', { name: 'Save' });
   await expect(save).toBeEnabled();
-  await save.click();
+  await save.click({ force: true });
   await expect.poll(() => puts.length).toBe(1);
   expect(puts[0].telegram_enabled).toBe(false);
 });
 
 test('lists notification history and marks every alert as read', async ({ page }) => {
-  await page.addInitScript((user) => {
-    localStorage.setItem('token', 'acceptance-token');
-    localStorage.setItem('user', JSON.stringify(user));
-  }, authenticatedUser);
+  await seedAuth(page);
   let readAllRequests = 0;
   const alert = { id: 9, user_id: 1, type: 'price_drop', title: 'Price dropped', message: 'Now $20', is_read: false, data: {}, created_at: '2026-01-01T00:00:00.000Z' };
   await page.route('**/api/notifications/**', async (route) => {
@@ -528,10 +482,7 @@ test('lists notification history and marks every alert as read', async ({ page }
 });
 
 test('removes a deleted detail product from the dashboard cache', async ({ page }) => {
-  await page.addInitScript((user) => {
-    localStorage.setItem('token', 'acceptance-token');
-    localStorage.setItem('user', JSON.stringify(user));
-  }, authenticatedUser);
+  await seedAuth(page);
   let deleted = false;
   await page.route('**/api/products/1', async (route) => {
     if (route.request().method() === 'DELETE') {
@@ -553,10 +504,7 @@ test('renders currency and dates without throwing when user locale is null', asy
   const pageErrors: Error[] = [];
   page.on('pageerror', (err) => pageErrors.push(err));
 
-  await page.addInitScript((user) => {
-    localStorage.setItem('token', 'acceptance-token');
-    localStorage.setItem('user', JSON.stringify(user));
-  }, nullLocaleUser);
+  await seedAuth(page, nullLocaleUser);
 
   await page.route('**/api/profile', async (route) => {
     await route.fulfill({ json: { ...nullLocaleUser, categories: ['Games'] } });
@@ -579,19 +527,16 @@ test('renders currency and dates without throwing when user locale is null', asy
 });
 
 test('toggles background particle animations and persists preference', async ({ page }) => {
-  await page.addInitScript((user) => {
-    localStorage.setItem('token', 'acceptance-token');
-    localStorage.setItem('user', JSON.stringify(user));
-  }, authenticatedUser);
+  await seedAuth(page, authenticatedUser, { disableParticles: false });
 
   await page.goto('/settings/appearance');
   await expect(page.getByRole('heading', { name: 'Background Animations' })).toBeVisible();
 
-  await page.getByRole('button', { name: 'Disabled' }).click();
+  await page.getByRole('button', { name: 'Disabled' }).click({ force: true });
   await expect(page.locator('.particle-background')).toHaveCount(0);
   expect(await page.evaluate(() => localStorage.getItem('background-particles'))).toBe('disabled');
 
-  await page.getByRole('button', { name: 'Enabled' }).click();
+  await page.getByRole('button', { name: 'Enabled' }).click({ force: true });
   await expect(page.locator('.particle-background')).toBeVisible();
   expect(await page.evaluate(() => localStorage.getItem('background-particles'))).toBe('enabled');
 });

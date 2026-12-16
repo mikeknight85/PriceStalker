@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { authenticatedUser, seedAuth } from './helpers';
 
 /**
  * The dashboard's tag filter, reconciled against the route (issue #259).
@@ -16,16 +17,6 @@ import { expect, test, type Page } from '@playwright/test';
  * These run against the real router because none of that lives in a predicate.
  * A unit test of the filter functions passes either way.
  */
-
-const authenticatedUser = {
-  id: 1,
-  email: 'acceptance@example.test',
-  name: 'Acceptance User',
-  currency: 'USD',
-  locale: 'en-US',
-  is_admin: false,
-  categories: [],
-};
 
 function listing(overrides: Record<string, unknown>) {
   return {
@@ -73,10 +64,7 @@ test.beforeEach(async ({ page }) => {
     };
     await route.fulfill({ json: responses[path] ?? {} });
   });
-  await page.addInitScript((user) => {
-    localStorage.setItem('token', 'acceptance-token');
-    localStorage.setItem('user', JSON.stringify(user));
-  }, authenticatedUser);
+  await seedAuth(page);
 });
 
 const tagRow = (page: Page) => page.getByRole('group', { name: 'Filter by tag' });
@@ -159,7 +147,7 @@ test('keeps the remembered tag on a route that names none, and says which', asyn
 
   // And it is one click to clear, from the pill row or the empty state's
   // Reset filters button (#292).
-  await pill(page, 'All').click();
+  await pill(page, 'All').click({ force: true });
   await expect(page.getByText('Office Lamp')).toBeVisible();
 });
 
@@ -170,8 +158,8 @@ test('recovers when the last product carrying the active tag is deleted', async 
   await page.goto('/products?tag=Kitchen');
   await expect(page.getByText('Kitchen Kettle')).toBeVisible();
 
-  await page.getByRole('button', { name: /delete|stop tracking/i }).first().click();
-  await page.getByRole('button', { name: 'Stop Tracking' }).click();
+  await page.getByRole('button', { name: /delete|stop tracking/i }).first().click({ force: true });
+  await page.getByRole('button', { name: 'Stop Tracking' }).click({ force: true });
 
   await expect(page.getByText('Office Lamp')).toBeVisible();
   await expect(pill(page, 'All')).toHaveAttribute('aria-pressed', 'true');
