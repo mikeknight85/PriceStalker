@@ -105,7 +105,11 @@ function getPreservedElements($: CheerioAPI, domainConfig?: Partial<RetailerConf
     ...(domainConfig?.member_price_selectors || []),
     ...(domainConfig?.image_selectors || []),
     ...(domainConfig?.stock_selectors || []),
-    ...(domainConfig?.pre_order_price_selectors || [])
+    ...(domainConfig?.pre_order_price_selectors || []),
+    ...(domainConfig?.variant_config?.dom?.elementSelector ? [domainConfig.variant_config.dom.elementSelector] : []),
+    ...(domainConfig?.variant_config?.json?.sourceType === 'css' && domainConfig.variant_config.json.source
+      ? [domainConfig.variant_config.json.source]
+      : [])
   ];
 
   // Add global selectors if they match high-confidence structural patterns

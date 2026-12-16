@@ -6,6 +6,7 @@ import { sanitizeProductName } from '../utils';
 import { assertUrlIsSafe } from '../../../../utils/system/url-safety';
 import { FALLBACK_REFRESH_INTERVAL_SECONDS } from '../../../../utils/system/check-interval';
 import type { ReviewReason, ScrapeFailureReason } from '../../../../types/scraper';
+import { buildVariantKey, formatVariantDisplayLabel, hasVariantTarget, type VariantTarget } from '../../../../types/variants';
 
 /**
  * Turns the scrape's failure reason into something the person adding the
@@ -28,6 +29,8 @@ function describeScrapeFailure(reason?: ScrapeFailureReason, detail?: string, us
       return 'AI auto-mapping could not find a usable price on this page, so no retailer configuration was saved. Add price selectors for this retailer under Admin -> Retailers, or use the Live Tester to work them out.';
     case 'browser_scraper_failed':
       return `The Browser Scraper failed to fetch the page${detail ? ` (${detail})` : ''}. Check the Browser Scraper container and settings in Admin -> System.`;
+    case 'no_variants_found':
+      return 'No variants could be found on this page using the retailer variant strategy. Check Admin -> Retailers -> Variant Tracking or try without a variant filter.';
     case 'no_price_found':
     default:
       return 'No price could be found on this page. If the price is rendered by JavaScript, enable the Browser Scraper for this retailer under Admin -> Retailers.';
@@ -38,7 +41,14 @@ export class ProductDiscoveryService {
   /**
    * Handles the "Auto-Track" vs "Review Required" logic for a new product.
    */
-  async initiateProductDiscovery(userId: number, url: string, category: string | null, refreshInterval?: number, existingItemId?: number) {
+  async initiateProductDiscovery(
+    userId: number,
+    url: string,
+    category: string | null,
+    refreshInterval?: number,
+    existingItemId?: number,
+    variantTarget?: VariantTarget
+  ) {
     // Any signed-in user reaches this with a URL of their choosing, and the
     // server then fetches it (issue #165). The lenient policy still allows a
     // shop on the user's own LAN -- a thing self-hosters legitimately track --
@@ -46,7 +56,17 @@ export class ProductDiscoveryService {
     // instance metadata endpoint lives and is never a shop.
     await assertUrlIsSafe(url, { policy: 'allow-private-lan' });
 
-    const scrapedData = await scrapeProductWithVoting(url, userId);
+    const scrapedData = await scrapeProductWithVoting(
+      url,
+      userId,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      variantTarget
+    );
 
     if (!scrapedData.price && scrapedData.stockStatus !== 'out_of_stock' && scrapedData.stockStatus !== 'pre_order') {
       const usedBrowserScraper = Boolean(scrapedData.learnedFlags?.use_browser_scraper);
@@ -54,7 +74,19 @@ export class ProductDiscoveryService {
     }
 
     const requiresCurrencyReview = Boolean(scrapedData.price && !scrapedData.price.currency);
-    const hasMultipleOptions = hasMultiplePriceOptions(scrapedData.priceCandidates || [], scrapedData.selectedMethod);
+    const variantMatched = hasVariantTarget(variantTarget) && scrapedData.variantResolution?.status === 'matched';
+    const hasMultipleOptions = variantMatched
+      ? false
+      : hasMultiplePriceOptions(scrapedData.priceCandidates || [], scrapedData.selectedMethod);
+
+    const variantPayload = hasVariantTarget(variantTarget)
+      ? {
+          variant_options: variantTarget?.variantOptions ?? null,
+          variant_id: variantTarget?.variantId ?? null,
+          variant_label: formatVariantDisplayLabel(variantTarget),
+          variant_key: buildVariantKey(variantTarget),
+        }
+      : undefined;
 
     // AUTO-TRACK: Consensus is clear (either we have a price, or it's out of stock / pre-order).
     // A numeric price without a known currency or multi-option product page must be confirmed manually.
@@ -68,7 +100,8 @@ export class ProductDiscoveryService {
         scrapedData.stockStatus as any,
         scrapedData.aiStatus || null,
         category,
-        existingItemId
+        existingItemId,
+        ...(variantPayload ? [variantPayload] : [])
       );
 
       await productPersistenceService.saveScrapeResult(product.id, userId, scrapedData, 'manual-add');
@@ -129,6 +162,9 @@ export class ProductDiscoveryService {
       reviewReason,
       url,
       category,
+      variant_options: variantPayload?.variant_options ?? null,
+      variant_id: variantPayload?.variant_id ?? null,
+      variant_label: variantPayload?.variant_label ?? null,
       html: scrapedData.html ? scrapedData.html.substring(0, 100_000) : null
     };
   }

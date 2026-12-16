@@ -187,4 +187,25 @@ describe.skipIf(!connectionString)('retailer_configs upsert parameter binding', 
       expect(row.re_auto_map).toBe(true);
     });
   });
+
+  describe('variant_config holds its own parameter slot ($62/$63)', () => {
+    it('stores, preserves, and clears variant_config independently', async () => {
+      const cfg = {
+        mode: 'dom',
+        dom: {
+          elementSelector: '.size-btn',
+          outOfStockRule: '[disabled]',
+        },
+      };
+
+      await upsert({ domain: DOMAIN, name: 'Param Binding', variant_config: cfg });
+      expect((await read()).variant_config).toEqual(cfg);
+
+      await upsert({ domain: DOMAIN, user_agent: 'PokeAgent/1.0' });
+      expect((await read()).variant_config).toEqual(cfg);
+
+      await upsert({ domain: DOMAIN, variant_config: null });
+      expect((await read()).variant_config).toBeNull();
+    });
+  });
 });

@@ -28,6 +28,10 @@ export interface Product {
   checking_paused: boolean;
   item_id?: number | null;
   is_primary?: boolean;
+  variant_options?: string[] | null;
+  variant_id?: string | null;
+  variant_label?: string | null;
+  variant_key?: string;
   created_at: Date;
 }
 

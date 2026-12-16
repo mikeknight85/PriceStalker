@@ -3,6 +3,7 @@ import { productPersistenceService } from '../ProductPersistenceService';
 import { sanitizeProductName } from '../utils';
 import { logger } from '../../../../utils/system/logger';
 import { FALLBACK_REFRESH_INTERVAL_SECONDS } from '../../../../utils/system/check-interval';
+import { buildVariantKey, formatVariantDisplayLabel, normalizeVariantOptions } from '../../../../types/variants';
 
 export class ProductConfirmationService {
   /**
@@ -29,6 +30,24 @@ export class ProductConfirmationService {
       throw err;
     }
 
+    const normalizedOptions = normalizeVariantOptions(options.variant_options);
+    const variantId = typeof options.variant_id === 'string' && options.variant_id.trim()
+      ? options.variant_id.trim()
+      : null;
+    const variantLabel = typeof options.variant_label === 'string' && options.variant_label.trim()
+      ? options.variant_label.trim()
+      : formatVariantDisplayLabel({ variantId, variantOptions: normalizedOptions });
+    const variantKey = options.variant_key ?? buildVariantKey({ variantId, variantOptions: normalizedOptions });
+
+    const variantPayload = variantKey
+      ? {
+          variant_options: normalizedOptions,
+          variant_id: variantId,
+          variant_label: variantLabel,
+          variant_key: variantKey,
+        }
+      : undefined;
+
     const product = await productRepository.create(
       userId,
       url,
@@ -38,7 +57,8 @@ export class ProductConfirmationService {
       (stockStatus || 'unknown') as any,
       'confirmed',
       category || null,
-      options.itemId ? Number(options.itemId) : undefined
+      options.itemId ? Number(options.itemId) : undefined,
+      ...(variantPayload ? [variantPayload] : [])
     );
 
     await productPersistenceService.saveScrapeResult(

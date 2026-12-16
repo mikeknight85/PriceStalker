@@ -151,6 +151,16 @@ router.post('/:id/detach', asyncHandler(async (req: AuthRequest, res: Response) 
   res.json(item);
 }, 'Product', 'Products', 'Failed to separate the store'));
 
+router.post('/discover-variants', asyncHandler(async (req: AuthRequest, res: Response) => {
+  const { url } = req.body ?? {};
+  if (!url || typeof url !== 'string') {
+    res.status(400).json({ error: 'URL is required' });
+    return;
+  }
+  const result = await productAddService.discoverVariants(req.userId!, url);
+  res.json(result);
+}, 'Product | Discover Variants', 'Products', 'Failed to discover variants'));
+
 router.post('/', asyncHandler(async (req: AuthRequest, res: Response) => {
   const { url } = req.body;
   const userId = req.userId!;

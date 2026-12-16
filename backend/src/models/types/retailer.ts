@@ -1,3 +1,5 @@
+import type { RetailerVariantConfig } from '../../types/variants';
+
 export interface RetailerConfig {
   id: number;
   domain: string;
@@ -36,6 +38,7 @@ export interface RetailerConfig {
   user_agent: string | null;
   referrer: string | null;
   custom_selectors: any;
+  variant_config?: RetailerVariantConfig | null;
   description: string | null;
   skip_denoising?: boolean;
   ai_selectors?: { price?: string[]; image?: string[] } | null;

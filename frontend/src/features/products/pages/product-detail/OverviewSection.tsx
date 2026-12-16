@@ -148,6 +148,11 @@ const OverviewSection: React.FC<OverviewSectionProps> = ({
                 handleSaveTags={state.handleSaveTags}
                 handleRefreshIntervalChange={state.handleRefreshIntervalChange}
                 availableTags={state.availableTags}
+                isEditingVariant={state.isEditingVariant}
+                setIsEditingVariant={state.setIsEditingVariant}
+                editVariant={state.editVariant}
+                setEditVariant={state.setEditVariant}
+                handleSaveVariant={state.handleSaveVariant}
                 isSaving={state.isSaving}
                 REFRESH_INTERVALS={REFRESH_INTERVALS}
               />

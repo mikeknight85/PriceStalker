@@ -1,0 +1,286 @@
+import * as cheerio from 'cheerio';
+import type { RetailerConfig } from '../../../../models/types';
+import type { StockStatus } from '../../../../types/scraper';
+import type { ExtractedVariant, JsonVariantConfig } from '../../../../types/variants';
+import { splitOptionTokens } from '../../../../types/variants';
+import { parsePrice } from '../../../../utils/scraping/priceParser';
+
+export interface AvailabilityPhrases {
+  pre: string[];
+  oos: string[];
+  is: string[];
+  member?: string[];
+}
+
+/**
+ * Traverses a JSON value using dot-separated path segments with `*` wildcard support
+ * for both arrays and plain objects (e.g. `options.*.value.*.label` or `attributes.*`).
+ */
+export function resolveDotPath(root: unknown, path?: string): unknown[] {
+  const trimmed = path?.trim();
+  if (!trimmed) {
+    return root === undefined ? [] : [root];
+  }
+
+  const segments = trimmed.split('.').filter(Boolean);
+  let current: unknown[] = [root];
+
+  for (const segment of segments) {
+    const next: unknown[] = [];
+    for (const node of current) {
+      if (node === null || node === undefined) continue;
+      if (segment === '*') {
+        if (Array.isArray(node)) {
+          next.push(...node);
+        } else if (typeof node === 'object') {
+          next.push(...Object.values(node as Record<string, unknown>));
+        }
+      } else if (Array.isArray(node)) {
+        const idx = Number(segment);
+        if (Number.isInteger(idx) && idx >= 0 && idx < node.length) {
+          next.push(node[idx]);
+        }
+      } else if (typeof node === 'object') {
+        const val = (node as Record<string, unknown>)[segment];
+        if (val !== undefined) {
+          next.push(val);
+        }
+      }
+    }
+    current = next;
+    if (current.length === 0) break;
+  }
+
+  return current;
+}
+
+function flattenScalars(values: unknown[]): string[] {
+  const out: string[] = [];
+  for (const val of values) {
+    if (val === null || val === undefined) continue;
+    if (Array.isArray(val)) {
+      out.push(...flattenScalars(val));
+    } else if (typeof val === 'string' || typeof val === 'number' || typeof val === 'boolean') {
+      const str = String(val).trim();
+      if (str) out.push(str);
+    }
+  }
+  return out;
+}
+
+function parseJsonAvailability(
+  rawValues: unknown[],
+  domainConfig?: Partial<RetailerConfig>,
+  phrases?: AvailabilityPhrases
+): StockStatus {
+  const prePhrases = (domainConfig?.pre_order_phrases?.length ? domainConfig.pre_order_phrases : phrases?.pre) || [];
+  const oosPhrases = (domainConfig?.out_of_stock_phrases?.length ? domainConfig.out_of_stock_phrases : phrases?.oos) || [];
+  const isPhrases = (domainConfig?.in_stock_phrases?.length ? domainConfig.in_stock_phrases : phrases?.is) || [];
+  const memberPhrases = (domainConfig?.member_only_phrases?.length ? domainConfig.member_only_phrases : phrases?.member) || [];
+
+  for (const val of rawValues) {
+    if (val === null || val === undefined) continue;
+    if (typeof val === 'boolean') {
+      return val ? 'in_stock' : 'out_of_stock';
+    }
+    if (typeof val === 'number' && Number.isFinite(val)) {
+      return val > 0 ? 'in_stock' : 'out_of_stock';
+    }
+    const str = String(val).trim();
+    if (!str) continue;
+
+    if (/^-?\d+(?:\.\d+)?$/.test(str)) {
+      return Number(str) > 0 ? 'in_stock' : 'out_of_stock';
+    }
+
+    const lower = str.toLowerCase();
+    if (lower === 'true') return 'in_stock';
+    if (lower === 'false') return 'out_of_stock';
+
+    // Schema.org availability URLs / tokens
+    if (lower.includes('outofstock') || lower.includes('discontinued') || lower.includes('soldout')) {
+      return 'out_of_stock';
+    }
+    if (lower.includes('preorder')) {
+      return 'pre_order';
+    }
+    if (
+      lower.endsWith('/instock') ||
+      lower.endsWith('/limitedavailability') ||
+      lower.endsWith('/onlineonly') ||
+      lower.includes('instock')
+    ) {
+      return 'in_stock';
+    }
+
+    // Retailer / global phrase rules (Member -> Pre-Order -> Out of Stock -> In Stock)
+    if (memberPhrases.some(p => lower.includes(p.toLowerCase()))) return 'member_only';
+    if (prePhrases.some(p => lower.includes(p.toLowerCase()))) return 'pre_order';
+    if (oosPhrases.some(p => lower.includes(p.toLowerCase()))) return 'out_of_stock';
+    if (isPhrases.some(p => lower.includes(p.toLowerCase()))) return 'in_stock';
+  }
+
+  return 'unknown';
+}
+
+function extractRawJsonString(html: string, config: JsonVariantConfig): string | null {
+  if (config.sourceType === 'raw') {
+    return html.trim() || null;
+  }
+
+  const source = config.source?.trim();
+  if (!source) return null;
+
+  if (config.sourceType === 'regex') {
+    try {
+      let pattern = source;
+      let flags = 's';
+      if (source.startsWith('/') && source.lastIndexOf('/') > 0) {
+        const lastSlash = source.lastIndexOf('/');
+        pattern = source.slice(1, lastSlash);
+        flags = source.slice(lastSlash + 1) || 's';
+      } else if (source.startsWith('~') && source.endsWith('~') && source.length > 2) {
+        pattern = source.slice(1, -1);
+      }
+      const regex = new RegExp(pattern, flags);
+      const match = regex.exec(html);
+      return match ? (match[1] || match[0]) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  // CSS selector (supports `selector|attr` and `selector::attr(attr)`)
+  try {
+    const $raw = cheerio.load(html);
+    let selector = source;
+    let attrName: string | undefined;
+
+    const attrFnMatch = source.match(/^(.*?)::attr\(([^)]+)\)\s*$/i);
+    if (attrFnMatch) {
+      selector = attrFnMatch[1].trim();
+      attrName = attrFnMatch[2].trim();
+    } else if (source.includes('|')) {
+      const pipeIdx = source.lastIndexOf('|');
+      const candidateAttr = source.slice(pipeIdx + 1).trim();
+      if (candidateAttr && !/[\s.#[\]>+~]/.test(candidateAttr)) {
+        selector = source.slice(0, pipeIdx).trim();
+        attrName = candidateAttr;
+      }
+    }
+
+    const $el = $raw(selector).first();
+    if ($el.length === 0) return null;
+
+    if (attrName) {
+      return $el.attr(attrName)?.trim() || null;
+    }
+    return ($el.html() || $el.text()).trim() || null;
+  } catch {
+    return null;
+  }
+}
+
+export function extractJsonVariants(
+  rawHtml: string,
+  config: JsonVariantConfig,
+  domainConfig?: Partial<RetailerConfig>,
+  phrases?: AvailabilityPhrases,
+  currencyHint?: string,
+  localeHint?: string
+): ExtractedVariant[] {
+  const jsonText = extractRawJsonString(rawHtml, config);
+  if (!jsonText) return [];
+
+  let payload: unknown;
+  try {
+    payload = JSON.parse(jsonText);
+  } catch {
+    return [];
+  }
+
+  const resolvedRoots = resolveDotPath(payload, config.variantsPath);
+  const items: unknown[] = [];
+  for (const r of resolvedRoots) {
+    if (Array.isArray(r)) {
+      items.push(...r);
+    } else if (r && typeof r === 'object') {
+      items.push(r);
+    }
+  }
+
+  if (items.length === 0) return [];
+
+  const variants: ExtractedVariant[] = [];
+  const divisor =
+    typeof config.priceDivisor === 'number' && Number.isFinite(config.priceDivisor) && config.priceDivisor > 0
+      ? config.priceDivisor
+      : 1;
+
+  for (const item of items) {
+    if (!item || typeof item !== 'object') continue;
+
+    const options: string[] = [];
+    const seenOpts = new Set<string>();
+    for (const optPath of config.optionPaths || []) {
+      const vals = flattenScalars(resolveDotPath(item, optPath));
+      for (const val of vals) {
+        for (const token of splitOptionTokens(val)) {
+          const key = token.toLowerCase();
+          if (!seenOpts.has(key)) {
+            seenOpts.add(key);
+            options.push(token);
+          }
+        }
+      }
+    }
+
+    const idValues = config.idPath ? flattenScalars(resolveDotPath(item, config.idPath)) : [];
+    const id = idValues[0] || undefined;
+
+    const label = options.length > 0 ? options.join(' / ') : id || '';
+    if (!label && !id) continue;
+
+    const availValues = config.availabilityPath ? resolveDotPath(item, config.availabilityPath) : [];
+    const stockStatus = parseJsonAvailability(availValues, domainConfig, phrases);
+
+    let price: number | null = null;
+    let currency: string | null = currencyHint || null;
+    if (config.pricePath) {
+      const priceVals = resolveDotPath(item, config.pricePath);
+      for (const pv of priceVals) {
+        if (typeof pv === 'number' && Number.isFinite(pv) && pv > 0) {
+          price = pv / divisor;
+          break;
+        }
+        if (typeof pv === 'string' && pv.trim()) {
+          if (/^\d+(?:\.\d+)?$/.test(pv.trim())) {
+            const num = Number(pv.trim());
+            if (Number.isFinite(num) && num > 0) {
+              price = num / divisor;
+              break;
+            }
+          }
+          const parsed = parsePrice(pv, currencyHint, localeHint);
+          if (parsed && parsed.price > 0) {
+            price = parsed.price / divisor;
+            currency = parsed.currency || currency;
+            break;
+          }
+        }
+      }
+    }
+
+    variants.push({
+      id,
+      label: label || id || 'Variant',
+      options,
+      stockStatus,
+      inStock: stockStatus === 'in_stock',
+      price,
+      currency,
+    });
+  }
+
+  return variants;
+}

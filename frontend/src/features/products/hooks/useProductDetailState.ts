@@ -12,6 +12,7 @@ import {
   PriceHistory, 
   NotificationSettings 
 } from '../../../types/api';
+import type { VariantSelectionValue } from '../components/VariantSelector';
 
 /** The range the Price History chart opens on. */
 const DEFAULT_HISTORY_DAYS = 30;
@@ -55,6 +56,12 @@ export function useProductDetailState(
   const [isEditingImage, setIsEditingImage] = useState(false);
   const [isAdvancedCollapsed, setIsAdvancedCollapsed] = useState(false);
   const [availableTags, setAvailableTags] = useState<string[]>([]);
+  const [isEditingVariant, setIsEditingVariant] = useState(false);
+  const [editVariant, setEditVariant] = useState<VariantSelectionValue>({
+    variant_options: null,
+    variant_id: null,
+    variant_label: null,
+  });
   
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
 
@@ -94,6 +101,11 @@ export function useProductDetailState(
     // `category` / `categories` are the wire names for tags -- see types/api.ts.
     setEditTags(productRes.category ? productRes.category.split(',').map((c: string) => c.trim()).filter(Boolean) : []);
     setEditImageUrl(productRes.image_url || '');
+    setEditVariant({
+      variant_options: Array.isArray(productRes.variant_options) ? productRes.variant_options : null,
+      variant_id: productRes.variant_id || null,
+      variant_label: productRes.variant_label || null,
+    });
     
     setAvailableTags(profileRes.categories || []);
 
@@ -156,6 +168,22 @@ export function useProductDetailState(
     setIsEditingTags(false);
     if (onUpdated) onUpdated(productId, { category: tagString });
   }, { onSuccessMessage: () => product?.name ? `${product.name} tags updated` : 'Tags updated', onErrorFallback: 'Failed to update tags' });
+
+  const handleSaveVariant = () => runSave(async () => {
+    if (!product) return;
+    const updated = await ProductService.update(productId, {
+      variant_options: editVariant.variant_options,
+      variant_id: editVariant.variant_id,
+      variant_label: editVariant.variant_label,
+    });
+    syncProductCaches(updated);
+    setProduct({ ...product, ...updated });
+    setIsEditingVariant(false);
+    if (onUpdated) onUpdated(productId, updated);
+  }, {
+    onSuccessMessage: () => product?.name ? `${product.name} variant updated` : 'Variant updated',
+    onErrorFallback: 'Failed to update variant',
+  });
 
   const handleAddTag = (e?: React.KeyboardEvent | React.FocusEvent) => {
     if (e && 'key' in e && e.key !== 'Enter' && e.key !== ',') return;
@@ -248,6 +276,11 @@ export function useProductDetailState(
     handleSaveName,
     handleSaveImage,
     handleSaveTags,
+    isEditingVariant,
+    setIsEditingVariant,
+    editVariant,
+    setEditVariant,
+    handleSaveVariant,
     handleAddTag,
     handleRemoveTag,
     handleSaveNotifications,

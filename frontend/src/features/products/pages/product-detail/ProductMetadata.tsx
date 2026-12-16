@@ -3,6 +3,7 @@ import { Link } from '@tanstack/react-router';
 import { useAuth } from '../../../auth';
 import { formatDate } from '../../../../utils/format';
 import { describeUnavailableReason, describeMonitoringState } from '../../../../utils/availability';
+import { VariantSelector, type VariantSelectionValue } from '../../components/VariantSelector';
 
 interface ProductMetadataProps {
   product: any;
@@ -17,6 +18,11 @@ interface ProductMetadataProps {
   handleSaveTags: () => Promise<void>;
   handleRefreshIntervalChange: (newInterval: number) => Promise<void>;
   availableTags: string[];
+  isEditingVariant?: boolean;
+  setIsEditingVariant?: (isEditing: boolean) => void;
+  editVariant?: VariantSelectionValue;
+  setEditVariant?: (val: VariantSelectionValue) => void;
+  handleSaveVariant?: () => Promise<void>;
   isSaving: boolean;
   REFRESH_INTERVALS: { value: number, label: string }[];
 }
@@ -33,10 +39,23 @@ const ProductMetadata: React.FC<ProductMetadataProps> = ({
   handleSaveTags,
   handleRefreshIntervalChange,
   availableTags,
+  isEditingVariant = false,
+  setIsEditingVariant,
+  editVariant,
+  setEditVariant,
+  handleSaveVariant,
   isSaving,
   REFRESH_INTERVALS,
 }) => {
   const { user } = useAuth();
+
+  const variantDisplay =
+    product.variant_label ||
+    (Array.isArray(product.variant_options) && product.variant_options.length > 0
+      ? product.variant_options.join(' / ')
+      : null) ||
+    product.variant_id ||
+    null;
 
   // A stalled product used to give no explanation at all: a user could not tell
   // whether they had paused it, the system had given up, or the retailer was
@@ -123,6 +142,67 @@ const ProductMetadata: React.FC<ProductMetadataProps> = ({
                 <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path>
               </svg>
             </button>
+          </div>
+        )}
+      </div>
+      <div className="product-detail-meta-item">
+        <span className="product-detail-meta-label">Tracked Variant</span>
+        {isEditingVariant && editVariant && setEditVariant && handleSaveVariant && setIsEditingVariant ? (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', width: '100%' }}>
+            <VariantSelector
+              url={product.url || ''}
+              value={editVariant}
+              onChange={setEditVariant}
+              userLocale={user?.locale}
+              disabled={isSaving}
+              compact
+            />
+            <div style={{ display: 'flex', gap: '0.35rem' }}>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={handleSaveVariant}
+                disabled={isSaving}
+                style={{ padding: '0.15rem 0.5rem', fontSize: '0.75rem' }}
+              >
+                {isSaving ? 'Verifying...' : 'Save'}
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => {
+                  setEditVariant({
+                    variant_options: Array.isArray(product.variant_options) ? product.variant_options : null,
+                    variant_id: product.variant_id || null,
+                    variant_label: product.variant_label || null,
+                  });
+                  setIsEditingVariant(false);
+                }}
+                disabled={isSaving}
+                style={{ padding: '0.15rem 0.5rem', fontSize: '0.75rem' }}
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+            <span className="product-detail-meta-value">
+              {variantDisplay || 'All variants (whole product)'}
+            </span>
+            {setIsEditingVariant && (
+              <button
+                type="button"
+                className="edit-title-btn"
+                onClick={() => setIsEditingVariant(true)}
+                aria-label="Edit tracked variant"
+              >
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path>
+                  <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path>
+                </svg>
+              </button>
+            )}
           </div>
         )}
       </div>

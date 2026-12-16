@@ -4,6 +4,8 @@ import { Link } from '@tanstack/react-router';
 import LoadingSpinner from '../../../../components/LoadingSpinner';
 import { ProductService } from '../../services/ProductService';
 import { SearchResult } from '../../../../types/api';
+import { VariantSelector, type VariantSelectionValue } from '../VariantSelector';
+import { useAuth } from '../../../auth';
 import './ProductForm.css';
 
 interface ProductFormProps {
@@ -12,7 +14,7 @@ interface ProductFormProps {
    * `category` field -- the UI-to-wire mapping lives in the dashboard state
    * hook and ProductService, not here. See the note in types/api.ts (#147).
    */
-  onSubmit: (url: string, refreshInterval: number, tags: string) => Promise<void | boolean>;
+  onSubmit: (url: string, refreshInterval: number, tags: string, variant?: VariantSelectionValue) => Promise<void | boolean>;
   availableTags?: string[];
 }
 
@@ -23,7 +25,14 @@ import { discoveryStatusQuery, productDefaultsQuery } from '../../../../api/quer
 import { snapToOfferedInterval } from '../../../../utils/refreshInterval';
 
 const ProductForm: React.FC<ProductFormProps> = ({ onSubmit, availableTags }) => {
+  const { user } = useAuth();
   const [url, setUrl] = useState('');
+  const [showVariantSection, setShowVariantSection] = useState(false);
+  const [variantSelection, setVariantSelection] = useState<VariantSelectionValue>({
+    variant_options: null,
+    variant_id: null,
+    variant_label: null,
+  });
   const [mode, setMode] = useState<'url' | 'search'>('url');
   const discoveryStatus = useQuery(discoveryStatusQuery());
   const isSearchEnabled = discoveryStatus.data?.enabled ?? false;
@@ -133,13 +142,15 @@ const ProductForm: React.FC<ProductFormProps> = ({ onSubmit, availableTags }) =>
       
       const tagString = finalTags.join(', ');
       
-      const result = await onSubmit(processedUrl, effectiveRefreshInterval, tagString);
+      const result = await onSubmit(processedUrl, effectiveRefreshInterval, tagString, variantSelection);
       
       if (result !== false) {
         setUrl('');
         setTags([]);
         setTagInput('');
         setRefreshInterval(null);
+        setVariantSelection({ variant_options: null, variant_id: null, variant_label: null });
+        setShowVariantSection(false);
       }
     } catch (err) {
       if (err instanceof Error) {
@@ -220,6 +231,25 @@ const ProductForm: React.FC<ProductFormProps> = ({ onSubmit, availableTags }) =>
                 required
                 style={{ width: '100%' }}
               />
+            </div>
+
+            <div className="mb-4">
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => setShowVariantSection(prev => !prev)}
+                style={{ fontSize: '0.8rem', marginBottom: showVariantSection ? '0.65rem' : 0 }}
+              >
+                {showVariantSection ? 'Hide variant options' : 'Track specific variant (optional)'}
+              </button>
+              {showVariantSection && (
+                <VariantSelector
+                  url={url}
+                  value={variantSelection}
+                  onChange={setVariantSelection}
+                  userLocale={user?.locale}
+                />
+              )}
             </div>
 
             <div className="product-form-row">

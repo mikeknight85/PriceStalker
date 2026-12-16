@@ -62,6 +62,9 @@ export interface Product {
   price_change_7d?: number | null;
   min_price?: number | null;
   retailer_name?: string | null;
+  variant_options?: string[] | null;
+  variant_id?: string | null;
+  variant_label?: string | null;
 }
 
 export interface ProductWithStats extends Product {
@@ -102,6 +105,9 @@ export interface PriceReviewResponse {
   url: string;
   /** Comma-separated tags. Wire name only -- see the note at the top. */
   category?: string | null;
+  variant_options?: string[] | null;
+  variant_id?: string | null;
+  variant_label?: string | null;
   html?: string | null;
 }
 
@@ -256,6 +262,45 @@ export interface NotificationSettings {
   webhook_sends_plain_text: boolean;
 }
 
+export type VariantExtractionMode = 'schema' | 'json' | 'dom';
+
+export type JsonVariantSourceType = 'css' | 'regex' | 'raw';
+
+export interface JsonVariantConfig {
+  sourceType: JsonVariantSourceType;
+  source?: string;
+  variantsPath?: string;
+  optionPaths: string[];
+  availabilityPath: string;
+  pricePath?: string;
+  priceDivisor?: number;
+  idPath?: string;
+}
+
+export interface DomVariantConfig {
+  elementSelector: string;
+  labelSelector?: string;
+  outOfStockRule: string;
+  priceSelector?: string;
+  idSelector?: string;
+}
+
+export interface RetailerVariantConfig {
+  mode: VariantExtractionMode;
+  json?: JsonVariantConfig;
+  dom?: DomVariantConfig;
+}
+
+export interface DiscoveredVariant {
+  id?: string;
+  label: string;
+  options: string[];
+  stockStatus: StockStatus;
+  inStock: boolean;
+  price?: number | null;
+  currency?: string | null;
+}
+
 export interface RetailerConfig {
   id: number;
   domain: string;
@@ -290,6 +335,7 @@ export interface RetailerConfig {
   user_agent: string | null;
   referrer: string | null;
   custom_selectors: any;
+  variant_config?: RetailerVariantConfig | null;
   description: string | null;
   active: boolean;
   created_at: string;
@@ -495,6 +541,7 @@ export interface TestRetailerConfigResult {
   stockStatus?: string;
   error?: string;
   priceCandidates?: PriceCandidate[];
+  discoveredVariants?: DiscoveredVariant[];
 }
 
 /**

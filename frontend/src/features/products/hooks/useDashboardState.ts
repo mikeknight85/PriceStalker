@@ -3,6 +3,7 @@ import { useNavigate } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
 import { ProductService } from '../services/ProductService';
 import { Product, PriceReviewResponse } from '../../../types/api';
+import type { VariantSelectionValue } from '../components/VariantSelector';
 import { useToast } from '../../../context/ToastContext';
 import { isPriceReviewResponse, calculateDashboardSummary } from '../pages/dashboard/utils';
 import { useProductFilters } from './useProductFilters';
@@ -51,6 +52,7 @@ export function useDashboardState() {
   const [showPriceModal, setShowPriceModal] = useState(false);
   const [priceReviewData, setPriceReviewData] = useState<PriceReviewResponse | null>(null);
   const [pendingRefreshInterval, setPendingRefreshInterval] = useState<number>(3600);
+  const [pendingVariant, setPendingVariant] = useState<VariantSelectionValue | undefined>(undefined);
 
   const filterState = useProductFilters({ products, userTags });
 
@@ -58,13 +60,26 @@ export function useDashboardState() {
     await Promise.all([productsQuery.refetch(), profile.refetch()]);
   }, [productsQuery, profile]);
 
-  const handleAddProduct = async (url: string, refreshInterval: number, tags: string) => {
+  const handleAddProduct = async (
+    url: string,
+    refreshInterval: number,
+    tags: string,
+    variant?: VariantSelectionValue
+  ) => {
     try {
-      const response = await ProductService.create({ url, refreshInterval, category: tags || null });
+      const response = await ProductService.create({
+        url,
+        refreshInterval,
+        category: tags || null,
+        variant_options: variant?.variant_options ?? null,
+        variant_id: variant?.variant_id ?? null,
+        variant_label: variant?.variant_label ?? null,
+      });
 
       if (isPriceReviewResponse(response)) {
         setPriceReviewData(response);
         setPendingRefreshInterval(refreshInterval);
+        setPendingVariant(variant);
         setShowPriceModal(true);
         return false;
       }
@@ -103,7 +118,10 @@ export function useDashboardState() {
         stockStatus: priceReviewData.stockStatus,
         html: priceReviewData.html,
         selector,
-        category
+        category,
+        variant_options: priceReviewData.variant_options ?? pendingVariant?.variant_options ?? null,
+        variant_id: priceReviewData.variant_id ?? pendingVariant?.variant_id ?? null,
+        variant_label: priceReviewData.variant_label ?? pendingVariant?.variant_label ?? null,
       });
 
       if (!isPriceReviewResponse(response)) {

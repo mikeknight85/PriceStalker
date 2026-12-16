@@ -1,5 +1,6 @@
 import { ParsedPrice } from '../utils/scraping/priceParser';
 import type { UnavailableReason } from './availability';
+import type { ExtractedVariant, VariantResolutionResult } from './variants';
 
 export type StockStatus = 'in_stock' | 'out_of_stock' | 'pre_order' | 'not_available' | 'member_only' | 'unknown';
 export type AIStatus = 'verified' | 'corrected' | 'confirmed' | null;
@@ -41,6 +42,7 @@ export type ScrapeFailureReason =
   | 'page_unavailable'
   | 'auto_map_rejected'
   | 'browser_scraper_failed'
+  | 'no_variants_found'
   | 'no_price_found';
 
 export type ReviewReason = 'no_consensus' | 'ai_correction' | 'oos_guardrail' | 'manual_rescan' | 'first_scan' | 'missing_currency' | 'multiple_options';
@@ -73,6 +75,8 @@ export interface ScrapedProductWithVoting extends ScrapedProduct {
    * opposite treatment during a refresh.
    */
   unavailableReason?: UnavailableReason;
+  discoveredVariants?: ExtractedVariant[];
+  variantResolution?: VariantResolutionResult;
 }
 
-export type ExtractionMethod = 'json-ld' | 'site-specific' | 'generic-css' | 'custom-css' | 'custom-regex' | 'ai' | 'generic' | 'deal-price' | 'member-price' | 'pre-order-price' | 'original-price';
+export type ExtractionMethod = 'json-ld' | 'site-specific' | 'generic-css' | 'custom-css' | 'custom-regex' | 'ai' | 'generic' | 'deal-price' | 'member-price' | 'pre-order-price' | 'original-price' | 'variant';

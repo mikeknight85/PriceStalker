@@ -1,0 +1,234 @@
+import React, { useEffect, useRef, useState } from 'react';
+import type { DiscoveredVariant } from '../../../../types/api';
+import { ProductService } from '../../services/ProductService';
+import { formatPrice } from '../../../../utils/format';
+import { apiErrorMessage } from '../../../../api/error';
+import Icon from '../../../../components/Icon';
+import {
+  clearVariantIdOnUrlChange,
+  parseTypedOptions,
+  selectDiscoveredVariant,
+  type VariantSelectionValue,
+} from './utils';
+
+export type { VariantSelectionValue };
+
+interface VariantSelectorProps {
+  url: string;
+  value: VariantSelectionValue;
+  onChange: (next: VariantSelectionValue) => void;
+  userLocale?: string | null;
+  disabled?: boolean;
+  compact?: boolean;
+}
+
+export const VariantSelector: React.FC<VariantSelectorProps> = ({
+  url,
+  value,
+  onChange,
+  userLocale,
+  disabled = false,
+  compact = false,
+}) => {
+  const [typedInput, setTypedInput] = useState(
+    Array.isArray(value.variant_options) ? value.variant_options.join(', ') : ''
+  );
+  const [discovered, setDiscovered] = useState<DiscoveredVariant[]>([]);
+  const [isDiscovering, setIsDiscovering] = useState(false);
+  const [discoverError, setDiscoverError] = useState<string | null>(null);
+  const lastDiscoveredUrlRef = useRef<string | null>(null);
+
+  // Sync external option resets
+  useEffect(() => {
+    if (!value.variant_id && Array.isArray(value.variant_options) && value.variant_options.length > 0) {
+      setTypedInput(value.variant_options.join(', '));
+    } else if (!value.variant_id && (!value.variant_options || value.variant_options.length === 0)) {
+      setTypedInput('');
+    }
+  }, [value.variant_id, value.variant_options]);
+
+  // Clear cached detections and saved variant_id if the URL changes
+  useEffect(() => {
+    const { shouldClearCache, nextValue } = clearVariantIdOnUrlChange(
+      lastDiscoveredUrlRef.current,
+      url,
+      value
+    );
+    if (shouldClearCache) {
+      setDiscovered([]);
+      setDiscoverError(null);
+      if (nextValue.variant_id !== value.variant_id) {
+        onChange(nextValue);
+      }
+      lastDiscoveredUrlRef.current = null;
+    }
+  }, [url]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const handleTypedChange = (raw: string) => {
+    setTypedInput(raw);
+    const parsed = parseTypedOptions(raw);
+    onChange({
+      variant_options: parsed,
+      variant_id: null,
+      variant_label: parsed ? parsed.join(' / ') : null,
+    });
+  };
+
+  const handleDiscover = async () => {
+    const trimmed = url.trim();
+    if (!trimmed || isDiscovering) return;
+
+    const normalizedUrl = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+    setIsDiscovering(true);
+    setDiscoverError(null);
+    try {
+      const res = await ProductService.discoverVariants(normalizedUrl);
+      const list = Array.isArray(res?.variants) ? res.variants : [];
+      setDiscovered(list);
+      lastDiscoveredUrlRef.current = trimmed;
+      if (list.length === 0) {
+        setDiscoverError('No variants were detected on this page.');
+      }
+    } catch (err) {
+      setDiscoverError(apiErrorMessage(err) || 'Failed to auto-detect variants');
+    } finally {
+      setIsDiscovering(false);
+    }
+  };
+
+  const handleSelectDiscovered = (variant: DiscoveredVariant) => {
+    const next = selectDiscoveredVariant(variant);
+    if (next.variant_id) {
+      setTypedInput('');
+      onChange(next);
+    } else if (next.variant_options) {
+      setTypedInput(next.variant_options.join(', '));
+      onChange(next);
+    }
+  };
+
+  const handleClear = () => {
+    setTypedInput('');
+    onChange({
+      variant_options: null,
+      variant_id: null,
+      variant_label: null,
+    });
+  };
+
+  const hasSelection = Boolean(value.variant_id || (value.variant_options && value.variant_options.length > 0));
+
+  return (
+    <div
+      style={{
+        display: 'flex',
+        flexDirection: 'column',
+        gap: compact ? '0.5rem' : '0.75rem',
+        padding: compact ? '0.65rem' : '0.85rem',
+        background: 'var(--background)',
+        borderRadius: '0.5rem',
+        border: '1px solid var(--border)',
+      }}
+    >
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+        <label htmlFor="variant-options-input" style={{ fontWeight: 600, fontSize: '0.85rem', margin: 0 }}>
+          Target Variant (optional)
+        </label>
+        <div style={{ display: 'flex', gap: '0.4rem', alignItems: 'center' }}>
+          {hasSelection && (
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={handleClear}
+              disabled={disabled}
+              style={{ fontSize: '0.75rem', padding: '0.2rem 0.5rem' }}
+            >
+              Clear
+            </button>
+          )}
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={handleDiscover}
+            disabled={disabled || isDiscovering || !url.trim()}
+            style={{ fontSize: '0.75rem', padding: '0.25rem 0.6rem', display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}
+          >
+            <Icon name="search" size="0.8rem" />
+            <span>{isDiscovering ? 'Detecting...' : 'Auto-detect variants'}</span>
+          </button>
+        </div>
+      </div>
+
+      <input
+        id="variant-options-input"
+        type="text"
+        className="form-control"
+        value={typedInput}
+        onChange={(e) => handleTypedChange(e.target.value)}
+        placeholder="Typed options (e.g. Small, Black) — leave blank for whole product"
+        disabled={disabled}
+      />
+
+      {value.variant_id && (
+        <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+          Bound variant ID: <code>{value.variant_id}</code>
+          {value.variant_label ? ` (${value.variant_label})` : ''}
+        </div>
+      )}
+
+      {discoverError && (
+        <div style={{ fontSize: '0.8rem', color: 'var(--danger)' }}>
+          {discoverError}
+        </div>
+      )}
+
+      {discovered.length > 0 && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem', maxHeight: '210px', overflowY: 'auto' }}>
+          {discovered.map((variant, idx) => {
+            const isSelected = Boolean(
+              (variant.id && value.variant_id && variant.id === value.variant_id) ||
+              (!variant.id && value.variant_label && variant.label === value.variant_label)
+            );
+            return (
+              <button
+                key={`${variant.id || variant.label}-${idx}`}
+                type="button"
+                onClick={() => handleSelectDiscovered(variant)}
+                disabled={disabled}
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  gap: '0.5rem',
+                  padding: '0.45rem 0.65rem',
+                  borderRadius: '0.375rem',
+                  border: isSelected ? '1px solid var(--primary)' : '1px solid var(--border)',
+                  background: isSelected ? 'rgba(99, 102, 241, 0.1)' : 'var(--surface)',
+                  color: 'var(--text)',
+                  cursor: 'pointer',
+                  textAlign: 'left',
+                  fontSize: '0.8rem',
+                }}
+              >
+                <span style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
+                  <strong>{variant.label}</strong>
+                  {variant.id && <code style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>{variant.id}</code>}
+                </span>
+                <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexShrink: 0 }}>
+                  {typeof variant.price === 'number' && variant.price > 0 && (
+                    <span>{formatPrice(variant.price, variant.currency || undefined, userLocale)}</span>
+                  )}
+                  <span className={`badge status-${variant.stockStatus}`}>
+                    {variant.inStock ? 'In Stock' : variant.stockStatus}
+                  </span>
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+};
+
+export default VariantSelector;

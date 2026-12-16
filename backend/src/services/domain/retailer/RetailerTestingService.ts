@@ -26,6 +26,7 @@ export class RetailerTestingService {
       imageUrl: result.imageUrl,
       stockStatus: result.stockStatus,
       priceCandidates: result.priceCandidates,
+      discoveredVariants: result.discoveredVariants || [],
       html: result.html?.substring(0, 50000), // Include snippet of HTML for debugging
       error: !result.price ? 'No price could be extracted with these settings' : undefined
     };
