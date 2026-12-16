@@ -201,5 +201,14 @@ describe.skipIf(!connectionString)('retailer_configs upsert parameter binding', 
       expect(rowAfterRename.name).toBe('Renamed Again');
       expect(rowAfterRename.use_impersonated_http).toBe(true);
     });
+
+    it('preserves use_proxy when a partial upsert only updates use_impersonated_http', async () => {
+      await upsert({ domain: DOMAIN, name: 'Param Binding', use_proxy: true });
+      await upsert({ domain: DOMAIN, use_impersonated_http: true });
+
+      const row = await read();
+      expect(row.use_proxy).toBe(true);
+      expect(row.use_impersonated_http).toBe(true);
+    });
   });
 });

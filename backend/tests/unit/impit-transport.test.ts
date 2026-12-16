@@ -278,7 +278,7 @@ describe('impit native transport & acquireImpitHtml', () => {
 
     try {
       mockSettings.get.mockResolvedValue('2000');
-      mockSettings.getScraperProxy.mockResolvedValue(`http://127.0.0.1:${proxyPort}`);
+      mockSettings.getScraperProxy.mockResolvedValue(`http://secretuser:secretpass@127.0.0.1:${proxyPort}`);
       const steps: string[] = [];
       const domainConfig = { use_proxy_http: true } as unknown as RetailerConfig;
 
@@ -293,8 +293,22 @@ describe('impit native transport & acquireImpitHtml', () => {
       ).rejects.toThrow();
 
       expect(steps.some(s => s.includes('Request | Proxy Fallback |'))).toBe(false);
+      const joined = steps.join('\n');
+      expect(joined).not.toContain('secretuser');
+      expect(joined).not.toContain('secretpass');
     } finally {
       await new Promise<void>((resolve) => deadProxy.close(() => resolve()));
     }
+  });
+
+  it('handles non-numeric scraper_timeout without crashing native impit bindings', async () => {
+    mockSettings.get.mockResolvedValue('not-a-number');
+    const html = await acquireImpitHtml({
+      url: `${baseUrl}/ok`,
+      domain: '127.0.0.1',
+      extractionSteps: [],
+    });
+
+    expect(html).toContain('$42.00');
   });
 });

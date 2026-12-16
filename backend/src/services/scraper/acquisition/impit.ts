@@ -64,7 +64,8 @@ export async function acquireImpitHtml(options: ImpitAcquisitionOptions): Promis
     : (domainConfig?.use_proxy ? true : httpProxyAll);
 
   const timeoutSetting = await settingsCache.get('scraper_timeout');
-  const timeoutMs = timeoutSetting ? parseInt(timeoutSetting, 10) : 30000;
+  const parsedTimeout = timeoutSetting ? parseInt(timeoutSetting, 10) : NaN;
+  const timeoutMs = Number.isFinite(parsedTimeout) && parsedTimeout > 0 ? parsedTimeout : 30000;
   const resolvedUa = await resolveUserAgent(domainConfig?.user_agent || undefined);
   const browser = resolveImpitBrowser(resolvedUa);
   const referrer = domainConfig?.referrer || (await settingsCache.getDefaultReferrer()) || undefined;
@@ -145,7 +146,7 @@ export async function acquireImpitHtml(options: ImpitAcquisitionOptions): Promis
   } catch (err: unknown) {
     if (isProxyConnectionError(err, Boolean(currentProxy)) && !strictProxy) {
       const errCode = errorCodeFor(err);
-      const errMessage = err instanceof Error ? err.message : String(err);
+      const errMessage = scrubUrlCredentials(err instanceof Error ? err.message : String(err));
       extractionSteps.push(`Request | Proxy Fallback | Proxy failed (${errCode}). Retrying without proxy.`);
       logger.warn(
         `Scraper | Impit | [${requestId || 'N/A'}] | Proxy connection failed (${errMessage}). Retrying without proxy.`,
@@ -209,7 +210,7 @@ function handleImpitError(err: unknown, extractionSteps: string[], requestId?: s
     throw new BotChallengeError('Redirect Loop (Queue-it / Anti-Bot Challenge)');
   }
 
-  const message = err instanceof Error ? err.message : String(err);
+  const message = scrubUrlCredentials(err instanceof Error ? err.message : String(err));
   extractionSteps.push(`Request | Error | ${errCode}: ${message}`);
   throw err;
 }

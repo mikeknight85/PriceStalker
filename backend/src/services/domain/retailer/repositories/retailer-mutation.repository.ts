@@ -126,7 +126,7 @@ export const retailerMutationRepository = {
                false
              )
            )
-           ELSE COALESCE(EXCLUDED.use_proxy, retailer_configs.use_proxy)
+           ELSE retailer_configs.use_proxy
          END,
          use_proxy_http = CASE WHEN $56 = true THEN EXCLUDED.use_proxy_http ELSE retailer_configs.use_proxy_http END,
          use_proxy_browser = CASE WHEN $58 = true THEN EXCLUDED.use_proxy_browser ELSE retailer_configs.use_proxy_browser END,

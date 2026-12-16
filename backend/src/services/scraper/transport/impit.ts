@@ -64,10 +64,9 @@ export function resolveImpitBrowser(userAgent?: string | null): ImpitBrowserProf
 function getOrCreateClient(
   ImpitClass: ImpitModule['Impit'],
   browser: ImpitBrowserProfile,
-  proxyUrl?: string,
-  timeoutMs: number = 30000
+  proxyUrl?: string
 ): Impit {
-  const cacheKey = `${browser}|${proxyUrl || ''}|${timeoutMs}|follow`;
+  const cacheKey = `${browser}|${proxyUrl || ''}|follow`;
   const existing = clientCache.get(cacheKey);
   if (existing) {
     return existing;
@@ -82,7 +81,6 @@ function getOrCreateClient(
 
   const clientOptions: ImpitOptions = {
     browser,
-    timeout: timeoutMs,
     followRedirects: true,
     ...(proxyUrl ? { proxyUrl } : {}),
   };
@@ -106,8 +104,11 @@ export async function fetchImpitHtml(options: ImpitFetchOptions): Promise<ImpitF
   }
 
   const browser = options.browser || 'chrome';
-  const timeoutMs = options.timeoutMs ?? 30000;
-  const client = getOrCreateClient(mod.Impit, browser, options.proxyUrl, timeoutMs);
+  const rawTimeout = options.timeoutMs;
+  const timeoutMs = typeof rawTimeout === 'number' && Number.isFinite(rawTimeout) && rawTimeout > 0
+    ? rawTimeout
+    : 30000;
+  const client = getOrCreateClient(mod.Impit, browser, options.proxyUrl);
 
   // Only pass non-fingerprint headers so impit's TLS/HTTP2 profile, User-Agent,
   // Client Hints, and header order stay internally consistent.
