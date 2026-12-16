@@ -1,12 +1,20 @@
 import { load, type CheerioAPI } from 'cheerio';
 import { logger } from '../../../utils/system/logger';
 import { settingsCache } from '../../../utils/cache';
-import { detectBotChallenge, PageNotAvailableError } from '../transport';
+import { detectBotChallenge, isImpitAvailable, PageNotAvailableError } from '../transport';
 import { RetailerConfig } from '../../../models';
 
 import { acquireRemoteHtml } from './remote';
 import { acquireStandardHtml, BotChallengeError } from './standard';
+import { acquireImpitHtml } from './impit';
 import { handleAcquisitionFallback } from './fallback';
+
+export interface LearnedAcquisitionFlags {
+  use_browser_scraper?: boolean;
+  use_impersonated_http?: boolean;
+  use_proxy_http?: boolean;
+  use_proxy_browser?: boolean;
+}
 
 export interface AcquisitionOptions {
   url: string;
@@ -22,17 +30,20 @@ export interface AcquisitionResult {
   $: CheerioAPI;
   challengeReason: string | null;
   usedRemoteFallback: boolean;
-  learnedFlags: any;
+  learnedFlags: LearnedAcquisitionFlags;
 }
 
 export async function acquireHtml(options: AcquisitionOptions): Promise<AcquisitionResult> {
   const { url, domain, domainConfig, productId, extractionSteps, requestId } = options;
   let html = '';
-  let learnedFlags: any = {};
+  let learnedFlags: LearnedAcquisitionFlags = {};
   let challengeReason: string | null = null;
   let usedRemoteFallback = false;
 
   const useBrowserScraper = domainConfig?.use_browser_scraper || false;
+  const impitAvailable = await isImpitAvailable();
+  const useImpersonatedHttp = !useBrowserScraper && Boolean(domainConfig?.use_impersonated_http);
+  let impitPrimaryRan = false;
 
   // Set when the retailer asks for the browser scraper but this install has no
   // `remote_scraper_url`. The remote scraper is optional, so that is a
@@ -54,17 +65,27 @@ export async function acquireHtml(options: AcquisitionOptions): Promise<Acquisit
     }
   }
 
-  // --- Attempt 2: Standard HTTP (if not configured for the browser, or the
-  // browser scraper this install was told to use does not exist) ---
+  // --- Attempt 2: Primary HTTP (Impit when learned/configured, else Axios) ---
   if (!html && (!useBrowserScraper || remoteScraperUnavailable)) {
     try {
-      html = await acquireStandardHtml({
-        url,
-        domain,
-        domainConfig,
-        extractionSteps,
-        requestId
-      });
+      if (useImpersonatedHttp && impitAvailable) {
+        impitPrimaryRan = true;
+        html = await acquireImpitHtml({
+          url,
+          domain,
+          domainConfig,
+          extractionSteps,
+          requestId
+        });
+      } else {
+        html = await acquireStandardHtml({
+          url,
+          domain,
+          domainConfig,
+          extractionSteps,
+          requestId
+        });
+      }
     } catch (e) {
       if (e instanceof BotChallengeError) {
         challengeReason = e.message;
@@ -75,17 +96,16 @@ export async function acquireHtml(options: AcquisitionOptions): Promise<Acquisit
   }
 
   let $ = load(html || '');
-  
+
   if (html) {
-     const htmlChallenge = detectBotChallenge(html, $);
-     if (htmlChallenge) {
-       challengeReason = htmlChallenge;
-     } else {
-       checkSoft404($, html, extractionSteps);
-     }
+    const htmlChallenge = detectBotChallenge(html, $);
+    if (htmlChallenge) {
+      challengeReason = htmlChallenge;
+    } else {
+      checkSoft404($, html, extractionSteps);
+    }
   }
 
-  // --- Attempt 2b: Standard HTTP via Proxy (if direct HTTP was blocked, proxy is configured, and direct didn't use a proxy) ---
   const standardHttpRan = !useBrowserScraper || remoteScraperUnavailable;
   const httpProxyAll = await settingsCache.getHttpProxyAll();
   const alreadyUsedHttpProxy = domainConfig?.use_proxy_http !== undefined && domainConfig?.use_proxy_http !== null
@@ -94,30 +114,103 @@ export async function acquireHtml(options: AcquisitionOptions): Promise<Acquisit
   const systemProxyAvailable = Boolean(await settingsCache.getScraperProxy());
   const proxyAllowed = domainConfig?.use_proxy_http !== false;
 
-  if (standardHttpRan && challengeReason && !alreadyUsedHttpProxy && systemProxyAvailable && proxyAllowed) {
+  // --- Attempt 2a: Impit Escalation on Axios block (same proxy mode) ---
+  if (standardHttpRan && challengeReason && !impitPrimaryRan && impitAvailable) {
     try {
-      extractionSteps.push(`Request | HTTP | Direct request blocked (${challengeReason}). Retrying with HTTP Proxy before browser fallback.`);
-      const proxiedConfig = { ...(domainConfig || {}), use_proxy_http: true } as RetailerConfig;
-      const proxiedHtml = await acquireStandardHtml({
+      extractionSteps.push(
+        `Request | Impit | Standard HTTP blocked (${challengeReason}). Retrying with browser-impersonating HTTP.`
+      );
+      const impitHtml = await acquireImpitHtml({
         url,
         domain,
-        domainConfig: proxiedConfig,
+        domainConfig,
         extractionSteps,
         requestId,
-        strictProxy: true
+        strictProxy: alreadyUsedHttpProxy
       });
-      if (proxiedHtml) {
-        const proxied$ = load(proxiedHtml);
-        const proxiedChallenge = detectBotChallenge(proxiedHtml, proxied$);
-        if (!proxiedChallenge) {
-          html = proxiedHtml;
-          $ = proxied$;
+      if (impitHtml) {
+        const impit$ = load(impitHtml);
+        const impitChallenge = detectBotChallenge(impitHtml, impit$);
+        if (!impitChallenge) {
+          html = impitHtml;
+          $ = impit$;
           challengeReason = null;
-          learnedFlags = { ...learnedFlags, use_proxy_http: true };
-          extractionSteps.push(`Request | HTTP | Success via HTTP Proxy. Learned use_proxy_http = true.`);
+          learnedFlags = { ...learnedFlags, use_impersonated_http: true };
+          extractionSteps.push(`Request | Impit | Success. Learned use_impersonated_http = true.`);
           checkSoft404($, html, extractionSteps);
         } else {
-          extractionSteps.push(`Request | HTTP | Blocked even with HTTP Proxy (${proxiedChallenge}). Escalating.`);
+          challengeReason = impitChallenge;
+          extractionSteps.push(`Request | Impit | Blocked (${impitChallenge}). Escalating.`);
+        }
+      }
+    } catch (e) {
+      if (e instanceof PageNotAvailableError) {
+        throw e;
+      } else if (e instanceof BotChallengeError) {
+        challengeReason = e.message;
+      } else {
+        const message = e instanceof Error ? e.message : String(e);
+        logger.warn(`Scraper | Impit Retry | Failed: ${message}`, 'Scraper');
+      }
+    }
+  }
+
+  // --- Attempt 2b: HTTP Proxy Retry (Impit when available, else Axios) ---
+  if (standardHttpRan && challengeReason && !alreadyUsedHttpProxy && systemProxyAvailable && proxyAllowed) {
+    try {
+      const proxiedConfig = { ...(domainConfig || {}), use_proxy_http: true } as RetailerConfig;
+      if (impitAvailable) {
+        extractionSteps.push(
+          `Request | Impit | Direct request blocked (${challengeReason}). Retrying with Impit + HTTP Proxy before browser fallback.`
+        );
+        const proxiedHtml = await acquireImpitHtml({
+          url,
+          domain,
+          domainConfig: proxiedConfig,
+          extractionSteps,
+          requestId,
+          strictProxy: true
+        });
+        if (proxiedHtml) {
+          const proxied$ = load(proxiedHtml);
+          const proxiedChallenge = detectBotChallenge(proxiedHtml, proxied$);
+          if (!proxiedChallenge) {
+            html = proxiedHtml;
+            $ = proxied$;
+            challengeReason = null;
+            learnedFlags = { ...learnedFlags, use_impersonated_http: true, use_proxy_http: true };
+            extractionSteps.push(`Request | Impit | Success via HTTP Proxy. Learned use_impersonated_http = true, use_proxy_http = true.`);
+            checkSoft404($, html, extractionSteps);
+          } else {
+            challengeReason = proxiedChallenge;
+            extractionSteps.push(`Request | Impit | Blocked even with HTTP Proxy (${proxiedChallenge}). Escalating.`);
+          }
+        }
+      } else {
+        extractionSteps.push(
+          `Request | HTTP | Direct request blocked (${challengeReason}). Retrying with HTTP Proxy before browser fallback.`
+        );
+        const proxiedHtml = await acquireStandardHtml({
+          url,
+          domain,
+          domainConfig: proxiedConfig,
+          extractionSteps,
+          requestId,
+          strictProxy: true
+        });
+        if (proxiedHtml) {
+          const proxied$ = load(proxiedHtml);
+          const proxiedChallenge = detectBotChallenge(proxiedHtml, proxied$);
+          if (!proxiedChallenge) {
+            html = proxiedHtml;
+            $ = proxied$;
+            challengeReason = null;
+            learnedFlags = { ...learnedFlags, use_proxy_http: true };
+            extractionSteps.push(`Request | HTTP | Success via HTTP Proxy. Learned use_proxy_http = true.`);
+            checkSoft404($, html, extractionSteps);
+          } else {
+            extractionSteps.push(`Request | HTTP | Blocked even with HTTP Proxy (${proxiedChallenge}). Escalating.`);
+          }
         }
       }
     } catch (e) {

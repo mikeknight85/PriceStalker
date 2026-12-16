@@ -176,7 +176,29 @@ export default function DebugControls({ state, actions, children }: DebugControl
                     }}
                   /> Proxy (Browser)
                 </label>
-                <label className="toggle-label" style={{ whiteSpace: 'nowrap', minWidth: '120px' }}><input type="checkbox" checked={config.use_browser_scraper || false} onChange={e => setConfig({...config, use_browser_scraper: e.target.checked})} /> Browser Scraper</label>
+                <select
+                  className="form-control"
+                  style={{ width: 'auto', minWidth: '210px' }}
+                  value={
+                    config.use_browser_scraper
+                      ? 'browser'
+                      : (config.use_impersonated_http ? 'impersonated' : 'standard')
+                  }
+                  onChange={e => {
+                    const val = e.target.value;
+                    if (val === 'browser') {
+                      setConfig({ ...config, use_browser_scraper: true, use_impersonated_http: false });
+                    } else if (val === 'impersonated') {
+                      setConfig({ ...config, use_browser_scraper: false, use_impersonated_http: true });
+                    } else {
+                      setConfig({ ...config, use_browser_scraper: false, use_impersonated_http: false });
+                    }
+                  }}
+                >
+                  <option value="standard">Standard HTTP</option>
+                  <option value="impersonated">Impersonated HTTP (Impit)</option>
+                  <option value="browser">Browser Scraper</option>
+                </select>
               </div>
               
               {children}

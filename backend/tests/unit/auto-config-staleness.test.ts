@@ -265,4 +265,32 @@ describe('Auto-Config Selector Staleness & Eviction Unit Tests', () => {
     expect(mockUpsert).toHaveBeenCalledTimes(1);
     expect(mockUpsert.mock.calls[0][0].use_browser_scraper).toBe(true);
   });
+
+  it('persists learnedFlags.use_impersonated_http when impit succeeded', async () => {
+    const { retailerRepository } = await import('../../src/models');
+    vi.mocked(retailerRepository.getByDomainForUpdate).mockResolvedValueOnce(null);
+
+    await runAutoRetailerConfig({
+      url: 'https://example.com/product',
+      productId: 123,
+      html: '<html></html>',
+      scrapedData: {
+        price: { price: 99.99, currency: 'USD' },
+        priceCandidates: [{ price: 99.99, currency: 'USD', method: 'custom-css', selector: '.s1', confidence: 0.90 }],
+        selectedMethod: 'custom-css',
+        needsReview: false,
+        name: 'Test Product',
+        stockStatus: 'in_stock',
+        imageUrl: '',
+        url: 'https://example.com/product',
+        aiStatus: null,
+        learnedFlags: { use_impersonated_http: true },
+      },
+      source: 'manual-add',
+      client: mockClient as unknown as import('pg').PoolClient,
+    });
+
+    expect(mockUpsert).toHaveBeenCalledTimes(1);
+    expect(mockUpsert.mock.calls[0][0].use_impersonated_http).toBe(true);
+  });
 });

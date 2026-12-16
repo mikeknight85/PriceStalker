@@ -139,6 +139,7 @@ describe.skipIf(!connectionString)('retailer_configs upsert parameter binding', 
       { column: 're_auto_map', store: true },
       { column: 'use_proxy_http', store: true },
       { column: 'use_proxy_browser', store: true },
+      { column: 'use_impersonated_http', store: true },
     ];
 
     // One unrelated field to poke with, chosen so it is never the field under
@@ -185,6 +186,20 @@ describe.skipIf(!connectionString)('retailer_configs upsert parameter binding', 
       // supplied" and overwrite the name with the payload's absent one.
       expect(row.name).toBe('Param Binding');
       expect(row.re_auto_map).toBe(true);
+    });
+
+    it('keeps use_impersonated_http ($62/$63) independent from name ($61)', async () => {
+      await upsert({ domain: DOMAIN, name: 'Param Binding', use_impersonated_http: false });
+      await upsert({ domain: DOMAIN, use_impersonated_http: true });
+
+      const row = await read();
+      expect(row.name).toBe('Param Binding');
+      expect(row.use_impersonated_http).toBe(true);
+
+      await upsert({ domain: DOMAIN, name: 'Renamed Again' });
+      const rowAfterRename = await read();
+      expect(rowAfterRename.name).toBe('Renamed Again');
+      expect(rowAfterRename.use_impersonated_http).toBe(true);
     });
   });
 });

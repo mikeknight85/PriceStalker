@@ -34,6 +34,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Browser-impersonating HTTP transport (`impit`) as an automatic middle tier in Phase 1 acquisition between standard Axios and the remote Chromium browser scraper (#363). Standard HTTP requests that hit a TLS/HTTP2 fingerprint block or HTTP 403 automatically retry via `impit` (and `impit` + HTTP proxy if configured) before escalating to Chromium, persisting `use_impersonated_http` on `retailer_configs` (migration 034) and exposing a 3-tier **Scrape Engine** selector (`Standard HTTP (Auto)`, `Impersonated HTTP (Impit)`, `Browser Scraper (Chromium)`) in Admin -> Retailers and Debug Workstation.
+
 - Model Context Protocol (MCP) server workspace (`pricestalker-mcp`) providing diagnostic and operational tools (including live URL debug extraction), 3 context resources, and a `debug-retailer` prompt over `stdio`, authenticated with scoped system API tokens and egress output scrubbing (#163, ADR 001).
 
 - Configurable SearXNG search engines in Admin -> Core System Settings. Defaults to inheriting the SearXNG instance's own `settings.yml` active engines without overriding query parameters. Administrators can optionally switch to custom engine selection with interactive tag chips, dynamic quick-add presets (`brave`, `startpage`, `duckduckgo_web`, `google`, `bing`, `qwant`, `mojeek`), and custom engine inputs (#287). Adds migration 030.

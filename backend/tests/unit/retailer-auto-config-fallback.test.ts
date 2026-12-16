@@ -175,4 +175,63 @@ describe('handleRetailerMaintenance auto-config on fallback and challenges', () 
 
     expect(result?.use_browser_scraper).toBe(true);
   });
+
+  it('auto-creates retailer config with use_impersonated_http=true even when no remote scraper URL is set', async () => {
+    vi.mocked(settingsCache.getRemoteScraperUrl).mockResolvedValue(null);
+    const steps: string[] = [];
+    const mockCreated = {
+      id: 102,
+      domain: 'impit-shop.com',
+      name: 'Impit-shop',
+      status: 'OK',
+      use_browser_scraper: false,
+      use_impersonated_http: true,
+    };
+    vi.mocked(retailerRepository.upsert).mockResolvedValue(mockCreated as RetailerConfig);
+
+    const result = await handleRetailerMaintenance(
+      null,
+      null,
+      false,
+      steps,
+      undefined,
+      { domain: 'impit-shop.com', learnedFlags: { use_impersonated_http: true } }
+    );
+
+    expect(retailerRepository.upsert).toHaveBeenCalledWith(expect.objectContaining({
+      domain: 'impit-shop.com',
+      status: 'OK',
+      use_browser_scraper: false,
+      use_impersonated_http: true,
+    }));
+    expect(result).toEqual(mockCreated);
+  });
+
+  it('persists use_impersonated_http=true on an existing domainConfig when not in overrideConfig mode', async () => {
+    const steps: string[] = [];
+    const existing = {
+      id: 8,
+      domain: 'existing-shop.com',
+      use_browser_scraper: false,
+      use_impersonated_http: false,
+    } as RetailerConfig;
+    const mockUpdated = { ...existing, use_impersonated_http: true } as RetailerConfig;
+    vi.mocked(retailerRepository.upsert).mockResolvedValue(mockUpdated);
+
+    const result = await handleRetailerMaintenance(
+      existing,
+      null,
+      false,
+      steps,
+      undefined,
+      { domain: 'existing-shop.com', learnedFlags: { use_impersonated_http: true } }
+    );
+
+    expect(retailerRepository.upsert).toHaveBeenCalledWith({
+      domain: 'existing-shop.com',
+      use_impersonated_http: true,
+    });
+    expect(configCache.invalidate).toHaveBeenCalledWith('existing-shop.com');
+    expect(result?.use_impersonated_http).toBe(true);
+  });
 });
