@@ -8,7 +8,8 @@ import {
   PriceHistory,
   ProductSourceHistory,
   StockStatusStats,
-  SearchResult
+  SearchResult,
+  DiscoveredVariant
 } from '../../../types/api';
 
 export const ProductService = {
@@ -23,6 +24,7 @@ export const ProductService = {
       series: Array<{
         productId: number;
         retailerName: string;
+        variantLabel?: string;
         url: string;
         currency: string;
         prices: PriceHistory[];
@@ -37,6 +39,7 @@ export const ProductService = {
       series: Array<{
         productId: number;
         retailerName: string;
+        variantLabel?: string;
         url: string;
         stockStatus: string;
         history: ProductSourceHistory[];
@@ -91,7 +94,10 @@ export const ProductService = {
     stockStatus?: string | null,
     html?: string | null,
     selector?: string | null,
-    itemId?: number
+    itemId?: number,
+    variant_options?: string[] | null,
+    variant_id?: string | null,
+    variant_label?: string | null
   }) => api.post<CreateProductResponse>('/products', {
     url: data.url,
     refresh_interval: data.refreshInterval,
@@ -105,7 +111,13 @@ export const ProductService = {
     html: data.html,
     selector: data.selector,
     itemId: data.itemId,
+    variant_options: data.variant_options,
+    variant_id: data.variant_id,
+    variant_label: data.variant_label,
   }),
+
+  discoverVariants: (url: string) =>
+    api.post<{ url: string; strategy?: 'schema' | 'json' | 'dom' | null; variants: DiscoveredVariant[] }>('/products/discover-variants', { url }),
 
   scan: (id: number) => api.post<PriceReviewResponse>(`/products/${id}/scan`),
 

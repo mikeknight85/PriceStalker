@@ -8,7 +8,8 @@ export async function extractProductStock(
   $: CheerioAPI,
   domainConfig: RetailerConfig | undefined,
   extractionSteps: string[],
-  result: ScrapedProductWithVoting
+  result: ScrapedProductWithVoting,
+  anchorPrice?: number
 ): Promise<void> {
   const prePhrases = await settingsCache.getGenericPreOrderPhrases();
   const oosPhrases = await settingsCache.getGenericOutOfStockPhrases();
@@ -23,7 +24,8 @@ export async function extractProductStock(
     extractionSteps,
     globalStockSelectors,
     result.html || undefined,
-    result.url || undefined
+    result.url || undefined,
+    anchorPrice
   );
 
   result.stockStatus = status;

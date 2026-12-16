@@ -20,6 +20,7 @@ import ExtractionParamsSection from './retailer-config/ExtractionParamsSection';
 import StockPhrasesSection from './retailer-config/StockPhrasesSection';
 import ScrapeValidationHub from './retailer-config/ScrapeValidationHub';
 import AISelectorsSection from './retailer-config/AISelectorsSection';
+import VariantsStrategySection from './retailer-config/VariantsStrategySection';
 import Icon from '../../../../components/Icon';
 
 interface RetailerConfigEditorProps {
@@ -101,6 +102,7 @@ export default function RetailerConfigEditor({
     selectors_pricing: false,
     selectors_pruning: false,
     phrases: false,
+    variants: false,
     tester: false,
     ai_selectors: false,
   });
@@ -443,6 +445,14 @@ export default function RetailerConfigEditor({
       <SettingsCacheNotice compact />
 
       <div style={{ marginTop: '2rem' }}>
+        <CollapsibleCard title="Variant tracking" leadingIcon={<Icon name="package" />} id="variants" isExpanded={expandedSections.variants} onToggle={toggleSection}>
+          <VariantsStrategySection
+            draftConfig={draftConfig}
+            onUpdateConfig={handleUpdateDraft}
+            sampleUrl={testUrl}
+          />
+        </CollapsibleCard>
+
         <CollapsibleCard title="Page acquisition" leadingIcon={<Icon name="globe" />} id="engine" isExpanded={expandedSections.engine} onToggle={toggleSection}>
           <ScraperEngineSection 
             draftConfig={draftConfig} 

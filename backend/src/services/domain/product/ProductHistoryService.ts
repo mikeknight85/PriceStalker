@@ -13,6 +13,18 @@ import { syncUserCategories } from './utils';
 import { groupIntoItems } from './utils/group-into-items';
 import { hostOf } from './repositories/store-context';
 import { logger } from '../../../utils/system/logger';
+import { scrapeProductWithVoting } from '../../scraper';
+import { productPersistenceService } from './ProductPersistenceService';
+import { assertUrlIsSafe } from '../../../utils/system/url-safety';
+import { cleanUrl } from '../../../utils/scraping/urlHelper';
+import { settingsCache } from '../../../utils/cache';
+import {
+  buildVariantKey,
+  formatVariantDisplayLabel,
+  hasVariantTarget,
+  normalizeVariantOptions,
+  type VariantTarget,
+} from '../../../types/variants';
 
 export class ProductHistoryService {
   async getUserProducts(userId: number): Promise<ProductWithSparkline[]> {
@@ -46,9 +58,16 @@ export class ProductHistoryService {
     const series = await Promise.all(
       item.listings.map(async (listing) => {
         const prices = await priceHistoryRepository.findByProductId(listing.id, days);
+        const baseName = listing.retailer_name || hostOf(listing.url) || 'Store';
+        const variantLabel = formatVariantDisplayLabel({
+          variantId: listing.variant_id,
+          variantOptions: listing.variant_options,
+          variantLabel: listing.variant_label,
+        });
         return {
           productId: listing.id,
-          retailerName: listing.retailer_name || hostOf(listing.url) || 'Store',
+          retailerName: variantLabel ? `${baseName} (${variantLabel})` : baseName,
+          ...(variantLabel ? { variantLabel } : {}),
           url: listing.url,
           currency: listing.currency || 'USD',
           prices,
@@ -96,9 +115,17 @@ export class ProductHistoryService {
           };
         }
 
+        const baseName = listing.retailer_name || hostOf(listing.url) || 'Store';
+        const variantLabel = formatVariantDisplayLabel({
+          variantId: listing.variant_id,
+          variantOptions: listing.variant_options,
+          variantLabel: listing.variant_label,
+        });
+
         return {
           productId: listing.id,
-          retailerName: listing.retailer_name || hostOf(listing.url) || 'Store',
+          retailerName: variantLabel ? `${baseName} (${variantLabel})` : baseName,
+          ...(variantLabel ? { variantLabel } : {}),
           url: listing.url,
           stockStatus: listing.stock_status,
           history,
@@ -150,7 +177,117 @@ export class ProductHistoryService {
     if (data.category !== undefined) {
       data.category = data.category?.trim() || null;
     }
+
+    const touchesVariantOrUrl =
+      data.url !== undefined ||
+      data.variant_id !== undefined ||
+      data.variant_options !== undefined ||
+      data.variant_label !== undefined;
+
+    let reEvaluatedScrape: Awaited<ReturnType<typeof scrapeProductWithVoting>> | null = null;
+
+    if (touchesVariantOrUrl) {
+      const existing = await productRepository.findById(productId, userId, { asAdmin });
+      if (!existing) return null;
+
+      let nextUrl = existing.url;
+      let urlChanged = false;
+      if (data.url !== undefined && typeof data.url === 'string' && data.url.trim()) {
+        const canonicalRules = await settingsCache.getUrlCanonicalRules();
+        const cleaned = cleanUrl(data.url.trim(), canonicalRules);
+        if (cleaned !== existing.url) {
+          nextUrl = cleaned;
+          urlChanged = true;
+          data.url = cleaned;
+        } else {
+          delete data.url;
+        }
+      }
+
+      // Clear cached/saved variant_id when the URL changes unless a new variant_id was explicitly provided
+      if (urlChanged && data.variant_id === undefined) {
+        data.variant_id = null;
+        if (existing.variant_id && data.variant_label === undefined) {
+          data.variant_label = null;
+        }
+      }
+
+      const nextVariantId =
+        data.variant_id !== undefined
+          ? (typeof data.variant_id === 'string' && data.variant_id.trim() ? data.variant_id.trim() : null)
+          : (existing.variant_id ?? null);
+
+      const nextVariantOptions =
+        data.variant_options !== undefined
+          ? normalizeVariantOptions(data.variant_options)
+          : (existing.variant_options ?? null);
+
+      const nextVariantTarget: VariantTarget = {
+        variantId: nextVariantId,
+        variantOptions: nextVariantOptions,
+        variantLabel:
+          data.variant_label !== undefined
+            ? (typeof data.variant_label === 'string' && data.variant_label.trim() ? data.variant_label.trim() : null)
+            : (existing.variant_label ?? null),
+      };
+
+      const nextVariantKey = buildVariantKey(nextVariantTarget);
+      const prevVariantKey = existing.variant_key ?? buildVariantKey({
+        variantId: existing.variant_id,
+        variantOptions: existing.variant_options,
+      });
+
+      if (urlChanged) {
+        await assertUrlIsSafe(nextUrl, { policy: 'allow-private-lan' });
+      }
+
+      const duplicateId = await productRepository.findDuplicateUrl(nextUrl, existing.user_id, nextVariantKey, productId);
+      if (duplicateId) {
+        const err: Error & { statusCode?: number; existingProductId?: number } = new Error('Duplicate product');
+        err.statusCode = 409;
+        err.existingProductId = duplicateId;
+        throw err;
+      }
+
+      const prevNormalizedOpts = normalizeVariantOptions(existing.variant_options);
+      const optionsChanged = JSON.stringify(nextVariantOptions ?? []) !== JSON.stringify(prevNormalizedOpts ?? []);
+      const variantChanged = nextVariantKey !== prevVariantKey || optionsChanged;
+      if ((variantChanged || urlChanged) && hasVariantTarget(nextVariantTarget)) {
+        const scraped = await scrapeProductWithVoting(
+          nextUrl,
+          existing.user_id,
+          undefined,
+          undefined,
+          true,
+          true,
+          undefined,
+          productId,
+          nextVariantTarget
+        );
+
+        if (!scraped.variantResolution || scraped.variantResolution.status !== 'matched') {
+          const err: Error & { statusCode?: number } = new Error('The selected variant could not be found on the page. Previous variant was kept.');
+          err.statusCode = 422;
+          throw err;
+        }
+        reEvaluatedScrape = scraped;
+      }
+
+      data.variant_id = nextVariantId;
+      data.variant_options = nextVariantOptions;
+      data.variant_label = hasVariantTarget(nextVariantTarget)
+        ? (nextVariantTarget.variantLabel || formatVariantDisplayLabel(nextVariantTarget))
+        : null;
+      data.variant_key = nextVariantKey;
+    }
+
     const updated = await productRepository.update(productId, userId, data, undefined, { asAdmin });
+
+    if (updated && reEvaluatedScrape) {
+      // Re-evaluate stock (and variant price) immediately without firing back-in-stock alerts
+      await productPersistenceService.saveScrapeResult(productId, updated.user_id, reEvaluatedScrape, 'manual-confirm');
+      await productRepository.clearFailureState(productId);
+    }
 
     // Categories belong to the owner of the product, not to whoever edited it.
     // Syncing them to the admin's own list would pollute their category filter

@@ -5,6 +5,7 @@ import { flagBlockedRetailer, restoreRetailerStatus } from '../retailer-maintena
 import { ScrapedProductWithVoting } from '../../../types/scraper';
 import { parseSelector } from '../core/selectors';
 import { findInJsonLd } from '../metadata/utils';
+import { detectVariantConfigHeuristically } from '../extractors/variants';
 
 /**
  * Whether persisting `use_browser_scraper` can possibly help.
@@ -319,6 +320,22 @@ export async function handleHeuristicAutoMapping(options: {
   // JSON-LD image has no business doing.
   if (jsonldImageKey !== null && foundImages.length === 0) {
     upsertData.prefer_jsonld_image = true;
+  }
+
+  if (!existingConfig?.variant_config) {
+    try {
+      const detectedVariant = detectVariantConfigHeuristically(html, existingConfig || undefined, {
+        currencyHint: currencyHint || undefined,
+      });
+      if (detectedVariant && detectedVariant.config.mode !== 'schema') {
+        upsertData.variant_config = detectedVariant.config;
+        extractionSteps.push(
+          `Retailer | Auto-Map | Heuristic variant strategy detected (${detectedVariant.config.mode}: ${detectedVariant.variants.length} variants)`
+        );
+      }
+    } catch {
+      // Non-fatal: variant detection failure must not block heuristic retailer save
+    }
   }
 
   /*

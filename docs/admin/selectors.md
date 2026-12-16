@@ -14,6 +14,7 @@ When configuring a retailer via **Admin → Retailers**, the configuration cards
 | **Product Information** | `name_selectors`, `image_selectors`, `jsonld_name_key`, `jsonld_image_key` | Selectors and JSON-LD keys for extracting the product title and image. |
 | **Pricing** | `price_selectors`, `deal_price_selectors`, `member_price_selectors`, `pre_order_price_selectors`, `original_price_selectors`, `jsonld_price_key`, `prefer_jsonld_image` | Selectors for each price type, JSON-LD price key override, and per-retailer JSON-LD image preference. |
 | **Availability & Phrases** | `stock_selectors`, `in_stock_phrases`, `out_of_stock_phrases`, `pre_order_phrases`, `member_only_phrases` | Stock element selectors and phrase lists evaluated in priority order: Member Only → Pre-Order → Out of Stock → In Stock. |
+| **Variant Tracking** | `variant_config` | Optional per-retailer strategy (`schema`, `json`, or `dom`) and **Detect Strategy** helper for per-URL variant extraction. |
 | **False-Positive Prevention** | `exclusion_selectors`, `skip_denoising`, `custom_selectors` | CSS selectors to strip before extraction, raw HTML bypass, and custom raw selector JSON. |
 | **AI Preprocessor** | `ai_selectors.price`, `ai_selectors.image` | Specific candidate patterns passed to AI extraction when standard selectors fail. |
 | **Validation Hub** | Live Scrape Tester & **Re-run Auto-Map** | Live tester to preview extraction results on a URL, and automated selector regeneration from a sample product page. |
@@ -117,3 +118,17 @@ trace records which source decided it:
 Extract | Image | Prefer JSON-LD: false from retailer override (false)
 Extract | Image | Prefer JSON-LD: true from global (true)
 ```
+
+---
+
+## 6. Per-URL Variant Tracking (`variant_config`)
+
+Each retailer can optionally configure how per-URL variants (sizes, colours, configurations) are extracted under **Admin → Retailers → Variant tracking**:
+
+| Mode | When to use | Key fields |
+| :--- | :--- | :--- |
+| **Structured Data (`schema`)** | Automatic default for `ProductGroup` (`hasVariant`) and `Product` (`offers` arrays). | Automatic — no configuration required. |
+| **Embedded / Returned JSON (`json`)** | Next.js `__NEXT_DATA__`, Shopify `script[data-product-json]`, WooCommerce `form.variations_form\|data-product_variations`, or raw JSON. | `sourceType` (`css`/`regex`/`raw`), `source`, `variantsPath`, `optionPaths[]` (supports `*` wildcards), `availabilityPath`, optional `pricePath`, `priceMapPath` + `priceKeyPath`, `priceDivisor`, and `idPath`. |
+| **DOM Elements (`dom`)** | Static variant buttons/swatches in HTML. | `elementSelector`, optional `labelSelector` (`\|attr` or child), `outOfStockRule` (selector or `\|attr` ignoring `"false"`), optional `priceSelector`, and `idSelector`. |
+
+Use **Detect Strategy** with a sample product URL to auto-detect Schema.org, WooCommerce, Shopify, or Next.js `__NEXT_DATA__` variant configurations without AI tokens.

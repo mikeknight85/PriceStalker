@@ -98,14 +98,26 @@ export const productLookupRepository = {
     return interleaveByRetailer(result.rows.map(asProductWithItemAlerts));
   },
 
-  findDuplicateUrl: async (url: string, userId: number): Promise<number | null> => {
+  findDuplicateUrl: async (
+    url: string,
+    userId: number,
+    variantKey: string = '',
+    excludeProductId?: number
+  ): Promise<number | null> => {
     const fuzzyUrl = url.replace(/^https?:\/\/(www\.)?/i, '');
+    const params: Array<string | number> = [userId, fuzzyUrl, variantKey];
+    let excludeClause = '';
+    if (excludeProductId !== undefined) {
+      params.push(excludeProductId);
+      excludeClause = ` AND id <> $4`;
+    }
     const result = await pool.query(
       `SELECT id FROM products 
        WHERE user_id = $1 
        AND rtrim(REGEXP_REPLACE(url, '^https?:\/\/(www\\.)?', '', 'i'), '/') = rtrim($2, '/')
+       AND COALESCE(variant_key, '') = $3${excludeClause}
        LIMIT 1`,
-      [userId, fuzzyUrl]
+      params
     );
     return result.rows[0]?.id || null;
   },

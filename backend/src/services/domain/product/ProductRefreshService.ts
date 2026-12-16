@@ -81,6 +81,14 @@ export class ProductRefreshService {
       if (!(error instanceof UnsafeUrlError) || error.reason !== 'unresolvable') throw error;
     }
 
+    const variantTarget = product.variant_id || (product.variant_options && product.variant_options.length > 0)
+      ? {
+          variantId: product.variant_id ?? null,
+          variantOptions: product.variant_options ?? null,
+          variantLabel: product.variant_label ?? null,
+        }
+      : undefined;
+
     // 1. Scrape
     const scrapedData = await scrapeProductWithVoting(
       product.url,
@@ -90,7 +98,8 @@ export class ProductRefreshService {
       skipAiVerification,
       skipAiExtraction,
       undefined,
-      productId
+      productId,
+      variantTarget
     );
 
     // 1.5 Separate two things that used to be conflated.
@@ -105,6 +114,23 @@ export class ProductRefreshService {
     // nothing, so a retailer could be down for a week leaving no trace. It now
     // counts separately, never pauses, and never marks a product gone.
     const reason = scrapedData.unavailableReason;
+
+    // No variants found at all: treat scrape as failed (do not record price,
+    // do not alter stock status, and do not trigger alerts).
+    if (reason === 'variant_extraction_failed') {
+      const failures = await productRepository.recordFailure(productId, reason);
+      logger.warn(
+        `Product ${productId} | Variant | ${describeUnavailableReason(reason)} (failure ${failures}). Stock and price unchanged.`,
+        'Products',
+        { product_id: productId }
+      );
+      await productPersistenceService.saveScrapeResult(productId, userId, scrapedData, 'refresh');
+      return {
+        stockStatus: product.stock_status,
+        aiStatus: scrapedData.aiStatus,
+      };
+    }
+
     const isDefinitive = isDefinitiveUnavailable(reason);
     const isTransient = !!reason && !isDefinitive;
 

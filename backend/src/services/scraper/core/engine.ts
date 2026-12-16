@@ -7,6 +7,91 @@ import { extractByRegex } from '../extractors/price-extraction';
 export interface EvaluationResult {
   value: string | null;
   status?: string | null;
+  domContext?: string;
+}
+
+const CONTEXT_ATTRS = ['aria-label', 'data-variant', 'data-option', 'data-tier', 'data-label', 'title'] as const;
+const CONTEXT_LABEL_SELECTOR =
+  'h1, h2, h3, h4, h5, h6, legend, label, [class*="title" i], [class*="name" i], [class*="label" i], [class*="variant" i], [class*="option" i], [class*="storage" i], [class*="capacity" i], [class*="size" i], strong, b, dt, th';
+const STOP_TAGS = new Set(['body', 'html', 'main']);
+
+function cleanDomContextText(raw: string | undefined, matchedVal: string): string | undefined {
+  if (!raw) return undefined;
+  const normalized = raw
+    .replace(/\s+/g, ' ')
+    .replace(/^[\s:|\-–—•]+|[\s:|\-–—•]+$/g, '')
+    .trim();
+  if (!normalized) return undefined;
+  const normalizedVal = matchedVal.replace(/\s+/g, ' ').trim();
+  if (normalized.toLowerCase() === normalizedVal.toLowerCase()) return undefined;
+  return normalized.length > 80 ? normalized.substring(0, 80).trimEnd() : normalized;
+}
+
+function extractElementDomContext(
+  $: CheerioAPI,
+  $el: ReturnType<CheerioAPI>,
+  matched: ReturnType<CheerioAPI>,
+  matchedSelector: string,
+  val: string
+): string | undefined {
+
+  for (const attr of CONTEXT_ATTRS) {
+    const cleaned = cleanDomContextText($el.attr(attr), val);
+    if (cleaned) return cleaned;
+  }
+
+  // Walk up to 3 ancestor levels, stopping before body/html/main or any container
+  // that wraps more than one matched price element.
+  let container: ReturnType<CheerioAPI> | null = null;
+  let current = $el.parent();
+  for (let depth = 0; depth < 3 && current.length > 0; depth++) {
+    const containerNode = current[0];
+    const tagName =
+      containerNode && 'tagName' in containerNode && typeof containerNode.tagName === 'string'
+        ? containerNode.tagName.toLowerCase()
+        : '';
+    if (STOP_TAGS.has(tagName)) break;
+
+    const matchCount = matched.filter((_, m) => m === containerNode || $.contains(containerNode, m)).length;
+    if (matchCount > 1) break;
+
+    container = current;
+    current = current.parent();
+  }
+
+  if (!container) return undefined;
+
+  // 1. Check explicit attributes on the container or intermediate ancestors
+  let cursor = $el.parent();
+  while (cursor.length > 0) {
+    for (const attr of CONTEXT_ATTRS) {
+      const cleaned = cleanDomContextText(cursor.attr(attr), val);
+      if (cleaned) return cleaned;
+    }
+    if (cursor[0] === container[0]) break;
+    cursor = cursor.parent();
+  }
+
+  // 2. Search inside the container for heading/label/variant elements
+  const labelNodes = container.find(CONTEXT_LABEL_SELECTOR);
+  for (let i = 0; i < labelNodes.length; i++) {
+    const $label = $(labelNodes[i]).clone();
+    $label.find('script, style, noscript').remove();
+    $label.find(matchedSelector).remove();
+    const cleaned = cleanDomContextText($label.text(), val);
+    if (cleaned) return cleaned;
+  }
+
+  // 3. Fallback: remaining container text with matched price elements removed
+  const cloned = container.clone();
+  cloned.find('script, style, noscript').remove();
+  cloned.find(matchedSelector).remove();
+  const fallback = cleanDomContextText(cloned.text(), val);
+  if (fallback && /[a-zA-Z0-9]/.test(fallback)) {
+    return fallback;
+  }
+
+  return undefined;
 }
 
 /**
@@ -92,7 +177,9 @@ export function evaluateSelector(
   }
 
   // Default: CSS (Cheerio)
-  $(parsed.realSelector).each((_, el) => {
+  const matched = $(parsed.realSelector);
+  const hasMultipleMatches = matched.length > 1 && matched.length <= 60;
+  matched.each((_, el) => {
     let val: string | null = null;
     if (parsed.method === 'attr' && parsed.attribute) {
       val = $(el).attr(parsed.attribute) || null;
@@ -107,6 +194,12 @@ export function evaluateSelector(
     if (val !== null) {
       const modified = applyModifier({ value: val }, parsed);
       if (modified) {
+        if (hasMultipleMatches) {
+          const domContext = extractElementDomContext($, $(el), matched, parsed.realSelector, val);
+          if (domContext) {
+            modified.domContext = domContext;
+          }
+        }
         results.push(modified);
       }
     }

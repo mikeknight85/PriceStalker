@@ -16,11 +16,20 @@ export class ProductRescanService {
     // checked at the point of use (issue #165).
     await assertUrlIsSafe(product.url, { policy: 'allow-private-lan' });
 
+    const variantTarget = product.variant_id || (product.variant_options && product.variant_options.length > 0)
+      ? {
+          variantId: product.variant_id ?? null,
+          variantOptions: product.variant_options ?? null,
+          variantLabel: product.variant_label ?? null,
+        }
+      : undefined;
+
     const scrapedData = await scrapeProductWithVoting(
       product.url, 
       userId, 
       undefined, undefined, undefined, undefined, undefined, 
-      productId
+      productId,
+      variantTarget
     );
 
     const candidates: any[] = scrapedData.priceCandidates.map(c => ({

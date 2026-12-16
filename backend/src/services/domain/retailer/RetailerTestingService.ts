@@ -2,6 +2,11 @@ import { scrapeProductWithVoting } from '../../scraper';
 import { logger } from '../../../utils/system/logger';
 import { scrubUrlCredentials } from '../../../utils/system/logging/scrubber';
 import { assertUrlIsSafe } from '../../../utils/system/url-safety';
+import { acquireHtml } from '../../scraper/acquisition';
+import { detectVariantConfigHeuristically } from '../../scraper/extractors/variants';
+import { regionalMappingCache, settingsCache } from '../../../utils/cache';
+import { randomUUID } from 'node:crypto';
+import type { RetailerConfig } from '../../../models/types';
 
 export class RetailerTestingService {
   /**
@@ -26,8 +31,52 @@ export class RetailerTestingService {
       imageUrl: result.imageUrl,
       stockStatus: result.stockStatus,
       priceCandidates: result.priceCandidates,
+      discoveredVariants: result.discoveredVariants || [],
       html: result.html?.substring(0, 50000), // Include snippet of HTML for debugging
       error: !result.price ? 'No price could be extracted with these settings' : undefined
+    };
+  }
+
+  /**
+   * Fetches a sample product URL and deterministically detects a variant
+   * extraction strategy (Schema.org, WooCommerce, Shopify, or Next.js).
+   */
+  async detectVariantStrategy(url: string, overrideConfig?: Partial<RetailerConfig>) {
+    await assertUrlIsSafe(url, { policy: 'block-all-private' });
+
+    const domain = await regionalMappingCache.getLookupDomain(url);
+    const extractionSteps: string[] = [];
+    const acquired = await acquireHtml({
+      url,
+      domain,
+      domainConfig: overrideConfig as RetailerConfig | undefined,
+      extractionSteps,
+      requestId: `VARDETECT-${randomUUID()}`,
+    });
+
+    if (!acquired.html) {
+      return { found: false, variants: [], error: 'Could not fetch that page.' };
+    }
+
+    const [pre, oos, is] = await Promise.all([
+      settingsCache.getGenericPreOrderPhrases(),
+      settingsCache.getGenericOutOfStockPhrases(),
+      settingsCache.getGenericInStockPhrases(),
+    ]);
+
+    const detected = detectVariantConfigHeuristically(acquired.html, overrideConfig, {
+      currencyHint: overrideConfig?.currency_hint || undefined,
+      phrases: { pre, oos, is },
+    });
+
+    if (!detected) {
+      return { found: false, variants: [] };
+    }
+
+    return {
+      found: true,
+      variant_config: detected.config,
+      variants: detected.variants,
     };
   }
 }

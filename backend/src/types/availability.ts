@@ -25,6 +25,7 @@ export type UnavailableReason =
   | 'connection_failure'
   | 'remote_scraper_failure'
   | 'bot_or_challenge'
+  | 'variant_extraction_failed'
   | 'unknown_scrape_failure';
 
 const DEFINITIVE: ReadonlySet<UnavailableReason> = new Set<UnavailableReason>([
@@ -57,6 +58,7 @@ const DESCRIPTIONS: Record<UnavailableReason, string> = {
   connection_failure: 'The connection to the retailer failed',
   remote_scraper_failure: 'The browser scraper could not fetch the page',
   bot_or_challenge: 'The retailer served a bot check instead of the product page',
+  variant_extraction_failed: 'No variants could be extracted from the product page',
   unknown_scrape_failure: 'The page could not be read',
 };
 

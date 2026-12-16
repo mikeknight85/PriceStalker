@@ -22,13 +22,27 @@ export async function extractProductTitle(
   const settings = await settingsCache.getAISettings();
   const jsonLdNameKey = domainConfig?.jsonld_name_key || settings?.jsonld_name_key || 'name';
 
-  // Check JSON-LD
-  findInJsonLd($, 'Product', (obj) => {
+  // Check JSON-LD: prefer ProductGroup name over individual hasVariant Product names
+  let foundProductGroupName = false;
+  findInJsonLd($, 'ProductGroup', (obj) => {
     const val = obj[jsonLdNameKey];
     if (val && typeof val === 'string') {
-      result.nameCandidates?.push({ value: val.trim(), method: 'json-ld', confidence: 1.0 });
+      const trimmed = val.trim();
+      if (trimmed && !isGenericName(trimmed)) {
+        foundProductGroupName = true;
+        result.nameCandidates?.push({ value: trimmed, method: 'json-ld', confidence: 1.0 });
+      }
     }
   });
+
+  if (!foundProductGroupName) {
+    findInJsonLd($, 'Product', (obj) => {
+      const val = obj[jsonLdNameKey];
+      if (val && typeof val === 'string') {
+        result.nameCandidates?.push({ value: val.trim(), method: 'json-ld', confidence: 1.0 });
+      }
+    });
+  }
 
   const ogTitle = $('meta[property="og:title"]').attr('content');
   if (ogTitle) result.nameCandidates.push({ value: ogTitle, method: 'og:title', confidence: 0.8 });

@@ -6,6 +6,8 @@ import { extractAllPriceCandidates } from '../prices';
 import { extractMetadata } from '../metadata';
 import { denoiseDomForExtraction } from '../extractors/dom-denoiser';
 import { settingsCache } from '../../../utils/cache';
+import { extractVariants, resolveVariantScrape } from '../extractors/variants';
+import { hasVariantTarget, type VariantTarget } from '../../../types/variants';
 
 export interface ExtractionOptions {
   url: string;
@@ -15,6 +17,8 @@ export interface ExtractionOptions {
   domainConfig: RetailerConfig | null;
   currencyHint: string | null;
   localeHint: string;
+  anchorPrice?: number;
+  variantTarget?: VariantTarget;
   extractionSteps: string[];
 }
 
@@ -22,7 +26,7 @@ export async function runExtractionPhase(
   options: ExtractionOptions,
   result: ScrapedProductWithVoting
 ): Promise<{ currencyHint: string | null; localeHint: string }> {
-  const { url, userId, html, $, domainConfig, extractionSteps } = options;
+  const { url, userId, html, $, domainConfig, anchorPrice, variantTarget, extractionSteps } = options;
   let { currencyHint, localeHint } = options;
 
   // Re-resolve locale and currency with HTML content
@@ -56,7 +60,7 @@ export async function runExtractionPhase(
   }
 
   // 1. Metadata (Name, Image, Stock) first
-  await extractMetadata($, domainConfig || undefined, extractionSteps, result, url);
+  await extractMetadata($, domainConfig || undefined, extractionSteps, result, url, anchorPrice);
 
   // 2. Extract Price Candidates
   extractionSteps.push(`HTML | Metadata | Length: ${html.length} chars`);
@@ -80,6 +84,34 @@ export async function runExtractionPhase(
   // the same figure found twice by the same selector and method is one piece of
   // evidence, and counting it twice would skew the consensus weighting.
   result.priceCandidates = mergeCandidates(result.priceCandidates, allCandidates);
+
+  // 3. Variant Extraction (and target resolution when a URL targets a specific variant)
+  try {
+    const [prePhrases, oosPhrases, isPhrases] = await Promise.all([
+      settingsCache.getGenericPreOrderPhrases(),
+      settingsCache.getGenericOutOfStockPhrases(),
+      settingsCache.getGenericInStockPhrases(),
+    ]);
+    const { strategy, variants } = extractVariants($, html, domainConfig || undefined, {
+      currencyHint: currencyHint || undefined,
+      localeHint,
+      phrases: { pre: prePhrases, oos: oosPhrases, is: isPhrases },
+    });
+    result.discoveredVariants = variants;
+    result.variantStrategy = strategy;
+
+    if (hasVariantTarget(variantTarget)) {
+      const resolution = resolveVariantScrape(variants, variantTarget!, strategy, currencyHint);
+      result.variantResolution = resolution;
+      extractionSteps.push(
+        `Extract | Variants | Strategy: ${strategy} | Found: ${resolution.totalVariants} | Matched: ${resolution.matchedVariants.length} | Status: ${resolution.status}`
+      );
+    } else if (variants.length > 0) {
+      extractionSteps.push(`Extract | Variants | Strategy: ${strategy} | Discovered: ${variants.length}`);
+    }
+  } catch (err: any) {
+    extractionSteps.push(`Extract | Variants | Error: ${err?.message || err}`);
+  }
 
   return { currencyHint, localeHint };
 }

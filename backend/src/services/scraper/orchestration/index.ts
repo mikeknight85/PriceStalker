@@ -18,6 +18,7 @@ import { handleRetailerMaintenance, handleAutoMapping, handleHeuristicAutoMappin
 import { retailerMutationRepository } from '../../domain/retailer/repositories/retailer-mutation.repository';
 import { configCache } from '../../../utils/cache';
 import { classifyTransportError } from '../../../types/availability';
+import { hasVariantTarget, type VariantTarget } from '../../../types/variants';
 
 /**
  * High-level scraper entry point.
@@ -49,7 +50,8 @@ export async function scrapeProductWithVoting(
   skipAiVerification?: boolean,
   skipAiExtraction?: boolean,
   overrideConfig?: Partial<RetailerConfig>,
-  productId?: number
+  productId?: number,
+  variantTarget?: VariantTarget
 ): Promise<ScrapedProductWithVoting> {
   const requestId = `REQ-${randomUUID()}`;
   const result: ScrapedProductWithVoting = { 
@@ -115,6 +117,8 @@ export async function scrapeProductWithVoting(
       domainConfig,
       currencyHint,
       localeHint,
+      anchorPrice,
+      variantTarget,
       extractionSteps
     }, result);
     
@@ -154,7 +158,8 @@ export async function scrapeProductWithVoting(
       (!domainConfig.name_selectors || domainConfig.name_selectors.length === 0) &&
       (!domainConfig.image_selectors || domainConfig.image_selectors.length === 0) &&
       (!domainConfig.stock_selectors || domainConfig.stock_selectors.length === 0) &&
-      !domainConfig.jsonld_price_key;
+      !domainConfig.jsonld_price_key &&
+      !domainConfig.variant_config;
 
     const isDefinitivelyUnavailable = result.stockStatus === 'out_of_stock' || result.stockStatus === 'not_available';
     const priceExtracted = result.price !== null;
@@ -219,6 +224,8 @@ export async function scrapeProductWithVoting(
           domainConfig,
           currencyHint,
           localeHint,
+          anchorPrice,
+          variantTarget,
           extractionSteps
         }, result);
         currencyHint = reExtract.currencyHint;
@@ -227,32 +234,105 @@ export async function scrapeProductWithVoting(
       }
     }
 
-    // --- Phase 5: Consensus & Arbitration ---
-    await runConsensusPhase({
-      url,
-      html,
-      userId,
-      productId,
-      finalSkipAiExtraction: session.finalSkipAiExtraction,
-      anchorPrice,
-      // The caller's saved Troubleshoot Price choice. Declared here since the
-      // voting modal shipped and never forwarded, so it decided nothing
-      // (issue #159).
-      preferredMethod,
-      extractionSteps
-    }, result);
+    // --- Phase 5: Consensus & Arbitration (or Variant Resolution) ---
+    const variantRes = hasVariantTarget(variantTarget) ? result.variantResolution : undefined;
+
+    if (variantRes?.status === 'no_variants_found') {
+      // No variants found at all: treat scrape as failed (do not record price, alter stock, or fire alerts).
+      // If a bot challenge was detected, leave failureReason/unavailableReason for the challenge handler below.
+      result.price = null;
+      result.memberPrice = null;
+      result.originalPrice = null;
+      result.stockStatus = 'unknown';
+      result.priceCandidates = [];
+      result.needsReview = false;
+      if (!challenge) {
+        result.failureReason = 'no_variants_found';
+        result.unavailableReason = 'variant_extraction_failed';
+      }
+      extractionSteps.push(
+        challenge
+          ? `Variant | Resolution | No variants found (bot challenge: ${challenge})`
+          : 'Variant | Resolution | Failed: no variants found on page'
+      );
+    } else if (variantRes?.status === 'no_match') {
+      // Variants present on page, none match: mark URL out of stock
+      result.price = null;
+      result.memberPrice = null;
+      result.originalPrice = null;
+      result.stockStatus = 'out_of_stock';
+      result.priceCandidates = [];
+      result.needsReview = false;
+      extractionSteps.push(`Variant | Resolution | Out of stock: none of ${variantRes.totalVariants} variants matched`);
+    } else if (variantRes?.status === 'matched') {
+      result.stockStatus = variantRes.stockStatus || 'unknown';
+      if (variantRes.price) {
+        result.price = variantRes.price;
+        result.selectedMethod = 'variant';
+        result.needsReview = false;
+        result.priceCandidates = variantRes.matchedVariants
+          .filter(v => typeof v.price === 'number' && v.price > 0)
+          .map(v => ({
+            price: v.price as number,
+            currency: v.currency || variantRes.price!.currency,
+            method: 'variant',
+            context: v.label,
+            confidence: 0.99,
+          }));
+        extractionSteps.push(
+          `Variant | Resolution | Matched ${variantRes.matchedVariants.length} variant(s): ${result.stockStatus}, ${result.price.currency} ${result.price.price}`
+        );
+      } else if (variantRes.hasVariantPrice) {
+        // Variant strategy carries prices, but matched variants are out of stock
+        result.price = null;
+        result.needsReview = false;
+        extractionSteps.push(
+          `Variant | Resolution | Matched ${variantRes.matchedVariants.length} variant(s): ${result.stockStatus}, no in-stock price`
+        );
+      } else {
+        // Strategy tracks stock only (no variant price selector): resolve price via normal consensus
+        await runConsensusPhase({
+          url,
+          html,
+          userId,
+          productId,
+          finalSkipAiExtraction: session.finalSkipAiExtraction,
+          anchorPrice,
+          preferredMethod,
+          extractionSteps
+        }, result);
+        // Re-assert variant stock status in case consensus / OOS guardrails need it
+        result.stockStatus = variantRes.stockStatus || result.stockStatus;
+      }
+    } else {
+      await runConsensusPhase({
+        url,
+        html,
+        userId,
+        productId,
+        finalSkipAiExtraction: session.finalSkipAiExtraction,
+        anchorPrice,
+        // The caller's saved Troubleshoot Price choice. Declared here since the
+        // voting modal shipped and never forwarded, so it decided nothing
+        // (issue #159).
+        preferredMethod,
+        extractionSteps
+      }, result);
+    }
 
     await handleRestoreStatus(result, domainConfig, !!overrideConfig, challenge, extractionSteps);
 
     // --- Phase 6: AI Verification ---
-    await runVerificationPhase({
-      url,
-      html,
-      userId,
-      productId,
-      finalSkipAiVerification: session.finalSkipAiVerification,
-      extractionSteps
-    }, result);
+    if (!variantRes) {
+      await runVerificationPhase({
+        url,
+        html,
+        userId,
+        productId,
+        finalSkipAiVerification: session.finalSkipAiVerification,
+        extractionSteps
+      }, result);
+    }
 
     result.html = html;
     result.extractionSteps = extractionSteps;
@@ -262,7 +342,7 @@ export async function scrapeProductWithVoting(
 
     // Record why, while the reasons are still in scope. Callers turn this into
     // something a user can act on instead of a flat "could not extract price".
-    if (!result.price && !isOosOrPreOrderSuccess) {
+    if (!result.price && !isOosOrPreOrderSuccess && !result.failureReason) {
       if (challenge) {
         result.failureReason = 'bot_challenge';
         result.failureDetail = challenge;

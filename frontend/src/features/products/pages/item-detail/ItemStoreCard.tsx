@@ -183,6 +183,14 @@ export const ItemStoreCard: React.FC<ItemStoreCardProps> = ({
 
               <div className="pb-card-badges">
                 <ProductBadges product={listing} showPriceTypes={false} />
+                {(listing.variant_label || (Array.isArray(listing.variant_options) && listing.variant_options.length > 0) || listing.variant_id) && (
+                  <span
+                    className="pb-card-tag"
+                    title={`Variant: ${listing.variant_label || listing.variant_options?.join(' / ') || listing.variant_id}`}
+                  >
+                    {listing.variant_label || listing.variant_options?.join(' / ') || listing.variant_id}
+                  </span>
+                )}
                 {onDetach && item.store_count > 1 && (
                   <button
                     type="button"

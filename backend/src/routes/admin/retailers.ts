@@ -47,6 +47,16 @@ router.post('/test', asyncHandler(async (req: AuthRequest, res: Response) => {
   res.json(result);
 }, 'System | Debug', 'Debug', 'Failed to run extraction test'));
 
+router.post('/detect-variant-strategy', asyncHandler(async (req: AuthRequest, res: Response) => {
+  const { url, config } = req.body ?? {};
+  if (!url || typeof url !== 'string') {
+    res.status(400).json({ error: 'A sample product URL is required' });
+    return;
+  }
+  const result = await retailerService.detectVariantStrategy(url, config);
+  res.json(result);
+}, 'Admin | Detect Variant Strategy', 'Admin', 'Failed to detect variant strategy'));
+
 router.post('/', asyncHandler(async (req: AuthRequest, res: Response) => {
   const config = req.body;
   const updated = await retailerService.upsertRetailer(config);

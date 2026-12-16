@@ -17,7 +17,13 @@ export const productLifecycleRepository = {
     stockStatus: StockStatus = 'unknown',
     aiStatus: AIStatus = null,
     category: string | null = null,
-    existingItemId?: number
+    existingItemId?: number,
+    variant?: {
+      variant_options?: string[] | null;
+      variant_id?: string | null;
+      variant_label?: string | null;
+      variant_key?: string;
+    }
   ): Promise<Product> => {
     const jitter = getSmartJitter(refreshInterval);
     const initialDelaySeconds = Math.max(60, Math.floor(refreshInterval / 2) + jitter);
@@ -60,10 +66,29 @@ export const productLifecycleRepository = {
       }
 
       const result = await client.query(
-        `INSERT INTO products (user_id, url, name, image_url, refresh_interval, stock_status, ai_status, next_check_at, category, item_id, is_primary)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, CURRENT_TIMESTAMP + ($8 || ' seconds')::interval, $9, $10, $11)
+        `INSERT INTO products (
+           user_id, url, name, image_url, refresh_interval, stock_status, ai_status, next_check_at, category, item_id, is_primary,
+           variant_options, variant_id, variant_label, variant_key
+         )
+         VALUES ($1, $2, $3, $4, $5, $6, $7, CURRENT_TIMESTAMP + ($8 || ' seconds')::interval, $9, $10, $11, $12, $13, $14, $15)
          RETURNING *`,
-        [userId, url, name, imageUrl, refreshInterval, stockStatus, aiStatus, initialDelaySeconds, category, targetItemId, isPrimary]
+        [
+          userId,
+          url,
+          name,
+          imageUrl,
+          refreshInterval,
+          stockStatus,
+          aiStatus,
+          initialDelaySeconds,
+          category,
+          targetItemId,
+          isPrimary,
+          variant?.variant_options ? JSON.stringify(variant.variant_options) : null,
+          variant?.variant_id || null,
+          variant?.variant_label || null,
+          variant?.variant_key || '',
+        ]
       );
 
       await client.query('COMMIT');
@@ -90,6 +115,11 @@ export const productLifecycleRepository = {
       ai_extraction_disabled?: boolean;
       needs_price_review?: boolean;
       ai_status?: string;
+      url?: string;
+      variant_options?: string[] | null;
+      variant_id?: string | null;
+      variant_label?: string | null;
+      variant_key?: string;
     },
     client?: any,
     options?: { asAdmin?: boolean }
@@ -108,13 +138,20 @@ export const productLifecycleRepository = {
     const updateableFields = [
       'name', 'image_url', 'refresh_interval',
       'ai_verification_disabled', 'ai_extraction_disabled',
-      'checking_paused', 'category', 'stock_status', 'needs_price_review', 'ai_status'
+      'checking_paused', 'category', 'stock_status', 'needs_price_review', 'ai_status',
+      'url', 'variant_options', 'variant_id', 'variant_label', 'variant_key'
     ];
 
+    const updateMap: Record<string, string | number | boolean | string[] | null | undefined> = updates;
     for (const field of updateableFields) {
-      if ((updates as any)[field] !== undefined) {
+      const rawVal = updateMap[field];
+      if (rawVal !== undefined) {
         fields.push(`${field} = $${paramIndex++}`);
-        values.push((updates as any)[field]);
+        if (field === 'variant_options') {
+          values.push(rawVal ? JSON.stringify(rawVal) : null);
+        } else {
+          values.push(rawVal as string | number | boolean | null);
+        }
       }
     }
 

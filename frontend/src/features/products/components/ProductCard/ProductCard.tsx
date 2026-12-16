@@ -202,6 +202,14 @@ const ProductCard: React.FC<ProductCardProps> = ({
 
               <div className="pb-card-badges">
                 <ProductBadges product={product} showPriceTypes={false} />
+                {(product.variant_label || (Array.isArray(product.variant_options) && product.variant_options.length > 0) || product.variant_id) && (
+                  <span
+                    className="pb-card-tag"
+                    title={`Variant: ${product.variant_label || product.variant_options?.join(' / ') || product.variant_id}`}
+                  >
+                    {product.variant_label || product.variant_options?.join(' / ') || product.variant_id}
+                  </span>
+                )}
                 {tags.map(tag => (
                   <span key={tag} className="pb-card-tag" title={tag}>{tag}</span>
                 ))}
