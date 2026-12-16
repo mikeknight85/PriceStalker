@@ -181,6 +181,41 @@ function extractRawJsonString(html: string, config: JsonVariantConfig): string |
   }
 }
 
+function extractNumericPriceFromValues(
+  priceVals: unknown[],
+  divisor: number,
+  currencyHint?: string,
+  localeHint?: string
+): { price: number | null; currency: string | null } {
+  let currency: string | null = currencyHint || null;
+  for (const pv of priceVals) {
+    if (typeof pv === 'number' && Number.isFinite(pv) && pv > 0) {
+      return { price: pv / divisor, currency };
+    }
+    if (typeof pv === 'string' && pv.trim()) {
+      if (/^\d+(?:\.\d+)?$/.test(pv.trim())) {
+        const num = Number(pv.trim());
+        if (Number.isFinite(num) && num > 0) {
+          return { price: num / divisor, currency };
+        }
+      }
+      const parsed = parsePrice(pv, currencyHint, localeHint);
+      if (parsed && parsed.price > 0) {
+        return { price: parsed.price / divisor, currency: parsed.currency || currency };
+      }
+    }
+    if (pv && typeof pv === 'object' && !Array.isArray(pv)) {
+      const obj = pv as Record<string, unknown>;
+      const nested = obj.price ?? obj.amount ?? obj.raw ?? obj.value;
+      if (nested !== undefined) {
+        const res = extractNumericPriceFromValues([nested], divisor, currencyHint, localeHint);
+        if (res.price !== null) return res;
+      }
+    }
+  }
+  return { price: null, currency };
+}
+
 export function extractJsonVariants(
   rawHtml: string,
   config: JsonVariantConfig,
@@ -248,26 +283,25 @@ export function extractJsonVariants(
     let currency: string | null = currencyHint || null;
     if (config.pricePath) {
       const priceVals = resolveDotPath(item, config.pricePath);
-      for (const pv of priceVals) {
-        if (typeof pv === 'number' && Number.isFinite(pv) && pv > 0) {
-          price = pv / divisor;
-          break;
-        }
-        if (typeof pv === 'string' && pv.trim()) {
-          if (/^\d+(?:\.\d+)?$/.test(pv.trim())) {
-            const num = Number(pv.trim());
-            if (Number.isFinite(num) && num > 0) {
-              price = num / divisor;
-              break;
-            }
-          }
-          const parsed = parsePrice(pv, currencyHint, localeHint);
-          if (parsed && parsed.price > 0) {
-            price = parsed.price / divisor;
-            currency = parsed.currency || currency;
-            break;
+      const parsedPrice = extractNumericPriceFromValues(priceVals, divisor, currencyHint, localeHint);
+      price = parsedPrice.price;
+      currency = parsedPrice.currency || currency;
+    }
+
+    if (price === null && config.priceMapPath && config.priceKeyPath) {
+      const lookupKeys = flattenScalars(resolveDotPath(item, config.priceKeyPath));
+      if (lookupKeys.length > 0) {
+        const mapRoots = resolveDotPath(payload, config.priceMapPath);
+        const mapCandidates: unknown[] = [];
+        for (const mr of mapRoots) {
+          if (mr && typeof mr === 'object' && !Array.isArray(mr)) {
+            const entry = (mr as Record<string, unknown>)[lookupKeys[0]];
+            if (entry !== undefined) mapCandidates.push(entry);
           }
         }
+        const parsedMapPrice = extractNumericPriceFromValues(mapCandidates, divisor, currencyHint, localeHint);
+        price = parsedMapPrice.price;
+        currency = parsedMapPrice.currency || currency;
       }
     }
 

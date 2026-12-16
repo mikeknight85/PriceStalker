@@ -323,6 +323,30 @@ export default function VariantsStrategySection({
               />
             </div>
           </div>
+
+          <div className="form-grid">
+            <div className="form-group" style={{ marginBottom: 0 }}>
+              <label>Price Lookup Map Path (optional)</label>
+              <input
+                type="text"
+                className="form-control"
+                value={jsonCfg.priceMapPath || ''}
+                onChange={(e) => updateJson({ priceMapPath: e.target.value })}
+                placeholder="e.g. mainDisplayValues.prices"
+              />
+            </div>
+
+            <div className="form-group" style={{ marginBottom: 0 }}>
+              <label>Price Lookup Key Path (optional)</label>
+              <input
+                type="text"
+                className="form-control"
+                value={jsonCfg.priceKeyPath || ''}
+                onChange={(e) => updateJson({ priceKeyPath: e.target.value })}
+                placeholder="e.g. priceKey"
+              />
+            </div>
+          </div>
         </div>
       )}
 

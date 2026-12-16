@@ -273,6 +273,8 @@ export interface JsonVariantConfig {
   optionPaths: string[];
   availabilityPath: string;
   pricePath?: string;
+  priceMapPath?: string;
+  priceKeyPath?: string;
   priceDivisor?: number;
   idPath?: string;
 }

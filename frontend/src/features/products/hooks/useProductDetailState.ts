@@ -12,6 +12,7 @@ import {
   PriceHistory, 
   NotificationSettings 
 } from '../../../types/api';
+import { apiErrorMessage } from '../../../api/error';
 import type { VariantSelectionValue } from '../components/VariantSelector';
 
 /** The range the Price History chart opens on. */
@@ -57,6 +58,7 @@ export function useProductDetailState(
   const [isAdvancedCollapsed, setIsAdvancedCollapsed] = useState(false);
   const [availableTags, setAvailableTags] = useState<string[]>([]);
   const [isEditingVariant, setIsEditingVariant] = useState(false);
+  const [variantSaveError, setVariantSaveError] = useState<string | null>(null);
   const [editVariant, setEditVariant] = useState<VariantSelectionValue>({
     variant_options: null,
     variant_id: null,
@@ -171,15 +173,21 @@ export function useProductDetailState(
 
   const handleSaveVariant = () => runSave(async () => {
     if (!product) return;
-    const updated = await ProductService.update(productId, {
-      variant_options: editVariant.variant_options,
-      variant_id: editVariant.variant_id,
-      variant_label: editVariant.variant_label,
-    });
-    syncProductCaches(updated);
-    setProduct({ ...product, ...updated });
-    setIsEditingVariant(false);
-    if (onUpdated) onUpdated(productId, updated);
+    setVariantSaveError(null);
+    try {
+      const updated = await ProductService.update(productId, {
+        variant_options: editVariant.variant_options,
+        variant_id: editVariant.variant_id,
+        variant_label: editVariant.variant_label,
+      });
+      syncProductCaches(updated);
+      setProduct({ ...product, ...updated });
+      setIsEditingVariant(false);
+      if (onUpdated) onUpdated(productId, updated);
+    } catch (err) {
+      setVariantSaveError(apiErrorMessage(err) || 'Failed to update variant');
+      throw err;
+    }
   }, {
     onSuccessMessage: () => product?.name ? `${product.name} variant updated` : 'Variant updated',
     onErrorFallback: 'Failed to update variant',
@@ -280,6 +288,8 @@ export function useProductDetailState(
     setIsEditingVariant,
     editVariant,
     setEditVariant,
+    variantSaveError,
+    setVariantSaveError,
     handleSaveVariant,
     handleAddTag,
     handleRemoveTag,

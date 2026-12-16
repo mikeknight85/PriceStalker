@@ -498,5 +498,47 @@ describe('Per-URL Variant Tracking', () => {
       expect(nextRes?.variants).toHaveLength(2);
       expect(nextRes?.variants[1]).toMatchObject({ id: '2', inStock: false });
     });
+
+    it('resolves separated price lookup maps via priceMapPath and priceKeyPath', () => {
+      const payload = JSON.stringify({
+        products: [
+          {
+            btrOrFdPartNumber: 'MHFG4X/A',
+            priceKey: 'indigo-512gb',
+            isComingSoon: false,
+            dimensions: { color: 'indigo', storage: '512gb' },
+          },
+        ],
+        mainDisplayValues: {
+          prices: {
+            'indigo-512gb': { price: 1249 },
+          },
+        },
+      });
+
+      const variants = extractJsonVariants(
+        payload,
+        {
+          sourceType: 'raw',
+          variantsPath: 'products',
+          optionPaths: ['dimensions.*'],
+          availabilityPath: 'isComingSoon',
+          priceMapPath: 'mainDisplayValues.prices',
+          priceKeyPath: 'priceKey',
+          idPath: 'btrOrFdPartNumber',
+        },
+        undefined,
+        { pre: [], oos: ['true'], is: ['false'] },
+        'AUD'
+      );
+
+      expect(variants).toHaveLength(1);
+      expect(variants[0]).toMatchObject({
+        id: 'MHFG4X/A',
+        options: ['indigo', '512gb'],
+        price: 1249,
+        currency: 'AUD',
+      });
+    });
   });
 });

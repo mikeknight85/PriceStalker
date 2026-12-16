@@ -22,6 +22,8 @@ interface ProductMetadataProps {
   setIsEditingVariant?: (isEditing: boolean) => void;
   editVariant?: VariantSelectionValue;
   setEditVariant?: (val: VariantSelectionValue) => void;
+  variantSaveError?: string | null;
+  setVariantSaveError?: (err: string | null) => void;
   handleSaveVariant?: () => Promise<void>;
   isSaving: boolean;
   REFRESH_INTERVALS: { value: number, label: string }[];
@@ -43,6 +45,8 @@ const ProductMetadata: React.FC<ProductMetadataProps> = ({
   setIsEditingVariant,
   editVariant,
   setEditVariant,
+  variantSaveError = null,
+  setVariantSaveError,
   handleSaveVariant,
   isSaving,
   REFRESH_INTERVALS,
@@ -152,11 +156,19 @@ const ProductMetadata: React.FC<ProductMetadataProps> = ({
             <VariantSelector
               url={product.url || ''}
               value={editVariant}
-              onChange={setEditVariant}
+              onChange={(next) => {
+                setVariantSaveError?.(null);
+                setEditVariant(next);
+              }}
               userLocale={user?.locale}
               disabled={isSaving}
               compact
             />
+            {variantSaveError && (
+              <div style={{ fontSize: '0.78rem', color: 'var(--danger)' }}>
+                {variantSaveError}
+              </div>
+            )}
             <div style={{ display: 'flex', gap: '0.35rem' }}>
               <button
                 type="button"
@@ -171,6 +183,7 @@ const ProductMetadata: React.FC<ProductMetadataProps> = ({
                 type="button"
                 className="btn btn-secondary btn-sm"
                 onClick={() => {
+                  setVariantSaveError?.(null);
                   setEditVariant({
                     variant_options: Array.isArray(product.variant_options) ? product.variant_options : null,
                     variant_id: product.variant_id || null,

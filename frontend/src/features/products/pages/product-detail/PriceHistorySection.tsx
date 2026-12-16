@@ -18,8 +18,21 @@ const PriceHistorySection: React.FC<PriceHistorySectionProps> = ({
   rangeDays,
   user
 }) => {
+  const variantDisplay =
+    product?.variant_label ||
+    (Array.isArray(product?.variant_options) && product.variant_options.length > 0
+      ? product.variant_options.join(' / ')
+      : null) ||
+    product?.variant_id ||
+    null;
+
   return (
     <div className="price-history-section">
+      {variantDisplay && (
+        <div style={{ marginBottom: '0.75rem', fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+          Tracked variant: <span className="pb-card-tag">{variantDisplay}</span>
+        </div>
+      )}
       <PriceChart
         prices={prices}
         currency={product.currency || 'USD'}

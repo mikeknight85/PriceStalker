@@ -7,9 +7,10 @@ import { stockHistoryQuery } from '../../../../api/queries';
 
 interface StockAvailabilitySectionProps {
   productId: number;
+  variantLabel?: string | null;
 }
 
-const StockAvailabilitySection: React.FC<StockAvailabilitySectionProps> = ({ productId }) => {
+const StockAvailabilitySection: React.FC<StockAvailabilitySectionProps> = ({ productId, variantLabel }) => {
   const stockQuery = useQuery(stockHistoryQuery(productId, 30));
   const history = stockQuery.data?.history ?? [];
   const stats = stockQuery.data?.stats ?? null;
@@ -40,6 +41,11 @@ const StockAvailabilitySection: React.FC<StockAvailabilitySectionProps> = ({ pro
 
   return (
     <div className="stock-availability-section">
+      {variantLabel && (
+        <div style={{ marginBottom: '0.75rem', fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+          Tracked variant: <span className="pb-card-tag">{variantLabel}</span>
+        </div>
+      )}
       <StockTimeline history={history} stats={stats} days={30} />
       <StockHistoryList history={history} />
     </div>
