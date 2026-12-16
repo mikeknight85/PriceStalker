@@ -2,7 +2,7 @@ import axios, { AxiosError } from 'axios';
 import { HttpsProxyAgent } from 'https-proxy-agent';
 import { logger } from '../../../utils/system/logger';
 import { settingsCache } from '../../../utils/cache';
-import { getHeaders, PageNotAvailableError } from '../transport';
+import { getHeaders } from '../transport';
 import { RetailerConfig } from '../../../models';
 import { withRetry } from '../../../utils/system/retry';
 import { scrubUrlCredentials } from '../../../utils/system/logging/scrubber';

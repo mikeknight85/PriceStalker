@@ -177,6 +177,7 @@ export default function DebugControls({ state, actions, children }: DebugControl
                   /> Proxy (Browser)
                 </label>
                 <select
+                  aria-label="Scrape Engine"
                   className="form-control"
                   style={{ width: 'auto', minWidth: '210px' }}
                   value={
