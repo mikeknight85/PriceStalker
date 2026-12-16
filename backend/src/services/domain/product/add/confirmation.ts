@@ -37,7 +37,7 @@ export class ProductConfirmationService {
     const variantLabel = typeof options.variant_label === 'string' && options.variant_label.trim()
       ? options.variant_label.trim()
       : formatVariantDisplayLabel({ variantId, variantOptions: normalizedOptions });
-    const variantKey = options.variant_key ?? buildVariantKey({ variantId, variantOptions: normalizedOptions });
+    const variantKey = buildVariantKey({ variantId, variantOptions: normalizedOptions });
 
     const variantPayload = variantKey
       ? {

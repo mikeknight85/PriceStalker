@@ -6,6 +6,7 @@ import { acquireHtml } from '../../scraper/acquisition';
 import { detectVariantConfigHeuristically } from '../../scraper/extractors/variants';
 import { regionalMappingCache, settingsCache } from '../../../utils/cache';
 import { randomUUID } from 'node:crypto';
+import type { RetailerConfig } from '../../../models/types';
 
 export class RetailerTestingService {
   /**
@@ -40,7 +41,7 @@ export class RetailerTestingService {
    * Fetches a sample product URL and deterministically detects a variant
    * extraction strategy (Schema.org, WooCommerce, Shopify, or Next.js).
    */
-  async detectVariantStrategy(url: string, overrideConfig?: any) {
+  async detectVariantStrategy(url: string, overrideConfig?: Partial<RetailerConfig>) {
     await assertUrlIsSafe(url, { policy: 'block-all-private' });
 
     const domain = await regionalMappingCache.getLookupDomain(url);
@@ -48,7 +49,7 @@ export class RetailerTestingService {
     const acquired = await acquireHtml({
       url,
       domain,
-      domainConfig: overrideConfig,
+      domainConfig: overrideConfig as RetailerConfig | undefined,
       extractionSteps,
       requestId: `VARDETECT-${randomUUID()}`,
     });

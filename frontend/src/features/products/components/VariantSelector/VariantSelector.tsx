@@ -107,12 +107,16 @@ export const VariantSelector: React.FC<VariantSelectorProps> = ({
       setDiscovered(list);
       prevUrlRef.current = trimmed;
       if (list.length === 0) {
-        const strategyName = describeStrategy(res?.strategy);
-        setEmptyNotice(
-          res?.strategy === 'json' || res?.strategy === 'dom'
-            ? `No variants found using the retailer's ${strategyName} strategy. Check the Variants Strategy under Admin -> Retailers, or leave this blank to track the whole product.`
-            : `No variants found using the retailer's ${strategyName} strategy. To track a specific variant on this site, configure its Variants Strategy under Admin -> Retailers.`
-        );
+        if (!res?.strategy) {
+          setEmptyNotice('No variants could be detected from this page. Check the URL or configure a Variants Strategy under Admin -> Retailers.');
+        } else {
+          const strategyName = describeStrategy(res.strategy);
+          setEmptyNotice(
+            res.strategy === 'json' || res.strategy === 'dom'
+              ? `No variants found using the retailer's ${strategyName} strategy. Check the Variants Strategy under Admin -> Retailers, or leave this blank to track the whole product.`
+              : `No variants found using the retailer's ${strategyName} strategy. To track a specific variant on this site, configure its Variants Strategy under Admin -> Retailers.`
+          );
+        }
       }
     } catch (err) {
       setDiscoverError(apiErrorMessage(err) || 'Failed to auto-detect variants');

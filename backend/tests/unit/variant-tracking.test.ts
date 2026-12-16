@@ -549,5 +549,67 @@ describe('Per-URL Variant Tracking', () => {
         currency: 'AUD',
       });
     });
+
+    it('rejects adding a product with a variant target when no variant matches on the page', async () => {
+      const { productDiscoveryService } = await import('../../src/services/domain/product/add/discovery');
+      const { productRepository } = await import('../../src/models');
+      const scraperModule = await import('../../src/services/scraper');
+      const urlSafety = await import('../../src/utils/system/url-safety');
+
+      vi.spyOn(urlSafety, 'assertUrlIsSafe').mockResolvedValue();
+      const createSpy = vi.spyOn(productRepository, 'create');
+      vi.spyOn(scraperModule, 'scrapeProductWithVoting').mockResolvedValue({
+        name: 'Shirt',
+        price: null,
+        imageUrl: null,
+        url: 'https://example.com/product',
+        stockStatus: 'out_of_stock',
+        aiStatus: null,
+        priceCandidates: [],
+        needsReview: false,
+        variantResolution: {
+          status: 'no_match',
+          strategy: 'schema',
+          totalVariants: 2,
+          matchedVariants: [],
+          stockStatus: 'out_of_stock',
+          price: null,
+          hasVariantPrice: true,
+        },
+      });
+
+      await expect(
+        productDiscoveryService.initiateProductDiscovery(1, 'https://example.com/product', null, undefined, undefined, {
+          variantOptions: ['Typo'],
+        })
+      ).rejects.toMatchObject({ statusCode: 422 });
+      expect(createSpy).not.toHaveBeenCalled();
+    });
+
+    it('validates URL safety when updating a product URL without a variant target', async () => {
+      const { productHistoryService } = await import('../../src/services/domain/product/ProductHistoryService');
+      const { productRepository } = await import('../../src/models');
+      const urlSafety = await import('../../src/utils/system/url-safety');
+
+      vi.restoreAllMocks();
+      vi.spyOn(productRepository, 'findById').mockResolvedValue({
+        id: 12,
+        user_id: 1,
+        url: 'https://example.com/old',
+        variant_options: null,
+        variant_id: null,
+        variant_label: null,
+        variant_key: '',
+        stock_status: 'in_stock',
+      } as any);
+      const safetySpy = vi.spyOn(urlSafety, 'assertUrlIsSafe').mockRejectedValue(new Error('Unsafe URL'));
+      const updateSpy = vi.spyOn(productRepository, 'update');
+
+      await expect(
+        productHistoryService.updateProduct(12, 1, { url: 'http://127.0.0.1/secret' })
+      ).rejects.toThrow('Unsafe URL');
+      expect(safetySpy).toHaveBeenCalledWith('http://127.0.0.1/secret', { policy: 'allow-private-lan' });
+      expect(updateSpy).not.toHaveBeenCalled();
+    });
   });
 });

@@ -117,7 +117,7 @@ export const ProductService = {
   }),
 
   discoverVariants: (url: string) =>
-    api.post<{ url: string; strategy?: 'schema' | 'json' | 'dom'; variants: DiscoveredVariant[] }>('/products/discover-variants', { url }),
+    api.post<{ url: string; strategy?: 'schema' | 'json' | 'dom' | null; variants: DiscoveredVariant[] }>('/products/discover-variants', { url }),
 
   scan: (id: number) => api.post<PriceReviewResponse>(`/products/${id}/scan`),
 

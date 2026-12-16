@@ -237,11 +237,15 @@ export class ProductHistoryService {
         variantOptions: existing.variant_options,
       });
 
+      if (urlChanged) {
+        await assertUrlIsSafe(nextUrl, { policy: 'allow-private-lan' });
+      }
+
       const duplicateId = await productRepository.findDuplicateUrl(nextUrl, existing.user_id, nextVariantKey, productId);
       if (duplicateId) {
-        const err = new Error('Duplicate product');
-        (err as any).statusCode = 409;
-        (err as any).existingProductId = duplicateId;
+        const err: Error & { statusCode?: number; existingProductId?: number } = new Error('Duplicate product');
+        err.statusCode = 409;
+        err.existingProductId = duplicateId;
         throw err;
       }
 
@@ -249,7 +253,6 @@ export class ProductHistoryService {
       const optionsChanged = JSON.stringify(nextVariantOptions ?? []) !== JSON.stringify(prevNormalizedOpts ?? []);
       const variantChanged = nextVariantKey !== prevVariantKey || optionsChanged;
       if ((variantChanged || urlChanged) && hasVariantTarget(nextVariantTarget)) {
-        await assertUrlIsSafe(nextUrl, { policy: 'allow-private-lan' });
         const scraped = await scrapeProductWithVoting(
           nextUrl,
           existing.user_id,
@@ -263,8 +266,8 @@ export class ProductHistoryService {
         );
 
         if (!scraped.variantResolution || scraped.variantResolution.status !== 'matched') {
-          const err = new Error('The selected variant could not be found on the page. Previous variant was kept.');
-          (err as any).statusCode = 422;
+          const err: Error & { statusCode?: number } = new Error('The selected variant could not be found on the page. Previous variant was kept.');
+          err.statusCode = 422;
           throw err;
         }
         reEvaluatedScrape = scraped;

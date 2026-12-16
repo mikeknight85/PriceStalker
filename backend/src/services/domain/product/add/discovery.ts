@@ -68,6 +68,14 @@ export class ProductDiscoveryService {
       variantTarget
     );
 
+    if (hasVariantTarget(variantTarget) && scrapedData.variantResolution?.status === 'no_match') {
+      const err: Error & { statusCode?: number } = new Error(
+        'The selected variant could not be found on the page. Check the variant options or choose one from Discover Variants.'
+      );
+      err.statusCode = 422;
+      throw err;
+    }
+
     if (!scrapedData.price && scrapedData.stockStatus !== 'out_of_stock' && scrapedData.stockStatus !== 'pre_order') {
       const usedBrowserScraper = Boolean(scrapedData.learnedFlags?.use_browser_scraper);
       throw new Error(describeScrapeFailure(scrapedData.failureReason, scrapedData.failureDetail, usedBrowserScraper));

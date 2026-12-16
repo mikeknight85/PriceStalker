@@ -142,14 +142,15 @@ export const productLifecycleRepository = {
       'url', 'variant_options', 'variant_id', 'variant_label', 'variant_key'
     ];
 
+    const updateMap: Record<string, string | number | boolean | string[] | null | undefined> = updates;
     for (const field of updateableFields) {
-      if ((updates as any)[field] !== undefined) {
+      const rawVal = updateMap[field];
+      if (rawVal !== undefined) {
         fields.push(`${field} = $${paramIndex++}`);
-        const rawVal = (updates as any)[field];
         if (field === 'variant_options') {
           values.push(rawVal ? JSON.stringify(rawVal) : null);
         } else {
-          values.push(rawVal);
+          values.push(rawVal as string | number | boolean | null);
         }
       }
     }
