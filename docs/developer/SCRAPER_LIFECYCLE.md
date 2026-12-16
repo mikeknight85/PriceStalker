@@ -15,7 +15,7 @@ This document is the canonical reference for the scrape engine and its hand-off 
 
 ```
 Phase 0: initScrapeSession → Load domain config, AI settings, currency/locale hints
-Phase 1: acquireHtml → configured browser/remote attempt → standard HTTP → conditional browser fallback
+Phase 1: acquireHtml → configured browser/remote attempt → primary HTTP (Axios or Impit) → Impit & proxy escalation → conditional browser fallback
 Phase 2: runExtractionPhase → DOM denoise → metadata (stock/title/image) → price candidates
 Phase 3: Validation → success-first challenge handling → retailer maintenance state
 Phase 4: handleAutoMapping → active AI provider may generate a retailer config
@@ -48,12 +48,12 @@ Phase 6: runVerificationPhase → Optional AI cross-verification of selected pri
 
 Generic acquisition errors are returned to the orchestration error path. They do not currently create a product-level exponential backoff counter; normal scheduling continues through `next_check_at` and `refresh_interval`.
 
-> **When to use the browser scraper:** Enable `use_browser_scraper` per-retailer (Admin > Retailers) for sites that:
-> - Require JavaScript execution to render prices (React/Vue SPAs, lazy-loaded price elements)
-> - Are behind CDN bot-protection such as Cloudflare or Imperva that blocks plain HTTP requests
-> - Return incomplete or challenge HTML to standard `axios` fetches
+> **Scrape Engine tiers (Admin > Retailers):**
+> - **Standard HTTP (Auto)** (`use_browser_scraper=false`, `use_impersonated_http=false`): Starts with Axios and automatically escalates to `impit` (and `impit` + HTTP proxy) on bot challenges.
+> - **Impersonated HTTP (Impit)** (`use_impersonated_http=true`): Skips Axios and fetches directly with browser TLS/HTTP2/header-order impersonation (`impit`), ideal for SSR sites that only block Node's TLS fingerprint.
+> - **Browser Scraper (Chromium)** (`use_browser_scraper=true`): Renders pages in the remote `scraper` Chromium container for React/Vue SPAs, lazy-loaded prices, or interactive JS challenges.
 >
-> The `Browser Scraper URL` system setting (Admin > System) must point to the running `scraper` container before per-retailer flags take effect.
+> The `Browser Scraper URL` system setting (Admin > System) must point to the running `scraper` container before Browser Scraper takes effect.
 
 > **URL cleaning:** `cleanUrl()` in `urlHelper.ts` strips UTM/affiliate/tracking parameters before lookup and storage. 
 > **Known quirk:** The hash-stripping logic uses `.includes(k)` against KEEP_LIST, meaning single-char entries like `'v'` match fragments like `#reviews` — documented in `url-helper.test.ts`. upstream audit issue **U-1**.
