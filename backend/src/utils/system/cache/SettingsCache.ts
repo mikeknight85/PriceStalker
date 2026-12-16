@@ -232,6 +232,33 @@ export const CANONICAL_SELECTOR_ARRAYS: Record<string, string[]> = {
     'pre-order', 'preorder', 'available starting', 'expected to ship',
     'pre-ordering', 'coming soon', 'vorbestellen'
   ],
+  generic_fulfillment_negation_phrases: [
+    'not available in store',
+    'not available in stores',
+    'not available in-store',
+    'not available at your store',
+    'not available for pickup',
+    'not available for pick up',
+    'not available for pick-up',
+    'not available for store pickup',
+    'not available for collection',
+    'not available for click & collect',
+    'not available for click and collect',
+    'unavailable in store',
+    'unavailable in stores',
+    'unavailable in-store',
+    'unavailable for pickup',
+    'unavailable for store pickup',
+    'unavailable for collection',
+    'unavailable for click & collect',
+    'unavailable for click and collect',
+    'out of stock in store',
+    'out of stock in stores',
+    'out of stock in-store',
+    'out of stock at your store',
+    'out of stock for pickup',
+    'out of stock for collection',
+  ],
   generic_challenge_phrases: [
     'are you a robot',
     'just a moment',
@@ -320,6 +347,7 @@ const DEFAULT_CONFIG = {
   genericInStockPhrases: CANONICAL_SELECTOR_ARRAYS.generic_in_stock_phrases,
   genericOutOfStockPhrases: CANONICAL_SELECTOR_ARRAYS.generic_out_of_stock_phrases,
   genericPreOrderPhrases: CANONICAL_SELECTOR_ARRAYS.generic_pre_order_phrases,
+  genericFulfillmentNegationPhrases: CANONICAL_SELECTOR_ARRAYS.generic_fulfillment_negation_phrases,
   genericChallengePhrases: CANONICAL_SELECTOR_ARRAYS.generic_challenge_phrases,
   genericAIPriceSelectors: CANONICAL_SELECTOR_ARRAYS.generic_ai_price_selectors,
   genericAIImageSelectors: CANONICAL_SELECTOR_ARRAYS.generic_ai_image_selectors,
@@ -398,6 +426,7 @@ export class SystemSettingsCache {
   async getGenericInStockPhrases(): Promise<string[]> { return this.getArray('generic_in_stock_phrases', 'genericInStockPhrases'); }
   async getGenericOutOfStockPhrases(): Promise<string[]> { return this.getArray('generic_out_of_stock_phrases', 'genericOutOfStockPhrases'); }
   async getGenericPreOrderPhrases(): Promise<string[]> { return this.getArray('generic_pre_order_phrases', 'genericPreOrderPhrases'); }
+  async getGenericFulfillmentNegationPhrases(): Promise<string[]> { return this.getArray('generic_fulfillment_negation_phrases', 'genericFulfillmentNegationPhrases'); }
   async getGenericChallengePhrases(): Promise<string[]> { return this.getArray('generic_challenge_phrases', 'genericChallengePhrases'); }
   async getUrlCanonicalRules(): Promise<UrlCanonicalRule[]> {
     await this.refresh();

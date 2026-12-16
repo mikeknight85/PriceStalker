@@ -34,7 +34,9 @@ export async function scrapeProduct(url: string, userId?: number): Promise<Scrap
     imageUrl: res.imageUrl, 
     url: res.url, 
     stockStatus: res.stockStatus, 
-    aiStatus: res.aiStatus 
+    aiStatus: res.aiStatus,
+    isMarketplace: res.isMarketplace,
+    isOnlineOnly: res.isOnlineOnly,
   };
 }
 

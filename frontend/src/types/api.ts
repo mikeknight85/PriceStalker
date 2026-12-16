@@ -44,6 +44,8 @@ export interface Product {
   ai_verification_disabled: boolean;
   ai_extraction_disabled: boolean;
   checking_paused: boolean;
+  is_marketplace?: boolean;
+  is_online_only?: boolean;
   /** Comma-separated tags. Wire name only -- see the note at the top. */
   category: string | null;
   created_at: string;
@@ -97,6 +99,8 @@ export interface PriceReviewResponse {
   name: string | null;
   imageUrl: string | null;
   stockStatus: string;
+  isMarketplace?: boolean;
+  isOnlineOnly?: boolean;
   priceCandidates: PriceCandidate[];
   reviewReason: ReviewReason;
   url: string;
@@ -342,6 +346,7 @@ export interface SystemSettings {
   generic_in_stock_phrases?: string;
   generic_out_of_stock_phrases?: string;
   generic_pre_order_phrases?: string;
+  generic_fulfillment_negation_phrases?: string;
   generic_challenge_phrases?: string;
   prefer_jsonld_image?: boolean | string;
   url_canonical_rules?: string;

@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Marketplace and online-only products displaying store-level unavailability
+  notices (such as `"Not available in store"`, `"Not available for pickup"`, or
+  `"Unavailable for click & collect"`) alongside an active `"Add to cart"`
+  button are no longer misclassified as `out_of_stock` (#261). Generic and
+  global stock phrase matching now masks configured fulfillment-negation
+  phrases before checking out-of-stock strings, verifies that purchase CTAs are
+  enabled (rejecting `disabled`, `aria-disabled="true"`, and `.disabled`), lets
+  active buy CTAs supersede ambient body out-of-stock text, and recognizes
+  `schema.org/onlineonly` in generic token matching.
+
 - A retailer's own price rule now outranks the page's JSON-LD price (#308,
   finding 1). The weighted fallback is documented as "Custom CSS > JSON-LD >
   Generic" but scored `json-ld` above `custom-css`, and because a configured
@@ -33,6 +43,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   in-stock availability across available product options.
 
 ### Added
+
+- Configurable `generic_fulfillment_negation_phrases` system setting under
+  Admin -> Extraction Rules -> Status phrases, plus `'Online Only'` and
+  `'Marketplace'` badges on product cards, item store cards, and product detail
+  pages when marketplace seller or online-only fulfillment signals are detected
+  (#261). Adds migration 034.
 
 - Model Context Protocol (MCP) server workspace (`pricestalker-mcp`) providing diagnostic and operational tools (including live URL debug extraction), 3 context resources, and a `debug-retailer` prompt over `stdio`, authenticated with scoped system API tokens and egress output scrubbing (#163, ADR 001).
 
