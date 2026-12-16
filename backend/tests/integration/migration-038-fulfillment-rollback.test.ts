@@ -26,7 +26,7 @@ describe.skipIf(!connectionString)('migration 034 fulfillment disambiguation and
   beforeAll(async () => {
     pool = new Pool({ connectionString });
     lock = await acquireSchemaLock(pool);
-    ({ up, down } = (await import('../../src/migrations/034_fulfillment_disambiguation_and_badges')) as any);
+    ({ up, down } = (await import('../../src/migrations/038_fulfillment_disambiguation_and_badges')) as any);
     ({ CANONICAL_SELECTOR_ARRAYS } = (await import('../../src/utils/system/cache/SettingsCache')) as any);
   });
 
