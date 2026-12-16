@@ -157,3 +157,18 @@ export function looksLikeChallenge(
   if (title && phrasePattern.test(title)) return true;
   return html.length < CHALLENGE_BODY_MAX_BYTES && phrasePattern.test(html);
 }
+
+/**
+ * Whether the wall looks like a Cloudflare Turnstile / managed JS challenge
+ * ("Just a moment...", `challenges.cloudflare.com/turnstile`, or
+ * `/cdn-cgi/challenge-platform/`), where navigating away for cold-origin
+ * warm-up would abort the in-flight cryptographic handshake.
+ */
+export function isCloudflareTurnstileWall(title: string, html: string): boolean {
+  if (/just a moment/i.test(title)) return true;
+  if (hasProductStructuredData(html)) return false;
+  if (/challenges\.cloudflare\.com\/turnstile|\/cdn-cgi\/challenge-platform\//i.test(html)) {
+    return true;
+  }
+  return html.length < CHALLENGE_BODY_MAX_BYTES && /challenges\.cloudflare\.com|just a moment/i.test(html);
+}

@@ -4,7 +4,8 @@ import type { BrowserSession, ScrapeOptions, ScrapeResult, ScraperPage } from '.
 import { errorMessage } from '../types.js';
 import { parseUserAgent, buildUserAgentMetadata, legacyPlatformFor } from '../utils/userAgent.js';
 import { applyAdblockerIfEnabled } from '../core/SessionManager.js';
-import { buildChallengePattern, looksLikeChallenge } from '../utils/challenge.js';
+import { buildChallengePattern, isCloudflareTurnstileWall, looksLikeChallenge } from '../utils/challenge.js';
+import { cfClearanceJar, normalizeAcceptLanguage } from '../utils/clearanceJar.js';
 import { allocateScrapeBudget, createBudgetClock, CHALLENGE_POLL_INTERVAL_MS } from '../utils/budget.js';
 import { waitForChallengeToClear } from '../utils/challengeWait.js';
 
@@ -119,7 +120,7 @@ export class ScraperService {
           const client = await page.context().newCDPSession(page);
           await client.send('Network.setUserAgentOverride', {
             userAgent: options.userAgent,
-            acceptLanguage: options.acceptLanguage || 'en-US,en;q=0.9',
+            acceptLanguage: normalizeAcceptLanguage(options.acceptLanguage),
             platform: legacyPlatformFor(identity.platform),
             userAgentMetadata: metadata
           });
@@ -157,6 +158,35 @@ export class ScraperService {
         options.waitUntil === 'networkidle0' || options.waitUntil === 'networkidle2'
           ? 'networkidle'
           : options.waitUntil || 'domcontentloaded';
+
+      let targetOrigin: string | null = null;
+      try {
+        const parsed = new URL(url);
+        if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+          targetOrigin = parsed.origin;
+        }
+      } catch {
+        targetOrigin = null;
+      }
+
+      if (targetOrigin) {
+        const cachedClearance = cfClearanceJar.get(targetOrigin, session.proxyUrl, session.userAgent);
+        if (cachedClearance) {
+          try {
+            const nowMs = Date.now();
+            const existing = await page.context().cookies(targetOrigin);
+            const hasValidClearance = existing.some(
+              c => c.name === 'cf_clearance' && (c.expires <= 0 || c.expires * 1000 > nowMs)
+            );
+            if (!hasValidClearance) {
+              await page.context().addCookies([cachedClearance]);
+              log(`Injected cached cf_clearance for ${targetOrigin}`, 'DEBUG', context);
+            }
+          } catch (cookieErr) {
+            log(`Failed to inject cached cf_clearance: ${errorMessage(cookieErr)}`, 'DEBUG', context);
+          }
+        }
+      }
 
       await page.goto(url, {
         waitUntil,
@@ -205,17 +235,10 @@ export class ScraperService {
       // Generic cold-origin warm-up: some retailers (e.g. Kasada + Akamai)
       // reject direct deep-links on a fresh session until the origin has been
       // visited to mint session cookies. Only runs once per origin per session
-      // and only when a challenge/wall is actually detected.
-      if (challengeDetected && interstitialRetries > 0) {
-        let origin: string | null = null;
-        try {
-          const parsed = new URL(url);
-          if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
-            origin = parsed.origin;
-          }
-        } catch {
-          origin = null;
-        }
+      // and only when a challenge/wall is actually detected (skip for
+      // Cloudflare Turnstile so we don't abort its live handshake).
+      if (challengeDetected && interstitialRetries > 0 && !isCloudflareTurnstileWall(initialTitle, html)) {
+        const origin = targetOrigin;
 
         if (origin && !session.warmedOrigins.has(origin) && remainingMs() >= 10000) {
           session.warmedOrigins.add(origin);
@@ -289,11 +312,35 @@ export class ScraperService {
       }
 
       if (challengeUnresolved) {
+        if (targetOrigin) {
+          cfClearanceJar.delete(targetOrigin, session.proxyUrl, session.userAgent);
+        }
         const why =
           interstitialRetries === 0
             ? 'auto-resolve is disabled for this request'
             : `unresolved after ${interstitialRetries} attempt(s)`;
         log(`Challenge interstitial ${why}; returning the wall page (${html.length} bytes)`, 'WARN', context);
+      } else if (targetOrigin) {
+        try {
+          const originsToCheck = new Set<string>([targetOrigin]);
+          try {
+            const finalParsed = new URL(page.url());
+            if (finalParsed.protocol === 'http:' || finalParsed.protocol === 'https:') {
+              originsToCheck.add(finalParsed.origin);
+            }
+          } catch {
+            // Keep targetOrigin only if page.url() is non-HTTP (e.g. about:blank).
+          }
+          const cookies = await page.context().cookies([...originsToCheck]);
+          const cfCookie = cookies.find(c => c.name === 'cf_clearance');
+          if (cfCookie) {
+            for (const origin of originsToCheck) {
+              cfClearanceJar.set(origin, session.proxyUrl, session.userAgent, cfCookie);
+            }
+          }
+        } catch (cookieErr) {
+          log(`Failed to cache cf_clearance: ${errorMessage(cookieErr)}`, 'DEBUG', context);
+        }
       }
 
       let screenshotBase64 = null;
