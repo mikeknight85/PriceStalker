@@ -449,6 +449,7 @@ export default function RetailerConfigEditor({
           <VariantsStrategySection
             draftConfig={draftConfig}
             onUpdateConfig={handleUpdateDraft}
+            sampleUrl={testUrl}
           />
         </CollapsibleCard>
 

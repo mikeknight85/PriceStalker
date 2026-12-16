@@ -58,9 +58,16 @@ export class ProductHistoryService {
     const series = await Promise.all(
       item.listings.map(async (listing) => {
         const prices = await priceHistoryRepository.findByProductId(listing.id, days);
+        const baseName = listing.retailer_name || hostOf(listing.url) || 'Store';
+        const variantLabel = formatVariantDisplayLabel({
+          variantId: listing.variant_id,
+          variantOptions: listing.variant_options,
+          variantLabel: listing.variant_label,
+        });
         return {
           productId: listing.id,
-          retailerName: listing.retailer_name || hostOf(listing.url) || 'Store',
+          retailerName: variantLabel ? `${baseName} (${variantLabel})` : baseName,
+          ...(variantLabel ? { variantLabel } : {}),
           url: listing.url,
           currency: listing.currency || 'USD',
           prices,
@@ -108,9 +115,17 @@ export class ProductHistoryService {
           };
         }
 
+        const baseName = listing.retailer_name || hostOf(listing.url) || 'Store';
+        const variantLabel = formatVariantDisplayLabel({
+          variantId: listing.variant_id,
+          variantOptions: listing.variant_options,
+          variantLabel: listing.variant_label,
+        });
+
         return {
           productId: listing.id,
-          retailerName: listing.retailer_name || hostOf(listing.url) || 'Store',
+          retailerName: variantLabel ? `${baseName} (${variantLabel})` : baseName,
+          ...(variantLabel ? { variantLabel } : {}),
           url: listing.url,
           stockStatus: listing.stock_status,
           history,

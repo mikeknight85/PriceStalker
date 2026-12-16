@@ -1,6 +1,6 @@
 import { ParsedPrice } from '../utils/scraping/priceParser';
 import type { UnavailableReason } from './availability';
-import type { ExtractedVariant, VariantResolutionResult } from './variants';
+import type { ExtractedVariant, VariantExtractionMode, VariantResolutionResult } from './variants';
 
 export type StockStatus = 'in_stock' | 'out_of_stock' | 'pre_order' | 'not_available' | 'member_only' | 'unknown';
 export type AIStatus = 'verified' | 'corrected' | 'confirmed' | null;
@@ -76,6 +76,7 @@ export interface ScrapedProductWithVoting extends ScrapedProduct {
    */
   unavailableReason?: UnavailableReason;
   discoveredVariants?: ExtractedVariant[];
+  variantStrategy?: VariantExtractionMode;
   variantResolution?: VariantResolutionResult;
 }
 

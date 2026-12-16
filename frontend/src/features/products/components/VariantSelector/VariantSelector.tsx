@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import type { DiscoveredVariant } from '../../../../types/api';
+import type { DiscoveredVariant, VariantExtractionMode } from '../../../../types/api';
 import { ProductService } from '../../services/ProductService';
 import { formatPrice } from '../../../../utils/format';
 import { apiErrorMessage } from '../../../../api/error';
@@ -22,6 +22,18 @@ interface VariantSelectorProps {
   compact?: boolean;
 }
 
+function describeStrategy(strategy?: VariantExtractionMode): string {
+  switch (strategy) {
+    case 'json':
+      return 'Embedded / Returned JSON';
+    case 'dom':
+      return 'DOM Elements';
+    case 'schema':
+    default:
+      return 'Schema.org';
+  }
+}
+
 export const VariantSelector: React.FC<VariantSelectorProps> = ({
   url,
   value,
@@ -36,6 +48,7 @@ export const VariantSelector: React.FC<VariantSelectorProps> = ({
   const [discovered, setDiscovered] = useState<DiscoveredVariant[]>([]);
   const [isDiscovering, setIsDiscovering] = useState(false);
   const [discoverError, setDiscoverError] = useState<string | null>(null);
+  const [emptyNotice, setEmptyNotice] = useState<string | null>(null);
   const lastDiscoveredUrlRef = useRef<string | null>(null);
 
   // Sync external option resets
@@ -57,6 +70,7 @@ export const VariantSelector: React.FC<VariantSelectorProps> = ({
     if (shouldClearCache) {
       setDiscovered([]);
       setDiscoverError(null);
+      setEmptyNotice(null);
       if (nextValue.variant_id !== value.variant_id) {
         onChange(nextValue);
       }
@@ -81,13 +95,19 @@ export const VariantSelector: React.FC<VariantSelectorProps> = ({
     const normalizedUrl = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
     setIsDiscovering(true);
     setDiscoverError(null);
+    setEmptyNotice(null);
     try {
       const res = await ProductService.discoverVariants(normalizedUrl);
       const list = Array.isArray(res?.variants) ? res.variants : [];
       setDiscovered(list);
       lastDiscoveredUrlRef.current = trimmed;
       if (list.length === 0) {
-        setDiscoverError('No variants were detected on this page.');
+        const strategyName = describeStrategy(res?.strategy);
+        setEmptyNotice(
+          res?.strategy === 'json' || res?.strategy === 'dom'
+            ? `No variants found using the retailer's ${strategyName} strategy. Check the Variants Strategy under Admin -> Retailers, or leave this blank to track the whole product.`
+            : `No variants found using the retailer's ${strategyName} strategy. To track a specific variant on this site, configure its Variants Strategy under Admin -> Retailers.`
+        );
       }
     } catch (err) {
       setDiscoverError(apiErrorMessage(err) || 'Failed to auto-detect variants');
@@ -117,6 +137,7 @@ export const VariantSelector: React.FC<VariantSelectorProps> = ({
   };
 
   const hasSelection = Boolean(value.variant_id || (value.variant_options && value.variant_options.length > 0));
+  const parsedTokens = Array.isArray(value.variant_options) ? value.variant_options : [];
 
   return (
     <div
@@ -130,11 +151,13 @@ export const VariantSelector: React.FC<VariantSelectorProps> = ({
         border: '1px solid var(--border)',
       }}
     >
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
-        <label htmlFor="variant-options-input" style={{ fontWeight: 600, fontSize: '0.85rem', margin: 0 }}>
-          Target Variant (optional)
-        </label>
-        <div style={{ display: 'flex', gap: '0.4rem', alignItems: 'center' }}>
+      <div style={{ display: 'flex', justifyContent: compact ? 'flex-end' : 'space-between', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+        {!compact && (
+          <label htmlFor="variant-options-input" style={{ fontWeight: 600, fontSize: '0.85rem', margin: 0 }}>
+            Target Variant (optional)
+          </label>
+        )}
+        <div style={{ display: 'flex', gap: '0.4rem', alignItems: 'center', flexWrap: 'wrap' }}>
           {hasSelection && (
             <button
               type="button"
@@ -163,16 +186,49 @@ export const VariantSelector: React.FC<VariantSelectorProps> = ({
         id="variant-options-input"
         type="text"
         className="form-control"
+        aria-label="Target variant options"
         value={typedInput}
         onChange={(e) => handleTypedChange(e.target.value)}
-        placeholder="Typed options (e.g. Small, Black) — leave blank for whole product"
+        placeholder="e.g. Small, Black"
         disabled={disabled}
       />
+
+      {parsedTokens.length > 0 && !value.variant_id && (
+        <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap', alignItems: 'center' }}>
+          {parsedTokens.map(token => (
+            <span key={token} className="pb-card-tag" style={{ fontSize: '0.74rem' }}>
+              {token}
+            </span>
+          ))}
+        </div>
+      )}
+
+      {!hasSelection && (
+        <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)', lineHeight: 1.35 }}>
+          Leave blank to track the whole product.
+        </div>
+      )}
 
       {value.variant_id && (
         <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
           Bound variant ID: <code>{value.variant_id}</code>
           {value.variant_label ? ` (${value.variant_label})` : ''}
+        </div>
+      )}
+
+      {emptyNotice && (
+        <div
+          style={{
+            fontSize: '0.78rem',
+            color: 'var(--text-muted)',
+            background: 'var(--surface)',
+            border: '1px solid var(--border)',
+            borderRadius: '0.375rem',
+            padding: '0.5rem 0.65rem',
+            lineHeight: 1.4,
+          }}
+        >
+          {emptyNotice}
         </div>
       )}
 
@@ -183,48 +239,53 @@ export const VariantSelector: React.FC<VariantSelectorProps> = ({
       )}
 
       {discovered.length > 0 && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem', maxHeight: '210px', overflowY: 'auto' }}>
-          {discovered.map((variant, idx) => {
-            const isSelected = Boolean(
-              (variant.id && value.variant_id && variant.id === value.variant_id) ||
-              (!variant.id && value.variant_label && variant.label === value.variant_label)
-            );
-            return (
-              <button
-                key={`${variant.id || variant.label}-${idx}`}
-                type="button"
-                onClick={() => handleSelectDiscovered(variant)}
-                disabled={disabled}
-                style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  gap: '0.5rem',
-                  padding: '0.45rem 0.65rem',
-                  borderRadius: '0.375rem',
-                  border: isSelected ? '1px solid var(--primary)' : '1px solid var(--border)',
-                  background: isSelected ? 'rgba(99, 102, 241, 0.1)' : 'var(--surface)',
-                  color: 'var(--text)',
-                  cursor: 'pointer',
-                  textAlign: 'left',
-                  fontSize: '0.8rem',
-                }}
-              >
-                <span style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
-                  <strong>{variant.label}</strong>
-                  {variant.id && <code style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>{variant.id}</code>}
-                </span>
-                <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexShrink: 0 }}>
-                  {typeof variant.price === 'number' && variant.price > 0 && (
-                    <span>{formatPrice(variant.price, variant.currency || undefined, userLocale)}</span>
-                  )}
-                  <span className={`badge status-${variant.stockStatus}`}>
-                    {variant.inStock ? 'In Stock' : variant.stockStatus}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
+          <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: 600 }}>
+            Select a variant below ({discovered.length} found):
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem', maxHeight: '210px', overflowY: 'auto' }}>
+            {discovered.map((variant, idx) => {
+              const isSelected = Boolean(
+                (variant.id && value.variant_id && variant.id === value.variant_id) ||
+                (!variant.id && value.variant_label && variant.label === value.variant_label)
+              );
+              return (
+                <button
+                  key={`${variant.id || variant.label}-${idx}`}
+                  type="button"
+                  onClick={() => handleSelectDiscovered(variant)}
+                  disabled={disabled}
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    gap: '0.5rem',
+                    padding: '0.45rem 0.65rem',
+                    borderRadius: '0.375rem',
+                    border: isSelected ? '1px solid var(--primary)' : '1px solid var(--border)',
+                    background: isSelected ? 'rgba(99, 102, 241, 0.1)' : 'var(--surface)',
+                    color: 'var(--text)',
+                    cursor: 'pointer',
+                    textAlign: 'left',
+                    fontSize: '0.8rem',
+                  }}
+                >
+                  <span style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
+                    <strong>{variant.label}</strong>
+                    {variant.id && <code style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>{variant.id}</code>}
                   </span>
-                </span>
-              </button>
-            );
-          })}
+                  <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexShrink: 0 }}>
+                    {typeof variant.price === 'number' && variant.price > 0 && (
+                      <span>{formatPrice(variant.price, variant.currency || undefined, userLocale)}</span>
+                    )}
+                    <span className={`badge status-${variant.stockStatus}`}>
+                      {variant.inStock ? 'In Stock' : variant.stockStatus}
+                    </span>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
         </div>
       )}
     </div>

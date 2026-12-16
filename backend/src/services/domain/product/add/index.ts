@@ -78,6 +78,7 @@ export class ProductAddService {
     const scrapedData = await scrapeProductWithVoting(cleanedUrl, userId, undefined, undefined, true, true);
     return {
       url: cleanedUrl,
+      strategy: scrapedData.variantStrategy || 'schema',
       variants: scrapedData.discoveredVariants || [],
     };
   }

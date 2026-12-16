@@ -24,6 +24,7 @@ export const ProductService = {
       series: Array<{
         productId: number;
         retailerName: string;
+        variantLabel?: string;
         url: string;
         currency: string;
         prices: PriceHistory[];
@@ -38,6 +39,7 @@ export const ProductService = {
       series: Array<{
         productId: number;
         retailerName: string;
+        variantLabel?: string;
         url: string;
         stockStatus: string;
         history: ProductSourceHistory[];
@@ -115,7 +117,7 @@ export const ProductService = {
   }),
 
   discoverVariants: (url: string) =>
-    api.post<{ url: string; variants: DiscoveredVariant[] }>('/products/discover-variants', { url }),
+    api.post<{ url: string; strategy?: 'schema' | 'json' | 'dom'; variants: DiscoveredVariant[] }>('/products/discover-variants', { url }),
 
   scan: (id: number) => api.post<PriceReviewResponse>(`/products/${id}/scan`),
 

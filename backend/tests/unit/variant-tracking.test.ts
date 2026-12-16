@@ -6,6 +6,7 @@ import {
   extractDomVariants,
   matchVariants,
   resolveVariantScrape,
+  detectVariantConfigHeuristically,
 } from '../../src/services/scraper/extractors/variants';
 import {
   buildVariantKey,
@@ -453,6 +454,49 @@ describe('Per-URL Variant Tracking', () => {
 
       expect(saveSpy).toHaveBeenCalledTimes(1);
       expect(backInStockSpy).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('Heuristic variant strategy detection', () => {
+    it('detects WooCommerce, Shopify, and Next.js __NEXT_DATA__ variant strategies', () => {
+      const wooVars = JSON.stringify([
+        { variation_id: 10, attributes: { attribute_size: 'S' }, is_in_stock: true, display_price: 29 },
+      ]).replace(/"/g, '&quot;');
+      const wooRes = detectVariantConfigHeuristically(`<form class="variations_form" data-product_variations="${wooVars}"></form>`);
+      expect(wooRes?.config.mode).toBe('json');
+      expect(wooRes?.config.json?.source).toBe('form.variations_form|data-product_variations');
+      expect(wooRes?.variants).toHaveLength(1);
+
+      const shopifyHtml = `<script data-product-json>{"variants":[{"id":99,"option1":"Medium","option2":"Red","available":true,"price":3500}]}</script>`;
+      const shopifyRes = detectVariantConfigHeuristically(shopifyHtml);
+      expect(shopifyRes?.config.json?.source).toBe('script[data-product-json]');
+      expect(shopifyRes?.config.json?.priceDivisor).toBe(100);
+      expect(shopifyRes?.variants[0]).toMatchObject({ id: '99', price: 35, inStock: true });
+
+      const nextHtml = `<script id="__NEXT_DATA__">${JSON.stringify({
+        props: {
+          pageProps: {
+            queries: [
+              { state: { data: { name: 'Shirt' } } },
+              {
+                state: {
+                  data: {
+                    variants: [
+                      { id: '1', size: 'S', colour: 'Blue', isBuyable: true, price: 49 },
+                      { id: '2', size: 'M', colour: 'Blue', isBuyable: false, price: 49 },
+                    ],
+                  },
+                },
+              },
+            ],
+          },
+        },
+      })}</script>`;
+      const nextRes = detectVariantConfigHeuristically(nextHtml);
+      expect(nextRes?.config.json?.source).toBe('script#__NEXT_DATA__');
+      expect(nextRes?.config.json?.variantsPath).toBe('props.pageProps.queries.*.state.data.variants');
+      expect(nextRes?.variants).toHaveLength(2);
+      expect(nextRes?.variants[1]).toMatchObject({ id: '2', inStock: false });
     });
   });
 });

@@ -8,10 +8,14 @@ import type {
   VariantExtractionMode,
 } from '../../../../../types/api';
 import { FieldHelp } from '../../../components';
+import { RetailerAdminService } from '../../../services/RetailerAdminService';
+import { apiErrorMessage } from '../../../../../api/error';
+import { useToast } from '../../../../../context/ToastContext';
 
 interface VariantsStrategySectionProps {
   draftConfig: Partial<RetailerConfig>;
   onUpdateConfig: (updates: Partial<RetailerConfig>) => void;
+  sampleUrl?: string;
 }
 
 const DEFAULT_JSON_CONFIG: JsonVariantConfig = {
@@ -36,12 +40,39 @@ const DEFAULT_DOM_CONFIG: DomVariantConfig = {
 export default function VariantsStrategySection({
   draftConfig,
   onUpdateConfig,
+  sampleUrl,
 }: VariantsStrategySectionProps) {
+  const { showToast } = useToast();
   const variantConfig: RetailerVariantConfig = draftConfig.variant_config || { mode: 'schema' };
   const mode: VariantExtractionMode = variantConfig.mode || 'schema';
   const jsonCfg: JsonVariantConfig = { ...DEFAULT_JSON_CONFIG, ...(variantConfig.json || {}) };
   const domCfg: DomVariantConfig = { ...DEFAULT_DOM_CONFIG, ...(variantConfig.dom || {}) };
   const [optionPathInput, setOptionPathInput] = useState('');
+  const [detectUrl, setDetectUrl] = useState(sampleUrl || '');
+  const [isDetecting, setIsDetecting] = useState(false);
+  const [detectSummary, setDetectSummary] = useState<string | null>(null);
+
+  const handleDetectFromUrl = async () => {
+    const targetUrl = (detectUrl || sampleUrl || '').trim();
+    if (!targetUrl || isDetecting) return;
+    setIsDetecting(true);
+    setDetectSummary(null);
+    try {
+      const res = await RetailerAdminService.detectVariantStrategy(targetUrl, draftConfig);
+      if (res.found && res.variant_config) {
+        onUpdateConfig({ variant_config: res.variant_config });
+        const count = Array.isArray(res.variants) ? res.variants.length : 0;
+        setDetectSummary(`Detected ${res.variant_config.mode.toUpperCase()} strategy (${count} variants found). Review and save to apply.`);
+        showToast(`Detected ${res.variant_config.mode.toUpperCase()} variant strategy (${count} variants)`, 'success');
+      } else {
+        setDetectSummary(res.error || 'No known variant pattern (Schema.org, WooCommerce, Shopify, or Next.js) was detected on that page.');
+      }
+    } catch (err) {
+      setDetectSummary(apiErrorMessage(err) || 'Variant strategy detection failed.');
+    } finally {
+      setIsDetecting(false);
+    }
+  };
 
   const updateVariantConfig = (next: RetailerVariantConfig | null) => {
     onUpdateConfig({ variant_config: next });
@@ -88,6 +119,36 @@ export default function VariantsStrategySection({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem', padding: '0.75rem', background: 'var(--background)', borderRadius: '0.5rem', border: '1px solid var(--border)' }}>
+        <label style={{ fontWeight: 600, fontSize: '0.82rem', margin: 0 }}>
+          Auto-detect Variant Strategy from Sample URL
+        </label>
+        <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+          <input
+            type="url"
+            className="form-control"
+            value={detectUrl}
+            onChange={(e) => setDetectUrl(e.target.value)}
+            placeholder="https://retailer.example.com/product-with-variants"
+            style={{ flex: 1, minWidth: '220px' }}
+          />
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={handleDetectFromUrl}
+            disabled={isDetecting || !(detectUrl || sampleUrl || '').trim()}
+            style={{ width: 'auto' }}
+          >
+            {isDetecting ? 'Detecting...' : 'Detect Strategy'}
+          </button>
+        </div>
+        {detectSummary && (
+          <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+            {detectSummary}
+          </div>
+        )}
+      </div>
+
       <div className="form-group" style={{ marginBottom: 0 }}>
         <label style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
           <span>Variants Strategy</span>

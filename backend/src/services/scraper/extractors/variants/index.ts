@@ -9,6 +9,7 @@ export { extractSchemaVariants } from './schema';
 export { extractJsonVariants, resolveDotPath } from './json';
 export { extractDomVariants } from './dom';
 export { matchVariants, resolveVariantScrape } from './matcher';
+export { detectVariantConfigHeuristically, type HeuristicVariantDetectionResult } from './heuristic';
 
 export interface ExtractVariantsOptions {
   currencyHint?: string;

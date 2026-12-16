@@ -98,6 +98,7 @@ export async function runExtractionPhase(
       phrases: { pre: prePhrases, oos: oosPhrases, is: isPhrases },
     });
     result.discoveredVariants = variants;
+    result.variantStrategy = strategy;
 
     if (hasVariantTarget(variantTarget)) {
       const resolution = resolveVariantScrape(variants, variantTarget!, strategy, currencyHint);

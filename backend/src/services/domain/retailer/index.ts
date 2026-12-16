@@ -19,7 +19,8 @@ export const retailerService = {
   deleteRetailer: mutationService.deleteRetailer.bind(mutationService),
 
   // Testing
-  testRetailerConfig: testingService.testRetailerConfig.bind(testingService)
+  testRetailerConfig: testingService.testRetailerConfig.bind(testingService),
+  detectVariantStrategy: testingService.detectVariantStrategy.bind(testingService)
 };
 
 export {
