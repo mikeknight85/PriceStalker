@@ -11,13 +11,13 @@ import { MigrationContext } from '../config/migrate';
  * warm-up detect and resolve it automatically.
  *
  * Because `generic_challenge_phrases` may have been customised by an admin,
- * the previous value is snapshotted into `_backup_034_challenge_phrases` so
+ * the previous value is snapshotted into `_backup_037_challenge_phrases` so
  * `down` restores it verbatim.
  */
 
 const SETTING_KEY = 'generic_challenge_phrases';
 const NEW_PHRASE = "sorry, we couldn't load this page right now";
-const BACKUP_TABLE = '_backup_034_challenge_phrases';
+const BACKUP_TABLE = '_backup_037_challenge_phrases';
 
 const FALLBACK_PHRASES = [
   'are you a robot',
