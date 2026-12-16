@@ -1,16 +1,20 @@
 import axios, { AxiosError } from 'axios';
-import { load } from 'cheerio';
 import { HttpsProxyAgent } from 'https-proxy-agent';
 import { logger } from '../../../utils/system/logger';
 import { settingsCache } from '../../../utils/cache';
-import {
-  getHeaders,
-  detectBotChallenge,
-  PageNotAvailableError
-} from '../transport';
+import { getHeaders } from '../transport';
 import { RetailerConfig } from '../../../models';
 import { withRetry } from '../../../utils/system/retry';
 import { scrubUrlCredentials } from '../../../utils/system/logging/scrubber';
+import {
+  BotChallengeError,
+  classifyHttpStatus,
+  isProxyConnectionError,
+  isRedirectLoopError,
+  validateFinalUrl
+} from './http-response';
+
+export { BotChallengeError };
 
 export interface StandardAcquisitionOptions {
   url: string;
@@ -79,16 +83,7 @@ export async function acquireStandardHtml(options: StandardAcquisitionOptions): 
       domain
     });
   } catch (err: any) {
-    const isProxyErr = currentProxy && (
-      err.code === 'ECONNREFUSED' || 
-      err.code === 'EHOSTUNREACH' || 
-      err.code === 'ENETUNREACH' || 
-      err.code === 'ECONNRESET' ||
-      err.message?.toLowerCase().includes('proxy') ||
-      err.message?.toLowerCase().includes('tunnel')
-    );
-
-    if (isProxyErr && !strictProxy) {
+    if (isProxyConnectionError(err, Boolean(currentProxy)) && !strictProxy) {
       extractionSteps.push(`Request | Proxy Fallback | Proxy failed (${err.code || 'Error'}). Retrying without proxy.`);
       logger.warn(`Scraper | Axios | [${requestId || 'N/A'}] | Proxy connection failed (${err.message}). Retrying without proxy.`, 'Scraper', { requestId, domain });
       
@@ -126,7 +121,7 @@ export async function acquireStandardHtml(options: StandardAcquisitionOptions): 
 
   const finalUrl = response.request?.res?.responseUrl || response.request?.url;
   if (finalUrl) {
-    validateUrl(url, finalUrl, requestId);
+    validateFinalUrl(url, finalUrl, 'Axios', requestId);
   }
 
   let html = response.data;
@@ -138,60 +133,19 @@ function handleAxiosError(err: any, url: string, extractionSteps: string[], requ
   const status = err.response?.status;
   const errCode = err.code || (status ? `HTTP ${status}` : 'Unknown');
   logger.debug(`Scraper | Axios | [${requestId || 'N/A'}] | Error Code: ${errCode}`, 'Scraper', { requestId });
-  
-  if (status === 404 || status === 410) {
-    // Bot walls (Akamai, Cloudflare, ...) sometimes serve their block page
-    // with a 404 status. Inspect the body before declaring the page gone —
-    // a blocked scrape must be treated as a challenge, not a deleted product.
+
+  if (typeof status === 'number') {
     const body = typeof err.response?.data === 'string' ? err.response.data : '';
-    if (body) {
-      try {
-        const challenge = detectBotChallenge(body, load(body));
-        if (challenge) {
-          extractionSteps.push(`Request | Challenge | ${challenge} served as HTTP ${status}`);
-          throw new BotChallengeError(`${challenge} (served as HTTP ${status})`);
-        }
-      } catch (detectErr) {
-        if (detectErr instanceof BotChallengeError) throw detectErr;
-        // A body we cannot parse is not evidence the page is gone or blocked;
-        // fall through to the plain 404 handling.
-      }
+    if (status === 404 || status === 410 || (err instanceof AxiosError && (status === 403 || status === 406))) {
+      classifyHttpStatus(status, body, url, extractionSteps);
     }
-    throw new PageNotAvailableError(`Page not found (${status}): ${url}`, status === 410 ? 'http_410' : 'http_404');
   }
 
-  if (err instanceof AxiosError && status === 403) {
-    throw new BotChallengeError('HTTP 403 Forbidden');
-  } else if (err.code === 'ERR_FR_TOO_MANY_REDIRECTS' || err.message?.toLowerCase().includes('maximum number of redirects exceeded')) {
+  if (isRedirectLoopError(err)) {
     extractionSteps.push(`Request | Redirect Loop | ${err.message || 'Maximum number of redirects exceeded'}`);
     throw new BotChallengeError('Redirect Loop (Queue-it / Anti-Bot Challenge)');
-  } else {
-    extractionSteps.push(`Request | Error | ${errCode}: ${err.message}`);
-    throw err;
   }
-}
 
-function validateUrl(originalUrl: string, finalUrl: string, requestId?: string) {
-  try {
-    const finalObj = new URL(finalUrl);
-    const originalObj = new URL(originalUrl);
-    const finalPath = finalObj.pathname.toLowerCase();
-    const errorPatterns = ['/404', '/not-found', '/error', '/search', '/unsupported'];
-    const isErrorPath = errorPatterns.some(pattern => finalPath.startsWith(pattern));
-    
-    if (isErrorPath || (originalObj.pathname.length > 5 && (finalPath === '/' || finalPath === ''))) {
-      logger.warn(`Scraper | Axios | [${requestId || 'N/A'}] | Soft 404 | Redirected from ${originalUrl} to ${finalUrl}`, 'Scraper', { requestId });
-      throw new PageNotAvailableError(`Soft 404: Redirected to error or root page: ${finalUrl}`, 'redirected_to_error_page');
-    }
-  } catch (urlErr) {
-    if (urlErr instanceof PageNotAvailableError) throw urlErr;
-  }
+  extractionSteps.push(`Request | Error | ${errCode}: ${err.message}`);
+  throw err;
 }
-
-export class BotChallengeError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = 'BotChallengeError';
-  }
-}
-

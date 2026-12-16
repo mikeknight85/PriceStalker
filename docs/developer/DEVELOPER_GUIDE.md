@@ -207,7 +207,8 @@ You can trigger live scraper trace runs without committing database changes usin
     "url": "https://www.example.com/product",
     "mode": "scraper",
     "config": {
-      "use_browser_scraper": false
+      "use_browser_scraper": false,
+      "use_impersonated_http": false
     },
     "use_ai": true,
     "returnHtml": false

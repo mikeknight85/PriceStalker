@@ -95,6 +95,7 @@ export async function scrapeProductWithVoting(
     // is updated on save even when AI auto-mapping is disabled (issue #45).
     const mergedLearnedFlags: {
       use_browser_scraper?: boolean;
+      use_impersonated_http?: boolean;
       use_proxy_http?: boolean;
       use_proxy_browser?: boolean;
     } = {

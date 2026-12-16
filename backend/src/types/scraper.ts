@@ -60,6 +60,7 @@ export interface ScrapedProductWithVoting extends ScrapedProduct {
   // retailer config on save.
   learnedFlags?: {
     use_browser_scraper?: boolean;
+    use_impersonated_http?: boolean;
     use_proxy_http?: boolean;
     use_proxy_browser?: boolean;
   };

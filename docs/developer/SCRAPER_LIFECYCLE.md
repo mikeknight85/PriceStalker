@@ -15,7 +15,7 @@ This document is the canonical reference for the scrape engine and its hand-off 
 
 ```
 Phase 0: initScrapeSession → Load domain config, AI settings, currency/locale hints
-Phase 1: acquireHtml → configured browser/remote attempt → standard HTTP → conditional browser fallback
+Phase 1: acquireHtml → configured browser/remote attempt → primary HTTP (Axios or Impit) → Impit & proxy escalation → conditional browser fallback
 Phase 2: runExtractionPhase → DOM denoise → metadata (stock/title/image) → price candidates
 Phase 3: Validation → success-first challenge handling → retailer maintenance state
 Phase 4: handleAutoMapping → active AI provider may generate a retailer config
@@ -41,19 +41,19 @@ Phase 6: runVerificationPhase → Optional AI cross-verification of selected pri
 **Files:** `backend/src/services/scraper/acquisition/`, `backend/src/services/scraper/transport/`
 
 1. **Configured browser attempt** — If `use_browser_scraper=true`, request the remote browser/scraper service first (routing through `use_proxy_browser` if enabled). A retailer configured this way is **not** served over plain HTTP if the request fails: the browser scraper raising an error is a hard failure for that scrape, because quietly serving HTTP to a retailer flagged as needing a browser is how a challenge page gets mistaken for a product page with no price. The one exception is a missing `Browser Scraper URL` — the service is optional, so a retailer flagged for it on an install that has none falls through to step 2 rather than failing every scrape forever.
-2. **Standard Axios fetch** — Run when the retailer is *not* configured for the browser scraper (or is, but no `Browser Scraper URL` is set), using configured headers, proxy routing (`use_proxy_http` or global `http_proxy_all`), and the Axios retry policy.
-3. **Challenge detection & Smart HTTP Proxy retry** — Detect known bot/challenge pages in returned HTML and selected HTTP errors. If plain HTTP direct was challenged and an instance proxy is configured, the scraper retries with HTTP Proxy before escalating to browser rendering; if this succeeds, it learns `use_proxy_http = true` and avoids spawning Chromium.
-4. **Conditional browser fallback** — If standard HTTP encounters a challenge and there is no existing retailer configuration, use the configured remote scraper or local browser fallback (retrying with `use_proxy_browser` if direct browser is challenged and a proxy is configured). A fallback that **succeeds** teaches the domain `use_browser_scraper` (and optionally `use_proxy_browser`) and `orchestration/maintenance.ts` persists a retailer config; a fallback that produces nothing teaches nothing, so a transient 403 still self-heals on the next scrape. Neither is written on an install with no `Browser Scraper URL`, where there is no browser path to learn.
+2. **Primary HTTP fetch (Impit or Axios)** — Run when the retailer is *not* configured for the browser scraper (or is, but no `Browser Scraper URL` is set). If `use_impersonated_http=true` and `impit` is available, fetch directly via `impit` (browser TLS/HTTP2/header-order impersonation); otherwise fetch via standard Axios using configured headers, proxy routing (`use_proxy_http` or global `http_proxy_all`), and the retry policy.
+3. **Challenge detection, Impit escalation & Smart HTTP Proxy retry** — Detect known bot/challenge pages in returned HTML and selected HTTP errors. If standard Axios hits a challenge or HTTP 403, the scraper automatically retries with `impit` (in the same direct/proxy mode); if `impit` succeeds, it learns `use_impersonated_http = true` so subsequent scrapes skip Axios. If direct HTTP (including `impit`) is still challenged and an instance proxy is configured, the scraper retries with `impit` + HTTP Proxy (or Axios + HTTP Proxy if `impit` is unavailable) before escalating to browser rendering; if this succeeds, it learns `use_proxy_http = true` (and `use_impersonated_http = true`) and avoids spawning Chromium.
+4. **Conditional browser fallback** — If HTTP (including `impit` and proxy retry) encounters a challenge and there is no existing retailer configuration, use the configured remote scraper or local browser fallback (retrying with `use_proxy_browser` if direct browser is challenged and a proxy is configured). A fallback that **succeeds** teaches the domain `use_browser_scraper` (and optionally `use_proxy_browser`) and `orchestration/maintenance.ts` persists a retailer config; a fallback that produces nothing teaches nothing, so a transient 403 still self-heals on the next scrape. Neither is written on an install with no `Browser Scraper URL`, where there is no browser path to learn.
 5. **Page-unavailable detection** — HTTP 404/410, error/root redirects, soft-404 titles, no-index pages without product evidence, and known error selectors raise `PageNotAvailableError`.
 
 Generic acquisition errors are returned to the orchestration error path. They do not currently create a product-level exponential backoff counter; normal scheduling continues through `next_check_at` and `refresh_interval`.
 
-> **When to use the browser scraper:** Enable `use_browser_scraper` per-retailer (Admin > Retailers) for sites that:
-> - Require JavaScript execution to render prices (React/Vue SPAs, lazy-loaded price elements)
-> - Are behind CDN bot-protection such as Cloudflare or Imperva that blocks plain HTTP requests
-> - Return incomplete or challenge HTML to standard `axios` fetches
+> **Scrape Engine tiers (Admin > Retailers):**
+> - **Standard HTTP (Auto)** (`use_browser_scraper=false`, `use_impersonated_http=false`): Starts with Axios and automatically escalates to `impit` (and `impit` + HTTP proxy) on bot challenges.
+> - **Impersonated HTTP (Impit)** (`use_impersonated_http=true`): Skips Axios and fetches directly with browser TLS/HTTP2/header-order impersonation (`impit`), ideal for SSR sites that only block Node's TLS fingerprint.
+> - **Browser Scraper (Chromium)** (`use_browser_scraper=true`): Renders pages in the remote `scraper` Chromium container for React/Vue SPAs, lazy-loaded prices, or interactive JS challenges.
 >
-> The `Browser Scraper URL` system setting (Admin > System) must point to the running `scraper` container before per-retailer flags take effect.
+> The `Browser Scraper URL` system setting (Admin > System) must point to the running `scraper` container before Browser Scraper takes effect.
 
 > **URL cleaning:** `cleanUrl()` in `urlHelper.ts` strips UTM/affiliate/tracking parameters before lookup and storage. 
 > **Known quirk:** The hash-stripping logic uses `.includes(k)` against KEEP_LIST, meaning single-char entries like `'v'` match fragments like `#reviews` — documented in `url-helper.test.ts`. upstream audit issue **U-1**.
