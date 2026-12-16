@@ -11,10 +11,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Per-URL variant tracking: configure an optional store-level variants strategy
   (Schema.org `ProductGroup`/`Product.offers`, embedded or returned JSON with `*`
-  wildcards, or DOM element selectors) under Admin -> Retailers, and track
-  specific variants per URL via typed option tokens or live auto-detected
-  variant IDs. Multiple listings can now track different variants of the same
-  URL, with variant-aware stock and price resolution.
+  wildcards and separated price lookup maps, or DOM element selectors) under
+  Admin -> Retailers—with one-click **Detect Strategy** heuristic detection for
+  Schema.org, WooCommerce, Shopify, and Next.js—and track specific variants per
+  URL via typed option tokens (normalized across case, spaces, hyphens,
+  underscores, and HTML entities) or live auto-detected variant IDs with option
+  fallback. Multiple listings can now track different variants of the same URL,
+  with variant-aware stock, price resolution, and labelled item history/stock
+  series.
 
 - Multi-option and variant product pages (such as `AggregateOffer` ranges and
   multi-tier configurators) now prompt the price selection modal during product

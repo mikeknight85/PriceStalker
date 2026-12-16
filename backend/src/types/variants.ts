@@ -57,13 +57,26 @@ export interface VariantResolutionResult {
   hasVariantPrice: boolean;
 }
 
+function decodeHtmlEntities(raw: string): string {
+  return raw
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&apos;|&#39;/gi, "'")
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&#(\d+);/g, (_, dec) => String.fromCodePoint(Number(dec)))
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => String.fromCodePoint(parseInt(hex, 16)));
+}
+
 /**
- * Normalizes a variant option token for comparison: trims, lowercases, and
- * removes all whitespace and hyphens so "x-large", "XLarge", and "X Large"
- * all normalize to "xlarge", while "Small" ("small") never matches "X Small" ("xsmall").
+ * Normalizes a variant option token for comparison: decodes HTML entities,
+ * trims, lowercases, and removes whitespace, hyphens, and underscores so
+ * "x-large", "x_large", "XLarge", and "X Large" all normalize to "xlarge",
+ * while "Small" ("small") never matches "X Small" ("xsmall").
  */
 export function normalizeVariantToken(raw: string): string {
-  return raw.trim().toLowerCase().replace(/[\s-]+/g, '');
+  return decodeHtmlEntities(raw).trim().toLowerCase().replace(/[\s\-_]+/g, '');
 }
 
 /**

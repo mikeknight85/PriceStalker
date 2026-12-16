@@ -26,32 +26,39 @@ function getVariantTokenSet(variant: ExtractedVariant): Set<string> {
 }
 
 /**
- * Matches extracted variants against either a bound variant ID or typed option tokens.
+ * Matches extracted variants against typed option tokens and/or a bound variant ID.
+ * When both options and ID are provided, the ID narrows the option matches when
+ * present on the page and falls back to option matching if the ID rotated or disappeared.
  * Enforces whole-token matching only (`Small` will not match `X Small`) with
- * case, space, and hyphen normalization (`x-large` and `XLarge` both match `X Large`).
+ * case, space, hyphen, and underscore normalization.
  */
 export function matchVariants(variants: ExtractedVariant[], target: VariantTarget): ExtractedVariant[] {
-  const targetId = typeof target.variantId === 'string' ? target.variantId.trim() : '';
-  if (targetId) {
-    const targetLower = targetId.toLowerCase();
-    return variants.filter(v => v.id && v.id.trim().toLowerCase() === targetLower);
-  }
-
   const normalizedTargetOptions = normalizeVariantOptions(target.variantOptions);
-  if (!normalizedTargetOptions || normalizedTargetOptions.length === 0) {
-    return [];
-  }
-
-  const targetTokens = normalizedTargetOptions
+  const targetTokens = (normalizedTargetOptions || [])
     .map(normalizeVariantToken)
     .filter(Boolean);
 
-  if (targetTokens.length === 0) return [];
+  const byValues = targetTokens.length > 0
+    ? variants.filter(variant => {
+        const tokenSet = getVariantTokenSet(variant);
+        return targetTokens.every(t => tokenSet.has(t));
+      })
+    : [];
 
-  return variants.filter(variant => {
-    const tokenSet = getVariantTokenSet(variant);
-    return targetTokens.every(t => tokenSet.has(t));
-  });
+  const targetId = typeof target.variantId === 'string' ? target.variantId.trim() : '';
+  if (!targetId) {
+    return byValues;
+  }
+
+  const targetLower = targetId.toLowerCase();
+  const pool = targetTokens.length > 0 ? byValues : variants;
+  const pinned = pool.filter(v => v.id && v.id.trim().toLowerCase() === targetLower);
+
+  if (pinned.length > 0 || targetTokens.length === 0) {
+    return pinned;
+  }
+
+  return byValues;
 }
 
 /**

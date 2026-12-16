@@ -15,18 +15,21 @@ export function parseTypedOptions(raw: string): string[] | null {
 }
 
 export function selectDiscoveredVariant(variant: DiscoveredVariant): VariantSelectionValue {
+  const options = Array.isArray(variant.options) && variant.options.length > 0
+    ? variant.options
+    : null;
   if (variant.id) {
     return {
-      variant_options: null,
+      variant_options: options,
       variant_id: variant.id,
-      variant_label: variant.label || variant.id,
+      variant_label: variant.label || (options ? options.join(' / ') : variant.id),
     };
   }
-  if (Array.isArray(variant.options) && variant.options.length > 0) {
+  if (options) {
     return {
-      variant_options: variant.options,
+      variant_options: options,
       variant_id: null,
-      variant_label: variant.label || variant.options.join(' / '),
+      variant_label: variant.label || options.join(' / '),
     };
   }
   return {

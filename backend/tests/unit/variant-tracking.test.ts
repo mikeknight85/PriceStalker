@@ -314,18 +314,26 @@ describe('Per-URL Variant Tracking', () => {
       { id: '5', label: 'X Large / Red', options: ['X Large', 'Red'], stockStatus: 'in_stock' as const, inStock: true, price: 35, currency: 'USD' },
     ];
 
-    it('enforces whole-token matching (Small does not match X Small) and normalizes case/spaces/hyphens', () => {
+    it('enforces whole-token matching (Small does not match X Small) and normalizes case/spaces/hyphens/underscores/entities', () => {
       expect(normalizeVariantToken('x-large')).toBe('xlarge');
+      expect(normalizeVariantToken('x_large')).toBe('xlarge');
       expect(normalizeVariantToken('XLarge')).toBe('xlarge');
       expect(normalizeVariantToken('X Large')).toBe('xlarge');
+      expect(normalizeVariantToken('Black &amp; White')).toBe('black&white');
 
       const smallMatches = matchVariants(sampleVariants, { variantOptions: ['Small'] });
       expect(smallMatches.map(v => v.id)).toEqual(['2', '3', '4']);
 
       const xLargeViaHyphen = matchVariants(sampleVariants, { variantOptions: ['x-large'] });
+      const xLargeViaUnderscore = matchVariants(sampleVariants, { variantOptions: ['x_large'] });
       const xLargeCompact = matchVariants(sampleVariants, { variantOptions: ['XLarge'] });
       expect(xLargeViaHyphen.map(v => v.id)).toEqual(['5']);
+      expect(xLargeViaUnderscore.map(v => v.id)).toEqual(['5']);
       expect(xLargeCompact.map(v => v.id)).toEqual(['5']);
+
+      // ID narrows option matches, and falls back to options if the pinned ID rotates/disappears
+      expect(matchVariants(sampleVariants, { variantId: '3', variantOptions: ['Small'] }).map(v => v.id)).toEqual(['3']);
+      expect(matchVariants(sampleVariants, { variantId: 'ROTATED-ID', variantOptions: ['Small', 'Blue'] }).map(v => v.id)).toEqual(['3']);
     });
 
     it('resolves multiple matches as in_stock with the lowest in-stock price', () => {

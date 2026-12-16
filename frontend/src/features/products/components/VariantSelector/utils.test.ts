@@ -13,7 +13,7 @@ describe('VariantSelector helpers', () => {
     expect(parseTypedOptions('   ')).toBeNull();
   });
 
-  it('binds variant_id and clears typed options when selecting an auto-detected variant with an ID', () => {
+  it('binds variant_id and preserves option values for fallback when selecting an auto-detected variant with an ID', () => {
     const selected = selectDiscoveredVariant({
       id: 'SKU-123',
       label: 'Small / Black',
@@ -25,7 +25,7 @@ describe('VariantSelector helpers', () => {
     });
 
     expect(selected).toEqual({
-      variant_options: null,
+      variant_options: ['Small', 'Black'],
       variant_id: 'SKU-123',
       variant_label: 'Small / Black',
     });
