@@ -238,16 +238,23 @@ export async function scrapeProductWithVoting(
     const variantRes = hasVariantTarget(variantTarget) ? result.variantResolution : undefined;
 
     if (variantRes?.status === 'no_variants_found') {
-      // No variants found at all: treat scrape as failed (do not record price, alter stock, or fire alerts)
+      // No variants found at all: treat scrape as failed (do not record price, alter stock, or fire alerts).
+      // If a bot challenge was detected, leave failureReason/unavailableReason for the challenge handler below.
       result.price = null;
       result.memberPrice = null;
       result.originalPrice = null;
       result.stockStatus = 'unknown';
       result.priceCandidates = [];
       result.needsReview = false;
-      result.failureReason = 'no_variants_found';
-      result.unavailableReason = 'variant_extraction_failed';
-      extractionSteps.push('Variant | Resolution | Failed: no variants found on page');
+      if (!challenge) {
+        result.failureReason = 'no_variants_found';
+        result.unavailableReason = 'variant_extraction_failed';
+      }
+      extractionSteps.push(
+        challenge
+          ? `Variant | Resolution | No variants found (bot challenge: ${challenge})`
+          : 'Variant | Resolution | Failed: no variants found on page'
+      );
     } else if (variantRes?.status === 'no_match') {
       // Variants present on page, none match: mark URL out of stock
       result.price = null;

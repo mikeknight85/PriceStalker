@@ -43,28 +43,33 @@ export const VariantSelector: React.FC<VariantSelectorProps> = ({
   compact = false,
 }) => {
   const [typedInput, setTypedInput] = useState(
-    Array.isArray(value.variant_options) ? value.variant_options.join(', ') : ''
+    !value.variant_id && Array.isArray(value.variant_options) ? value.variant_options.join(', ') : ''
   );
   const [discovered, setDiscovered] = useState<DiscoveredVariant[]>([]);
   const [isDiscovering, setIsDiscovering] = useState(false);
   const [discoverError, setDiscoverError] = useState<string | null>(null);
   const [emptyNotice, setEmptyNotice] = useState<string | null>(null);
-  const lastDiscoveredUrlRef = useRef<string | null>(null);
+  const prevUrlRef = useRef<string>(url.trim());
 
-  // Sync external option resets
+  // Sync external option resets without clobbering in-progress typing (e.g. trailing comma/space)
   useEffect(() => {
-    if (!value.variant_id && Array.isArray(value.variant_options) && value.variant_options.length > 0) {
-      setTypedInput(value.variant_options.join(', '));
-    } else if (!value.variant_id && (!value.variant_options || value.variant_options.length === 0)) {
+    if (value.variant_id) {
       setTypedInput('');
+      return;
     }
-  }, [value.variant_id, value.variant_options]);
+    const external = Array.isArray(value.variant_options) ? value.variant_options : [];
+    const currentParsed = parseTypedOptions(typedInput) || [];
+    if (JSON.stringify(external) !== JSON.stringify(currentParsed)) {
+      setTypedInput(external.join(', '));
+    }
+  }, [value.variant_id, value.variant_options]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Clear cached detections and saved variant_id if the URL changes
   useEffect(() => {
+    const trimmed = url.trim();
     const { shouldClearCache, nextValue } = clearVariantIdOnUrlChange(
-      lastDiscoveredUrlRef.current,
-      url,
+      prevUrlRef.current,
+      trimmed,
       value
     );
     if (shouldClearCache) {
@@ -74,7 +79,7 @@ export const VariantSelector: React.FC<VariantSelectorProps> = ({
       if (nextValue.variant_id !== value.variant_id) {
         onChange(nextValue);
       }
-      lastDiscoveredUrlRef.current = null;
+      prevUrlRef.current = trimmed;
     }
   }, [url]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -100,7 +105,7 @@ export const VariantSelector: React.FC<VariantSelectorProps> = ({
       const res = await ProductService.discoverVariants(normalizedUrl);
       const list = Array.isArray(res?.variants) ? res.variants : [];
       setDiscovered(list);
-      lastDiscoveredUrlRef.current = trimmed;
+      prevUrlRef.current = trimmed;
       if (list.length === 0) {
         const strategyName = describeStrategy(res?.strategy);
         setEmptyNotice(

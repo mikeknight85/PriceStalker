@@ -4,7 +4,7 @@ import { acquireSchemaLock, releaseSchemaLock } from './helpers/schema-lock';
 
 const connectionString = process.env.TEST_DATABASE_URL;
 
-describe.skipIf(!connectionString)('migration 034 per-url variant tracking round trip', () => {
+describe.skipIf(!connectionString)('migration 039 per-url variant tracking round trip', () => {
   let pool: Pool;
   let lock: PoolClient | undefined;
   let up: (ctx: { context: unknown }) => Promise<void>;
@@ -13,7 +13,7 @@ describe.skipIf(!connectionString)('migration 034 per-url variant tracking round
   beforeAll(async () => {
     pool = new Pool({ connectionString });
     lock = await acquireSchemaLock(pool);
-    ({ up, down } = await import('../../src/migrations/034_per_url_variant_tracking') as any);
+    ({ up, down } = await import('../../src/migrations/039_per_url_variant_tracking') as any);
   });
 
   afterAll(async () => {

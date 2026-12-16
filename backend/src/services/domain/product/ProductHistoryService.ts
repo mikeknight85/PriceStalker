@@ -245,7 +245,9 @@ export class ProductHistoryService {
         throw err;
       }
 
-      const variantChanged = nextVariantKey !== prevVariantKey;
+      const prevNormalizedOpts = normalizeVariantOptions(existing.variant_options);
+      const optionsChanged = JSON.stringify(nextVariantOptions ?? []) !== JSON.stringify(prevNormalizedOpts ?? []);
+      const variantChanged = nextVariantKey !== prevVariantKey || optionsChanged;
       if ((variantChanged || urlChanged) && hasVariantTarget(nextVariantTarget)) {
         await assertUrlIsSafe(nextUrl, { policy: 'allow-private-lan' });
         const scraped = await scrapeProductWithVoting(

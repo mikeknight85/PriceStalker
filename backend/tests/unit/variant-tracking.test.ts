@@ -320,6 +320,7 @@ describe('Per-URL Variant Tracking', () => {
       expect(normalizeVariantToken('XLarge')).toBe('xlarge');
       expect(normalizeVariantToken('X Large')).toBe('xlarge');
       expect(normalizeVariantToken('Black &amp; White')).toBe('black&white');
+      expect(normalizeVariantToken('Out of range &#99999999; &#xFFFFFF;')).toBe('outofrange&#99999999;&#xffffff;');
 
       const smallMatches = matchVariants(sampleVariants, { variantOptions: ['Small'] });
       expect(smallMatches.map(v => v.id)).toEqual(['2', '3', '4']);
