@@ -44,6 +44,10 @@ export function classifyHttpStatus(
   if (status === 403) {
     throw new BotChallengeError('HTTP 403 Forbidden');
   }
+
+  if (status === 406) {
+    throw new BotChallengeError('HTTP 406 Not Acceptable');
+  }
 }
 
 export function isRedirectLoopError(err: unknown): boolean {

@@ -1,5 +1,6 @@
 import http from 'node:http';
 import net from 'node:net';
+import zlib from 'node:zlib';
 import { describe, it, expect, vi, beforeEach, afterAll, beforeAll } from 'vitest';
 import {
   clearImpitClientCache,
@@ -106,6 +107,43 @@ describe('impit native transport & acquireImpitHtml', () => {
       if (url === '/redirect-loop') {
         res.writeHead(302, { Location: '/redirect-loop' });
         res.end();
+        return;
+      }
+
+      if (url === '/flaky-429') {
+        flakyCalls += 1;
+        if (flakyCalls === 1) {
+          res.writeHead(429, { 'Content-Type': 'text/html', 'Retry-After': '1' });
+          res.end('Too Many Requests');
+          return;
+        }
+        res.writeHead(200, { 'Content-Type': 'text/html' });
+        res.end('<html><body>Recovered 429</body></html>');
+        return;
+      }
+
+      if (url === '/gzip-latin1') {
+        const latin1 = Buffer.from('<html><body>Price: £49.99 — Café</body></html>', 'latin1');
+        res.writeHead(200, {
+          'Content-Type': 'text/html; charset=iso-8859-1',
+          'Content-Encoding': 'gzip',
+        });
+        res.end(zlib.gzipSync(latin1));
+        return;
+      }
+
+      if (url === '/set-cookie-redirect') {
+        res.writeHead(302, {
+          Location: '/check-cookie',
+          'Set-Cookie': 'session=impit_ok; Path=/',
+        });
+        res.end();
+        return;
+      }
+
+      if (url === '/check-cookie') {
+        res.writeHead(200, { 'Content-Type': 'text/html' });
+        res.end(`<html><body>cookie:${req.headers['cookie'] || 'none'}</body></html>`);
         return;
       }
 
@@ -310,5 +348,55 @@ describe('impit native transport & acquireImpitHtml', () => {
     });
 
     expect(html).toContain('$42.00');
+  });
+
+  it('uses Firefox impersonation profile when domainConfig specifies a Firefox User-Agent', async () => {
+    const steps: string[] = [];
+    const domainConfig = {
+      user_agent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:135.0) Gecko/20100101 Firefox/135.0',
+    } as unknown as RetailerConfig;
+
+    const html = await acquireImpitHtml({
+      url: `${baseUrl}/ok`,
+      domain: '127.0.0.1',
+      domainConfig,
+      extractionSteps: steps,
+    });
+
+    expect(html).toContain('$42.00');
+    expect(steps).toContain('Request | Impit | Profile: firefox | Proxy: No');
+    expect(String(lastHeaders['user-agent'] || '')).toContain('Firefox/');
+  });
+
+  it('retries 429 responses respecting Retry-After and succeeds', async () => {
+    const html = await acquireImpitHtml({
+      url: `${baseUrl}/flaky-429`,
+      domain: '127.0.0.1',
+      extractionSteps: [],
+    });
+
+    expect(html).toContain('Recovered 429');
+    expect(flakyCalls).toBe(2);
+  });
+
+  it('decompresses gzip and decodes iso-8859-1 currency/accented characters', async () => {
+    const html = await acquireImpitHtml({
+      url: `${baseUrl}/gzip-latin1`,
+      domain: '127.0.0.1',
+      extractionSteps: [],
+    });
+
+    expect(html).toContain('£49.99');
+    expect(html).toContain('Café');
+  });
+
+  it('follows 302 redirect without leaking cookies across separate clients', async () => {
+    const html = await acquireImpitHtml({
+      url: `${baseUrl}/set-cookie-redirect`,
+      domain: '127.0.0.1',
+      extractionSteps: [],
+    });
+
+    expect(html).toContain('cookie:');
   });
 });

@@ -1034,4 +1034,24 @@ describe('acquireHtml impit escalation and learning', () => {
     expect(result.challengeReason).toBeNull();
     expect(result.learnedFlags).toEqual({ use_impersonated_http: true });
   });
+
+  it('escalates from Axios HTTP 406 Not Acceptable to Impit and learns use_impersonated_http', async () => {
+    vi.mocked(axios.get).mockRejectedValueOnce(httpStatusError(406, 'Not Acceptable'));
+    vi.mocked(impitTransport.fetchImpitHtml).mockResolvedValueOnce({
+      status: 200,
+      body: '<html><head><title>Sportsgirl Product</title></head><body><div class="price">$69.95</div></body></html>',
+      finalUrl: 'http://example.com/product',
+      browser: 'chrome',
+    });
+
+    const result = await acquireHtml({
+      url: 'http://example.com/product',
+      domain: 'example.com',
+      extractionSteps: [],
+    });
+
+    expect(result.html).toContain('Sportsgirl Product');
+    expect(result.challengeReason).toBeNull();
+    expect(result.learnedFlags).toEqual({ use_impersonated_http: true });
+  });
 });

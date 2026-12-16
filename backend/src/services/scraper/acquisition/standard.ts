@@ -136,7 +136,7 @@ function handleAxiosError(err: any, url: string, extractionSteps: string[], requ
 
   if (typeof status === 'number') {
     const body = typeof err.response?.data === 'string' ? err.response.data : '';
-    if (status === 404 || status === 410 || (err instanceof AxiosError && status === 403)) {
+    if (status === 404 || status === 410 || (err instanceof AxiosError && (status === 403 || status === 406))) {
       classifyHttpStatus(status, body, url, extractionSteps);
     }
   }
