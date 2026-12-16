@@ -390,13 +390,19 @@ describe('impit native transport & acquireImpitHtml', () => {
     expect(html).toContain('Café');
   });
 
-  it('follows 302 redirect without leaking cookies across separate clients', async () => {
-    const html = await acquireImpitHtml({
+  it('follows 302 redirect without storing or leaking cookies across requests', async () => {
+    const firstHtml = await acquireImpitHtml({
       url: `${baseUrl}/set-cookie-redirect`,
       domain: '127.0.0.1',
       extractionSteps: [],
     });
+    expect(firstHtml).toContain('cookie:none');
 
-    expect(html).toContain('cookie:');
+    const secondHtml = await acquireImpitHtml({
+      url: `${baseUrl}/check-cookie`,
+      domain: '127.0.0.1',
+      extractionSteps: [],
+    });
+    expect(secondHtml).toContain('cookie:none');
   });
 });
