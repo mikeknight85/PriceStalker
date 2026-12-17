@@ -1,14 +1,5 @@
 import { expect, test } from '@playwright/test';
-
-const authenticatedUser = {
-  id: 1,
-  email: 'acceptance@example.test',
-  name: 'Acceptance User',
-  currency: 'USD',
-  locale: 'en-US',
-  is_admin: false,
-  categories: [],
-};
+import { authenticatedUser, seedAuth } from './helpers';
 
 test.beforeEach(async ({ page }) => {
   await page.route('**/api/**', async (route) => {
@@ -25,10 +16,7 @@ test.beforeEach(async ({ page }) => {
     };
     await route.fulfill({ json: responses[path] ?? {} });
   });
-  await page.addInitScript((user) => {
-    localStorage.setItem('token', 'acceptance-token');
-    localStorage.setItem('user', JSON.stringify(user));
-  }, authenticatedUser);
+  await seedAuth(page);
 });
 
 const NARROW = { width: 600, height: 900 };
