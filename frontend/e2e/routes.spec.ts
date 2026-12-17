@@ -313,7 +313,7 @@ test('keeps notification channel credentials write-only', async ({ page }) => {
   });
 
   await page.goto('/settings/notifications');
-  await page.getByRole('button', { name: /Telegram Bot/ }).click({ force: true });
+  await page.getByRole('button', { name: /Telegram Bot/ }).click();
 
   // A stored credential shows as set, with the box empty: the value is not
   // returned by the API, so there is nothing to prefill.
@@ -325,7 +325,7 @@ test('keeps notification channel credentials write-only', async ({ page }) => {
 
   // Replacing it sends the typed value, and only that field.
   await botToken.fill('999999:A-NEW-BOT-TOKEN');
-  await save.click({ force: true });
+  await save.click();
   await expect.poll(() => puts.length).toBe(1);
   expect(puts[0].telegram_bot_token).toBe('999999:A-NEW-BOT-TOKEN');
   expect(puts[0]).not.toHaveProperty('discord_webhook_url');
@@ -333,15 +333,15 @@ test('keeps notification channel credentials write-only', async ({ page }) => {
   await expect(botToken).toHaveValue('');
 
   // Removing it is an explicit action and sends null, which empty does not.
-  await page.getByRole('button', { name: 'Clear' }).click({ force: true });
+  await page.getByRole('button', { name: 'Clear' }).click();
   await expect(page.getByText('Will be removed on save.')).toBeVisible();
-  await save.click({ force: true });
+  await save.click();
   await expect.poll(() => puts.length).toBe(2);
   expect(puts[1].telegram_bot_token).toBeNull();
 
   // An unrelated change carries no credential at all.
-  await page.locator('.pg-collapsible-card.expanded .toggle-switch').first().click({ force: true });
-  await save.click({ force: true });
+  await page.locator('.pg-collapsible-card.expanded .toggle-switch').first().click();
+  await save.click();
   await expect.poll(() => puts.length).toBe(3);
   expect(puts[2].telegram_enabled).toBe(false);
   expect(puts[2]).not.toHaveProperty('telegram_bot_token');
@@ -381,7 +381,7 @@ test('keeps a plain-text webhook template valid when its headers are withheld', 
   });
 
   await page.goto('/settings/notifications');
-  await page.getByRole('button', { name: /Generic Webhook/ }).click({ force: true });
+  await page.getByRole('button', { name: /Generic Webhook/ }).click();
 
   // The format came from the server, so the plain-text template is accepted.
   await expect(page.getByText('Payload Template (plain text)')).toBeVisible();
@@ -404,13 +404,13 @@ test('keeps a plain-text webhook template valid when its headers are withheld', 
   // and the clear marker itself must not be read as a broken JSON document.
   await page.getByLabel(/Payload Template/).fill('');
   await page.locator('form.form-group', { has: page.locator('#webhook-headers') })
-    .getByRole('button', { name: 'Clear' }).click({ force: true });
+    .getByRole('button', { name: 'Clear' }).click();
   await expect(page.getByText('Will be removed on save.')).toBeVisible();
   await expect(page.getByText(/Fix before saving/)).toHaveCount(0);
 
   const save = page.getByRole('button', { name: 'Save' });
   await expect(save).toBeEnabled();
-  await save.click({ force: true });
+  await save.click();
   await expect.poll(() => puts.length).toBe(1);
   expect(puts[0].webhook_headers).toBeNull();
   expect(puts[0].webhook_payload_template).toBe('');
@@ -443,18 +443,18 @@ test('does not let an untouched webhook block saving another channel', async ({ 
   });
 
   await page.goto('/settings/notifications');
-  await page.getByRole('button', { name: /Generic Webhook/ }).click({ force: true });
+  await page.getByRole('button', { name: /Generic Webhook/ }).click();
 
   // The problem is reported where it is.
   await expect(page.getByText(/Fix before saving/).first()).toBeVisible();
 
   // A change to another channel still saves.
-  await page.getByRole('button', { name: /Telegram Bot/ }).click({ force: true });
+  await page.getByRole('button', { name: /Telegram Bot/ }).click();
   await page.locator('.pg-collapsible-card', { hasText: 'Telegram Bot' })
-    .locator('.toggle-switch').first().click({ force: true });
+    .locator('.toggle-switch').first().click();
   const save = page.getByRole('button', { name: 'Save' });
   await expect(save).toBeEnabled();
-  await save.click({ force: true });
+  await save.click();
   await expect.poll(() => puts.length).toBe(1);
   expect(puts[0].telegram_enabled).toBe(false);
 });
@@ -532,11 +532,11 @@ test('toggles background particle animations and persists preference', async ({ 
   await page.goto('/settings/appearance');
   await expect(page.getByRole('heading', { name: 'Background Animations' })).toBeVisible();
 
-  await page.getByRole('button', { name: 'Disabled' }).click({ force: true });
+  await page.getByRole('button', { name: 'Disabled' }).click();
   await expect(page.locator('.particle-background')).toHaveCount(0);
   expect(await page.evaluate(() => localStorage.getItem('background-particles'))).toBe('disabled');
 
-  await page.getByRole('button', { name: 'Enabled' }).click({ force: true });
+  await page.getByRole('button', { name: 'Enabled' }).click();
   await expect(page.locator('.particle-background')).toBeVisible();
   expect(await page.evaluate(() => localStorage.getItem('background-particles'))).toBe('enabled');
 });
