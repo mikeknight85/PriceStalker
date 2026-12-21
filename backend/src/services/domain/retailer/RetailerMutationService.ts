@@ -2,6 +2,7 @@ import { retailerRepository, RetailerConfig } from '../../../models';
 import { configCache } from '../../../utils/cache';
 import { logger } from '../../../utils/system/logger';
 import { RetailerQueryService } from './RetailerQueryService';
+import { getPriceSourceProvider } from '../../scraper/sources';
 
 export class RetailerMutationService {
   constructor(private queryService: RetailerQueryService) {}
@@ -13,6 +14,14 @@ export class RetailerMutationService {
     const { domain, forceNameRemoval } = config;
     if (!domain) {
       throw new Error('Domain is required');
+    }
+
+    // A price source must be one the registry knows (issue #352). An unknown id
+    // would be stored and then silently ignored by every scrape.
+    if (config.price_source !== undefined && config.price_source !== null && config.price_source !== '') {
+      if (typeof config.price_source !== 'string' || !getPriceSourceProvider(config.price_source)) {
+        throw Object.assign(new Error(`Unknown price source: ${String(config.price_source)}`), { statusCode: 400 });
+      }
     }
 
     const updated = await retailerRepository.upsert({ ...config, forceNameRemoval });
@@ -52,6 +61,9 @@ export class RetailerMutationService {
       settingsList.push('Proxy (Browser)');
     } else if (updated.use_proxy) {
       settingsList.push('Proxy');
+    }
+    if (updated.price_source) {
+      settingsList.push(`Price source: ${updated.price_source}`);
     }
     if (settingsList.length > 0) {
       manualTrace.push(`Settings: ${settingsList.join(', ')}`);

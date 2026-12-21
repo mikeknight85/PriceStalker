@@ -37,6 +37,7 @@ interface PriceSelectionModalProps {
 
 const METHOD_LABELS: Record<string, string> = {
   'json-ld': 'Structured Data',
+  'price-source': 'Price API',
   'site-specific': 'Site Scraper',
   'generic-css': 'CSS Selector',
   'ai': 'AI Extraction',
@@ -48,6 +49,7 @@ const METHOD_LABELS: Record<string, string> = {
 
 const METHOD_DESCRIPTIONS: Record<string, string> = {
   'json-ld': 'Found in page metadata (schema.org)',
+  'price-source': 'Returned by the price API configured for this retailer',
   'site-specific': 'Extracted using site-specific rules',
   'generic-css': 'Found using general price selectors',
   'ai': 'Detected by AI analysis',
@@ -65,6 +67,7 @@ const METHOD_TIERS: Record<string, number> = {
   'custom-css': 2,
   'custom-regex': 2,
   'json-ld': 3,
+  'price-source': 3,
   'ai': 4,
   'standard-css': 4,
   'generic-css': 5,
@@ -83,7 +86,7 @@ type PriceTypeFilter = 'all' | 'standard' | 'deal' | 'member' | 'rrp';
 
 const FILTER_METHODS: Record<PriceTypeFilter, string[]> = {
   all: [],
-  standard: ['custom-css', 'json-ld', 'standard-css', 'generic-css', 'ai', 'site-specific'],
+  standard: ['custom-css', 'json-ld', 'price-source', 'standard-css', 'generic-css', 'ai', 'site-specific'],
   deal: ['deal-price'],
   member: ['member-price'],
   rrp: ['original-price', 'pre-order-price'],

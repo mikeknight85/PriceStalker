@@ -44,7 +44,8 @@ Phase 6: runVerificationPhase → Optional AI cross-verification of selected pri
 2. **Standard Axios fetch** — Run when the retailer is *not* configured for the browser scraper (or is, but no `Browser Scraper URL` is set), using configured headers, proxy routing (`use_proxy_http` or global `http_proxy_all`), and the Axios retry policy.
 3. **Challenge detection & Smart HTTP Proxy retry** — Detect known bot/challenge pages in returned HTML and selected HTTP errors. If plain HTTP direct was challenged and an instance proxy is configured, the scraper retries with HTTP Proxy before escalating to browser rendering; if this succeeds, it learns `use_proxy_http = true` and avoids spawning Chromium.
 4. **Conditional browser fallback** — If standard HTTP encounters a challenge and there is no existing retailer configuration, use the configured remote scraper or local browser fallback (retrying with `use_proxy_browser` if direct browser is challenged and a proxy is configured). A fallback that **succeeds** teaches the domain `use_browser_scraper` (and optionally `use_proxy_browser`) and `orchestration/maintenance.ts` persists a retailer config; a fallback that produces nothing teaches nothing, so a transient 403 still self-heals on the next scrape. Neither is written on an install with no `Browser Scraper URL`, where there is no browser path to learn.
-5. **Page-unavailable detection** — HTTP 404/410, error/root redirects, soft-404 titles, no-index pages without product evidence, and known error selectors raise `PageNotAvailableError`.
+5. **Optional price source** — When the retailer has a `price_source` and the instance has its API key (issue #352), the API call is started before step 1 and runs alongside acquisition. Its answer is added after Phase 3 as one `price-source` candidate (so it never clears a detected challenge) and goes through Phase 5 like any candidate. If acquisition raises a transport error (not `PageNotAvailableError`) and the source returned a price, the scrape skips Phases 2–4 and continues to Phase 5 with that candidate alone; without a usable quote the error is handled as before.
+6. **Page-unavailable detection** — HTTP 404/410, error/root redirects, soft-404 titles, no-index pages without product evidence, and known error selectors raise `PageNotAvailableError`.
 
 Generic acquisition errors are returned to the orchestration error path. They do not currently create a product-level exponential backoff counter; normal scheduling continues through `next_check_at` and `refresh_interval`.
 
@@ -172,11 +173,14 @@ Weights:
 | Method | Weight |
 |--------|--------|
 | `expert-*` | 5.0 |
+| `custom-regex` | 2.6 |
+| `custom-css` | 2.5 |
 | `json-ld` | 2.0 |
-| `custom-regex` | 1.6 |
-| `custom-css` | 1.5 |
+| `price-source` | 2.0 |
 | `generic-css` | 0.2 |
 | All others | 1.0 |
+
+`custom-css` and `custom-regex` were raised above `json-ld` in #308 (finding 1). `price-source` is the optional per-retailer price API (issue #352, see [Optional Price Sources](../admin/price_sources.md)): level with JSON-LD, so it can reach consensus alone when the page yields nothing but is outvoted by a retailer's own rule.
 
 If the top two groups have effectively equal scores, `hasConsensus` is false and arbitration may be attempted. The no-AI/no-anchor fallback then sorts by candidate confidence and chooses the lowest price when confidence is tied. This remains a known issue; it is not a median or anchor-aware tie-breaker.
 

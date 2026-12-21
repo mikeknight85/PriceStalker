@@ -5,6 +5,7 @@ import ToggleSwitch from '../../../../../components/ToggleSwitch';
 import Icon from '../../../../../components/Icon';
 import { GROUPED_PRESET_USER_AGENTS, diagnoseRetailerUserAgent } from '../../index';
 import { adminSystemSettingsQuery } from '../../../../../api/queries';
+import PriceSourceSection from './PriceSourceSection';
 
 interface ScraperEngineSectionProps {
   draftConfig: Partial<RetailerConfig>;
@@ -163,6 +164,8 @@ export default function ScraperEngineSection({ draftConfig, onUpdateConfig }: Sc
           />
         </div>
       </div>
+
+      <PriceSourceSection draftConfig={draftConfig} onUpdateConfig={onUpdateConfig} />
 
       <div className="form-group">
         <label>User Agent Profile</label>

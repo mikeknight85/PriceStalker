@@ -6,6 +6,7 @@ import { SharedService } from '../services/SharedService';
 import { AdminSystemService } from '../features/admin/services/AdminSystemService';
 import { UserAdminService } from '../features/admin/services/UserAdminService';
 import { RetailerAdminService } from '../features/admin/services/RetailerAdminService';
+import { PriceSourceAdminService } from '../features/admin/services/PriceSourceAdminService';
 
 /**
  * The recorded history of a product, without the day count. Every range shares
@@ -19,6 +20,7 @@ export const queryKeys = {
   adminUsers: ['admin', 'users'] as const,
   adminTokens: ['admin', 'system-tokens'] as const,
   adminRetailers: ['admin', 'retailers'] as const,
+  adminPriceSources: ['admin', 'price-sources'] as const,
   products: {
     all: ['products'] as const,
     items: ['products', 'items'] as const,
@@ -172,6 +174,12 @@ export const adminRetailersQuery = () => queryOptions({
   queryFn: ({ signal }) => RetailerAdminService.getRetailers({ signal }),
   staleTime: ADMIN_POLL_INTERVAL,
   refetchInterval: ADMIN_POLL_INTERVAL,
+});
+
+export const adminPriceSourcesQuery = () => queryOptions({
+  queryKey: queryKeys.adminPriceSources,
+  queryFn: ({ signal }) => PriceSourceAdminService.list({ signal }),
+  staleTime: 5 * 60_000,
 });
 
 export const adminSystemSettingsQuery = () => queryOptions({
