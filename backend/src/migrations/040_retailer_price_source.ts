@@ -1,7 +1,7 @@
 import { MigrationContext } from '../config/migrate';
 
 /**
- * Migration 034: optional price source per retailer (issue #352).
+ * Migration 040: optional price source per retailer (issue #352).
  *
  * Adds `retailer_configs.price_source`, the id of a registered price-source
  * provider (`services/scraper/sources/registry.ts`) or NULL for none. NULL is

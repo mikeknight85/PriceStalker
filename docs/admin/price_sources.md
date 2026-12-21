@@ -62,7 +62,7 @@ The keys are write-only over the API, like the OIDC client secret:
 | `PUT` | `/api/admin/price-sources/:id` | Body `{ "api_key": ... }`: a string sets it, `null` or `""` removes it, an absent field leaves it as is. |
 | `POST` | `/api/admin/retailers` | `price_source`: a source id, or `null` for none. An unknown id is refused with 400. |
 
-The keys are stored in `system_settings` as `price_source_<id>_api_key` and filtered out of `GET /api/admin/settings`. Migration 034 adds `retailer_configs.price_source`; rolling it back drops the column and deletes the saved keys.
+The keys are stored in `system_settings` as `price_source_<id>_api_key` and filtered out of `GET /api/admin/settings`. Migration 040 adds `retailer_configs.price_source`; rolling it back drops the column and deletes the saved keys.
 
 ---
 

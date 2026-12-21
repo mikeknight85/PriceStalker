@@ -3,7 +3,7 @@ import { Pool, type PoolClient } from 'pg';
 import { acquireSchemaLock, releaseSchemaLock } from './helpers/schema-lock';
 
 /**
- * Migration 034's round trip, against a real database (issue #352).
+ * Migration 040's round trip, against a real database (issue #352).
  *
  * `up` adds `retailer_configs.price_source` (NULL, so off for every existing
  * retailer) and must be safe to run twice. `down` drops it, removes the saved
@@ -16,13 +16,13 @@ import { acquireSchemaLock, releaseSchemaLock } from './helpers/schema-lock';
 
 const connectionString = process.env.TEST_DATABASE_URL;
 
-describe.skipIf(!connectionString)('migration 034 retailer price source round trip', () => {
+describe.skipIf(!connectionString)('migration 040 retailer price source round trip', () => {
   let pool: Pool;
   let lock: PoolClient | undefined;
   let up: (ctx: { context: unknown }) => Promise<void>;
   let down: (ctx: { context: unknown }) => Promise<void>;
 
-  const DOMAIN = 'migration-034.test';
+  const DOMAIN = 'migration-040.test';
 
   const hasColumn = async () => {
     const { rows } = await pool.query(
@@ -39,14 +39,14 @@ describe.skipIf(!connectionString)('migration 034 retailer price source round tr
   beforeAll(async () => {
     pool = new Pool({ connectionString });
     lock = await acquireSchemaLock(pool);
-    ({ up, down } = await import('../../src/migrations/034_retailer_price_source') as any);
+    ({ up, down } = await import('../../src/migrations/040_retailer_price_source') as any);
   });
 
   afterAll(async () => {
     // Leave the database migrated for the other integration files.
     await up({ context: pool });
     await pool.query('DELETE FROM retailer_configs WHERE domain = $1', [DOMAIN]);
-    await pool.query(`DELETE FROM system_settings WHERE key IN ('price_source_asin_api_key', 'migration_034_unrelated')`);
+    await pool.query(`DELETE FROM system_settings WHERE key IN ('price_source_asin_api_key', 'migration_040_unrelated')`);
     await releaseSchemaLock(lock);
     await pool.end();
   });
@@ -54,7 +54,7 @@ describe.skipIf(!connectionString)('migration 034 retailer price source round tr
   it('adds the column off for existing retailers, and running it twice changes nothing', async () => {
     await down({ context: pool });
     await pool.query(
-      `INSERT INTO retailer_configs (domain, name) VALUES ($1, 'Migration 034') ON CONFLICT (domain) DO NOTHING`,
+      `INSERT INTO retailer_configs (domain, name) VALUES ($1, 'Migration 040') ON CONFLICT (domain) DO NOTHING`,
       [DOMAIN]
     );
 
@@ -70,7 +70,7 @@ describe.skipIf(!connectionString)('migration 034 retailer price source round tr
     await up({ context: pool });
     await pool.query(`UPDATE retailer_configs SET price_source = 'asin' WHERE domain = $1`, [DOMAIN]);
     await pool.query(
-      `INSERT INTO system_settings (key, value) VALUES ('price_source_asin_api_key', 'test-key'), ('migration_034_unrelated', 'kept')
+      `INSERT INTO system_settings (key, value) VALUES ('price_source_asin_api_key', 'test-key'), ('migration_040_unrelated', 'kept')
        ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`
     );
 
@@ -78,10 +78,10 @@ describe.skipIf(!connectionString)('migration 034 retailer price source round tr
 
     expect(await hasColumn()).toBe(false);
     expect(await setting('price_source_asin_api_key')).toBeNull();
-    expect(await setting('migration_034_unrelated')).toBe('kept');
+    expect(await setting('migration_040_unrelated')).toBe('kept');
     // The retailer row itself survives.
     const { rows } = await pool.query('SELECT name FROM retailer_configs WHERE domain = $1', [DOMAIN]);
-    expect(rows[0].name).toBe('Migration 034');
+    expect(rows[0].name).toBe('Migration 040');
   });
 
   it('can be rolled back twice', async () => {
