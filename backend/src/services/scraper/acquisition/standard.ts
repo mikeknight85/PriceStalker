@@ -62,14 +62,14 @@ export async function acquireStandardHtml(options: StandardAcquisitionOptions): 
   try {
     response = await withRetry(
       () => axios.get(url, { headers, timeout, httpsAgent }),
-      { maxRetries: 1 },
+      { maxRetries: 1, logDetails: { retailer_domain: domain, product_url: url, requestId } },
       'Axios',
       'Scraper'
     );
     const latency = Date.now() - start;
     const status = response.status;
     const finalUrl = response.request?.res?.responseUrl || response.request?.url || url;
-    logger.info(`Scraper | Axios | [${requestId || 'N/A'}] | Success | Status: ${status} | Url: ${finalUrl} | Latency: ${latency}ms`, 'Scraper', {
+    logger.debug(`Scraper | Axios | [${requestId || 'N/A'}] | Success | Status: ${status} | Url: ${finalUrl} | Latency: ${latency}ms`, 'Scraper', {
       requestId,
       latency,
       status,
@@ -90,20 +90,20 @@ export async function acquireStandardHtml(options: StandardAcquisitionOptions): 
 
     if (isProxyErr && !strictProxy) {
       extractionSteps.push(`Request | Proxy Fallback | Proxy failed (${err.code || 'Error'}). Retrying without proxy.`);
-      logger.warn(`Scraper | Axios | [${requestId || 'N/A'}] | Proxy connection failed (${err.message}). Retrying without proxy.`, 'Scraper', { requestId, domain });
+      logger.warn(`Scraper | Axios | [${requestId || 'N/A'}] | Proxy connection failed (${err.message}). Retrying without proxy.`, 'Scraper', { requestId, domain, retailer_domain: domain, product_url: url });
       
       const fallbackStart = Date.now();
       try {
         response = await withRetry(
           () => axios.get(url, { headers, timeout, httpsAgent: undefined }),
-          { maxRetries: 2 },
+          { maxRetries: 2, logDetails: { retailer_domain: domain, product_url: url, requestId } },
           'Axios-Fallback',
           'Scraper'
         );
         const latency = Date.now() - fallbackStart;
         const status = response.status;
         const finalUrl = response.request?.res?.responseUrl || response.request?.url || url;
-        logger.info(`Scraper | Axios | [${requestId || 'N/A'}] | Success (Proxy Fallback) | Status: ${status} | Url: ${finalUrl} | Latency: ${latency}ms`, 'Scraper', {
+        logger.debug(`Scraper | Axios | [${requestId || 'N/A'}] | Success (Proxy Fallback) | Status: ${status} | Url: ${finalUrl} | Latency: ${latency}ms`, 'Scraper', {
           requestId,
           latency,
           status,
@@ -180,7 +180,12 @@ function validateUrl(originalUrl: string, finalUrl: string, requestId?: string) 
     const isErrorPath = errorPatterns.some(pattern => finalPath.startsWith(pattern));
     
     if (isErrorPath || (originalObj.pathname.length > 5 && (finalPath === '/' || finalPath === ''))) {
-      logger.warn(`Scraper | Axios | [${requestId || 'N/A'}] | Soft 404 | Redirected from ${originalUrl} to ${finalUrl}`, 'Scraper', { requestId });
+      const retailerDomain = originalObj.hostname.replace(/^www\./, '');
+      logger.warn(`Scraper | Axios | [${requestId || 'N/A'}] | Soft 404 | Redirected from ${originalUrl} to ${finalUrl}`, 'Scraper', {
+        requestId,
+        retailer_domain: retailerDomain,
+        product_url: originalUrl,
+      });
       throw new PageNotAvailableError(`Soft 404: Redirected to error or root page: ${finalUrl}`, 'redirected_to_error_page');
     }
   } catch (urlErr) {

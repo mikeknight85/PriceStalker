@@ -44,7 +44,12 @@ export async function handleRetailerMaintenance(
   const wantsProxyBrowser = Boolean(fallbackContext?.learnedFlags?.use_proxy_browser);
 
   if (challenge) {
-    logger.info(`Scraper | Block | Persistent challenge: ${challenge}`, 'Scraper', { product_id: productId });
+    const blockDomain = domainConfig?.domain || fallbackContext?.domain;
+    logger.warn(
+      `Scraper | Block | Persistent challenge${blockDomain ? ` (${blockDomain})` : ''}: ${challenge}`,
+      'Scraper',
+      { product_id: productId, retailer_domain: blockDomain, challenge }
+    );
     extractionSteps.push(`Scraper | Block | Persistent: ${challenge}`);
     
     if (domainConfig && !overrideConfig) {

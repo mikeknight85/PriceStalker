@@ -37,8 +37,8 @@ export async function runAutoRetailerConfig(params: {
 
     const domain = await regionalMappingCache.getLookupDomain(url);
     const configTrace: string[] = [];
-    configTrace.push(`<strong>[Auto-Config] ${domain}</strong>`);
-    configTrace.push(`<small>${url}</small>`);
+    configTrace.push(`[Auto-Config] ${domain}`);
+    configTrace.push(`URL: ${url}`);
 
     const ownClient = !outerClient;
     const client = outerClient || await pool.connect();
@@ -88,12 +88,16 @@ export async function runAutoRetailerConfig(params: {
         targetArray = originalPriceSelectors;
       }
 
-      // 1.5 Load existing metadata or default to empty
-      const metadata = existing?.selector_metadata || { selectors: {} };
+      // 1.5 Load existing metadata or default to empty (deep-cloned so before/after comparison is accurate)
+      const previousMetadataJson = JSON.stringify(existing?.selector_metadata || { selectors: {} });
+      const metadata = existing?.selector_metadata
+        ? structuredClone(existing.selector_metadata)
+        : { selectors: {} };
       if (!metadata.selectors) {
         metadata.selectors = {};
       }
 
+      let newlyAddedSelector: string | null = null;
       if (winningSelector) {
         winningSelector = normalizeSelector(winningSelector);
         const normalizedWinning = winningSelector.trim().toLowerCase();
@@ -108,6 +112,7 @@ export async function runAutoRetailerConfig(params: {
             targetArray.splice(index, 1);
             configTrace.push(`Selectors | Prioritized existing selector in ${targetArrayName}: ${winningSelector}`);
           } else {
+            newlyAddedSelector = winningSelector;
             configTrace.push(`Selectors | Added new winning selector to ${targetArrayName}: ${winningSelector}`);
           }
           targetArray.unshift(winningSelector);
@@ -174,18 +179,65 @@ export async function runAutoRetailerConfig(params: {
       const nameSource = existing?.name ? 'DB' : (scrapedData?.retailerName ? 'Scraped' : 'Input');
       configTrace.push(`Identity | Resolved Name: ${finalName || 'Unknown'} (Source: ${nameSource})`);
 
+      const nextPriceSelectors = sortAndCapSelectorArray(priceSelectors);
+      const nextDealPriceSelectors = sortAndCapSelectorArray(dealPriceSelectors);
+      const nextMemberPriceSelectors = sortAndCapSelectorArray(memberPriceSelectors);
+      const nextPreOrderPriceSelectors = sortAndCapSelectorArray(preOrderPriceSelectors);
+      const nextOriginalPriceSelectors = sortAndCapSelectorArray(originalPriceSelectors);
+      const nextDescription = getRetailerDescription(existing, source === 'manual-add' ? 'scan' : (source === 'manual-confirm' ? 're-scan' : source));
+      const nextUseBrowserScraper = scrapedData?.learnedFlags?.use_browser_scraper
+        ? true
+        : existing?.use_browser_scraper;
+      const nextUseProxyHttp = scrapedData?.learnedFlags?.use_proxy_http && existing?.use_proxy_http !== false
+        ? true
+        : existing?.use_proxy_http;
+      const nextUseProxyBrowser = scrapedData?.learnedFlags?.use_proxy_browser && existing?.use_proxy_browser !== false
+        ? true
+        : existing?.use_proxy_browser;
+
+      const arraysEqual = (a: string[] | undefined, b: string[]) => {
+        const left = a || [];
+        return left.length === b.length && left.every((val, i) => val === b[i]);
+      };
+
+      const hasStructuralChange = !existing
+        || !arraysEqual(existing.price_selectors, nextPriceSelectors)
+        || !arraysEqual(existing.deal_price_selectors, nextDealPriceSelectors)
+        || !arraysEqual(existing.member_price_selectors, nextMemberPriceSelectors)
+        || !arraysEqual(existing.pre_order_price_selectors, nextPreOrderPriceSelectors)
+        || !arraysEqual(existing.original_price_selectors, nextOriginalPriceSelectors)
+        || finalName !== existing.name
+        || existing.active !== true
+        || nextUseBrowserScraper !== existing.use_browser_scraper
+        || nextUseProxyHttp !== existing.use_proxy_http
+        || nextUseProxyBrowser !== existing.use_proxy_browser
+        || (!existing.description && Boolean(nextDescription));
+
+      const hasMetadataChange = !existing || previousMetadataJson !== JSON.stringify(metadata);
+
+      if (existing && !hasStructuralChange && !hasMetadataChange) {
+        if (ownClient) {
+          await client.query('COMMIT');
+        }
+        logger.debug(`Retailer | Config | Unchanged for ${domain} (${source})`, 'Products', {
+          product_id: productId,
+          retailer_domain: domain,
+        });
+        return;
+      }
+
       const finalUpsertData = {
         ...existing,
         domain,
         name: finalName,
-        price_selectors: sortAndCapSelectorArray(priceSelectors),
-        deal_price_selectors: sortAndCapSelectorArray(dealPriceSelectors),
-        member_price_selectors: sortAndCapSelectorArray(memberPriceSelectors),
-        pre_order_price_selectors: sortAndCapSelectorArray(preOrderPriceSelectors),
-        original_price_selectors: sortAndCapSelectorArray(originalPriceSelectors),
+        price_selectors: nextPriceSelectors,
+        deal_price_selectors: nextDealPriceSelectors,
+        member_price_selectors: nextMemberPriceSelectors,
+        pre_order_price_selectors: nextPreOrderPriceSelectors,
+        original_price_selectors: nextOriginalPriceSelectors,
         active: true,
         selector_metadata: metadata,
-        description: getRetailerDescription(existing, source === 'manual-add' ? 'scan' : (source === 'manual-confirm' ? 're-scan' : source)),
+        description: nextDescription,
         // Acquisition learned flags (e.g. browser scraper or proxy required).
         // Only ever learned positively — absence means "leave the stored value alone".
         // Respects explicit false ("Direct Only") overrides set by admins.
@@ -200,11 +252,17 @@ export async function runAutoRetailerConfig(params: {
         await client.query('COMMIT');
       }
       
-      logger.info(`Retailer | Config | Auto-Updated for ${domain} (${source})`, 'Products', {
+      const logPayload = {
         product_id: productId,
+        retailer_domain: domain,
         trace: configTrace,
-        selectors_added: winningSelector ? [winningSelector] : []
-      });
+        selectors_added: newlyAddedSelector ? [newlyAddedSelector] : []
+      };
+      if (hasStructuralChange || source !== 'refresh') {
+        logger.info(`Retailer | Config | Auto-Updated for ${domain} (${source})`, 'Products', logPayload);
+      } else {
+        logger.debug(`Retailer | Config | Stats updated for ${domain} (${source})`, 'Products', logPayload);
+      }
 
       if (ownClient) {
         configCache.invalidate(domain);

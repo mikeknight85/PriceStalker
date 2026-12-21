@@ -34,7 +34,9 @@ export async function tryAIStockStatusVerification(
 
     return parseStockStatusResponse(response.text, productId);
   } catch (error) {
-    logger.error(`AI | Stock Check Failed | ${url}`, 'AI', { product_id: productId, error });
+    let retailer_domain: string | undefined;
+    try { retailer_domain = new URL(url).hostname.replace(/^www\./, ''); } catch { /* ignore */ }
+    logger.error(`AI | Stock Check Failed | ${url}`, 'AI', { product_id: productId, retailer_domain, product_url: url, error });
     return null;
   }
 }

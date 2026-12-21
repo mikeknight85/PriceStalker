@@ -177,17 +177,32 @@ export async function generateRetailerConfig(
     );
     const hasJsonLdPrice = !!resultConfig.jsonld_price_key;
     if (!hasPriceSelector && !hasJsonLdPrice) {
-      logger.warn(`AI | Auto-Map | Rejected generated config for ${url} because no valid price selectors or JSON-LD price keys were found after validation.`, 'AI');
+      let retailer_domain: string | undefined;
+      try { retailer_domain = new URL(url).hostname.replace(/^www\./, ''); } catch { /* ignore */ }
+      logger.warn(`AI | Auto-Map | Rejected generated config for ${url} because no valid price selectors or JSON-LD price keys were found after validation.`, 'AI', {
+        retailer_domain,
+        product_url: url,
+      });
       return null;
     }
     
     return resultConfig;
   } catch (error: any) {
     const errorMsg = error?.message || String(error);
+    let retailer_domain: string | undefined;
+    try { retailer_domain = new URL(url).hostname.replace(/^www\./, ''); } catch { /* ignore */ }
     if (errorMsg.includes('429') || errorMsg.includes('prepayment credits are depleted')) {
-      logger.error(`AI | Auto-Map Failed | Quota/Billing Error (429) | ${url}`, 'AI');
+      logger.error(`AI | Auto-Map Failed | Quota/Billing Error (429) | ${url}`, 'AI', {
+        retailer_domain,
+        product_url: url,
+        error: errorMsg,
+      });
     } else {
-      logger.error(`AI | Auto-Map Failed | ${url}`, 'AI', error);
+      logger.error(`AI | Auto-Map Failed | ${url}`, 'AI', {
+        retailer_domain,
+        product_url: url,
+        error,
+      });
     }
     return null;
   }

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { logger } from '../../../utils/system/logger';
+import { getLogContext, runWithLogContext } from '../../../utils/system/logging/context';
 import { 
   ScrapedProduct, 
   ScrapedProductWithVoting, 
@@ -51,25 +52,28 @@ export async function scrapeProductWithVoting(
   overrideConfig?: Partial<RetailerConfig>,
   productId?: number
 ): Promise<ScrapedProductWithVoting> {
-  const requestId = `REQ-${randomUUID()}`;
-  const result: ScrapedProductWithVoting = { 
-    name: null, 
-    price: null, 
-    imageUrl: null, 
-    url, 
-    stockStatus: 'unknown', 
-    aiStatus: null, 
-    priceCandidates: [], 
-    needsReview: false 
-  };
-  
-  let html = '';
-  let $: any = null;
-  const extractionSteps: string[] = [];
+  const requestId = getLogContext()?.requestId || `REQ-${randomUUID()}`;
+  return runWithLogContext({ requestId }, async () => {
+    const result: ScrapedProductWithVoting = {
+      name: null,
+      price: null,
+      imageUrl: null,
+      url,
+      stockStatus: 'unknown',
+      aiStatus: null,
+      priceCandidates: [],
+      needsReview: false
+    };
 
-  try {
+    let html = '';
+    let $: any = null;
+    const extractionSteps: string[] = [];
+    let scrapedDomain: string | undefined;
+
+    try {
     // --- Phase 0: Initialization ---
     const session = await initScrapeSession(url, userId, skipAiExtraction, skipAiVerification, overrideConfig);
+    scrapedDomain = session.domain;
     let domainConfig = session.domainConfig;
     let { currencyHint, localeHint } = session;
 
@@ -123,7 +127,12 @@ export async function scrapeProductWithVoting(
 
     // --- Phase 3: Validation & Success-First Logic ---
     if (result.priceCandidates && result.priceCandidates.length > 0 && challenge) {
-      logger.info(`Scraper | Success-First | Ignoring ${challenge} because price data was found`, 'Scraper', { product_id: productId });
+      logger.debug(`Scraper | Success-First | Ignoring ${challenge} because price data was found`, 'Scraper', {
+        product_id: productId,
+        retailer_domain: session.domain,
+        product_url: url,
+        requestId,
+      });
       extractionSteps.push(`Scraper | Success-First | Ignoring ${challenge}`);
       challenge = null;
     }
@@ -288,26 +297,45 @@ export async function scrapeProductWithVoting(
       }
     }
 
+    const isSuccess = Boolean(result.price) || isOosOrPreOrderSuccess;
     const finalMsg = result.price
       ? `Success | ${session.domain}: ${result.price.currency} ${result.price.price} (${result.selectedMethod})`
       : isOosOrPreOrderSuccess
         ? `Success | ${session.domain}: Out of Stock / Pre-Order (${result.stockStatus})`
         : `Failed | ${session.domain}: No price found (${result.failureReason})`;
 
-    logger.info(`Extraction | ${finalMsg}`, 'Extraction', {
+    const extractionDetails: Record<string, unknown> = {
       trace: extractionSteps,
       product_url: url,
       retailer_domain: session.domain,
       product_id: productId,
       requestId
-    });
+    };
+    if (!isSuccess) {
+      extractionDetails.failure_reason = result.failureReason;
+      if (result.failureDetail) {
+        extractionDetails.failure_detail = result.failureDetail;
+      }
+      logger.warn(`Extraction | ${finalMsg}`, 'Extraction', extractionDetails);
+    } else {
+      logger.info(`Extraction | ${finalMsg}`, 'Extraction', extractionDetails);
+    }
   } catch (error) {
+    let fallbackDomain = scrapedDomain;
+    if (!fallbackDomain) {
+      try { fallbackDomain = new URL(url).hostname.replace(/^www\./, ''); } catch { /* ignore */ }
+    }
     if (error instanceof PageNotAvailableError) {
       extractionSteps.push(`Scraper | Block | Page no longer exists (${error.reason})`);
       result.stockStatus = 'not_available';
       result.failureReason = 'page_unavailable';
       result.unavailableReason = error.reason;
-      logger.warn(`Product | Scrape Failed | Page Gone | ${url}`, 'Scraper', { product_id: productId, requestId });
+      logger.warn(`Product | Scrape Failed | Page Gone | ${url}`, 'Scraper', {
+        product_id: productId,
+        retailer_domain: fallbackDomain,
+        product_url: url,
+        requestId,
+      });
     } else {
       // A transport failure is not evidence about the product. Classify it so a
       // refresh can count it separately and leave the product's status alone,
@@ -317,12 +345,19 @@ export async function scrapeProductWithVoting(
         result.failureReason = 'browser_scraper_failed';
         result.failureDetail = error instanceof Error ? error.message : String(error);
       }
-      logger.error(`Product | Scrape Failed | ${url} (${result.unavailableReason})`, 'Scraper', { product_id: productId, error, requestId });
+      logger.error(`Product | Scrape Failed | ${url} (${result.unavailableReason})`, 'Scraper', {
+        product_id: productId,
+        retailer_domain: fallbackDomain,
+        product_url: url,
+        error,
+        requestId,
+      });
     }
     result.extractionSteps = extractionSteps;
-  } finally {
-    // Nullify Cheerio references to ensure garbage collection of DOM elements
-    $ = null;
-  }
-  return result;
+    } finally {
+      // Nullify Cheerio references to ensure garbage collection of DOM elements
+      $ = null;
+    }
+    return result;
+  });
 }

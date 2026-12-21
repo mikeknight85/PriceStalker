@@ -47,7 +47,7 @@ export async function tryAIExtraction(
     const provider = getAIProvider(settings);
     const rawHtmlSize = html.length;
     const preparedHtml = await prepareHtmlForAI(html, url);
-    logger.info(`AI | HTML Prep | Extraction | Raw: ${rawHtmlSize} chars → Pruned: ${preparedHtml.length} chars (${Math.round((1 - preparedHtml.length / rawHtmlSize) * 100)}% reduction)`, 'AI', { product_id: productId });
+    logger.debug(`AI | HTML Prep | Extraction | Raw: ${rawHtmlSize} chars → Pruned: ${preparedHtml.length} chars (${Math.round((1 - preparedHtml.length / rawHtmlSize) * 100)}% reduction)`, 'AI', { product_id: productId });
     
     const response = await provider.generate(EXTRACTION_PROMPT + preparedHtml, { 
       productId, 
@@ -56,7 +56,9 @@ export async function tryAIExtraction(
 
     return parseAIResponse(response.text, productId);
   } catch (error) {
-    logger.error(`AI | Extraction Failed | ${url}`, 'AI', { product_id: productId, error });
+    let retailer_domain: string | undefined;
+    try { retailer_domain = new URL(url).hostname.replace(/^www\./, ''); } catch { /* ignore */ }
+    logger.error(`AI | Extraction Failed | ${url}`, 'AI', { product_id: productId, retailer_domain, product_url: url, error });
     return null;
   }
 }

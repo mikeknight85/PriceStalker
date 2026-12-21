@@ -107,14 +107,28 @@ export class ProductRefreshService {
     const reason = scrapedData.unavailableReason;
     const isDefinitive = isDefinitiveUnavailable(reason);
     const isTransient = !!reason && !isDefinitive;
+    let retailerDomain: string | undefined;
+    try {
+      retailerDomain = new URL(product.url).hostname.replace(/^www\./, '');
+    } catch {
+      retailerDomain = undefined;
+    }
 
     if (isTransient) {
       const failures = await productRepository.recordFailure(productId, reason!);
-      logger.warn(
-        `Product ${productId} | Availability | ${describeUnavailableReason(reason)} (failure ${failures}). Status unchanged.`,
-        'Products',
-        { product_id: productId }
-      );
+      const transientMsg = `Product ${productId} | Availability | ${describeUnavailableReason(reason)} (failure ${failures}). Status unchanged.`;
+      const transientDetails = {
+        product_id: productId,
+        retailer_domain: retailerDomain,
+        product_url: product.url,
+        failure_streak: failures,
+        reason,
+      };
+      if (failures <= 3 || failures === SITE_FAILURE_NOTIFY_THRESHOLD || failures % 10 === 0) {
+        logger.warn(transientMsg, 'Products', transientDetails);
+      } else {
+        logger.debug(transientMsg, 'Products', transientDetails);
+      }
       if (failures === SITE_FAILURE_NOTIFY_THRESHOLD) {
         // Once, on crossing the threshold -- not every scrape thereafter.
         await productNotificationService.notifyNotAvailable(product, reason!, false, failures);
@@ -124,7 +138,7 @@ export class ProductRefreshService {
       await productRepository.setPageGoneStreak(productId, streak);
       await productRepository.setUnavailableReason(productId, reason!);
       if (streak < PAGE_GONE_THRESHOLD) {
-        logger.warn(`Product ${productId} | Status | ${describeUnavailableReason(reason)} (${streak}/${PAGE_GONE_THRESHOLD} consecutive). Keeping status '${product.stock_status}' until the streak completes.`, 'Products', { product_id: productId });
+        logger.warn(`Product ${productId} | Status | ${describeUnavailableReason(reason)} (${streak}/${PAGE_GONE_THRESHOLD} consecutive). Keeping status '${product.stock_status}' until the streak completes.`, 'Products', { product_id: productId, retailer_domain: retailerDomain });
         scrapedData.stockStatus = product.stock_status;
       }
     } else if (!reason) {

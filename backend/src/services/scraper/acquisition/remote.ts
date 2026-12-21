@@ -65,7 +65,11 @@ export async function acquireRemoteHtml(options: RemoteAcquisitionOptions): Prom
   const rsUrl = await settingsCache.getRemoteScraperUrl();
   if (!rsUrl) {
     extractionSteps.push(`Scraper | Remote | URL not configured, falling back to HTTP`);
-    logger.warn(`Scraper | Remote | Enabled for ${domain} but remote_scraper_url is not configured. Falling back to HTTP.`, 'Scraper');
+    logger.warn(`Scraper | Remote | Enabled for ${domain} but remote_scraper_url is not configured. Falling back to HTTP.`, 'Scraper', {
+      retailer_domain: domain,
+      product_id: productId,
+      requestId,
+    });
     return null;
   }
 
@@ -76,7 +80,11 @@ export async function acquireRemoteHtml(options: RemoteAcquisitionOptions): Prom
       ? domainConfig.use_proxy_browser
       : (domainConfig?.use_proxy ? true : (systemProxyEnabled && Boolean(remoteProxySetting)));
 
-    logger.info(`Scraper | Remote | Requesting ${domain} (Browser: true)`, 'Scraper');
+    logger.debug(`Scraper | Remote | Requesting ${domain} (Browser: true)`, 'Scraper', {
+      retailer_domain: domain,
+      product_id: productId,
+      requestId,
+    });
     extractionSteps.push(`Scraper | Remote | Requesting via ${rsUrl}`);
     
     const isDiscovery = !productId;
@@ -132,9 +140,14 @@ export async function acquireRemoteHtml(options: RemoteAcquisitionOptions): Prom
       const isChromium = ['chrome', 'edge', 'opera'].includes(identity.family);
       const chromiumMajor = identity.chromiumVersion ? parseInt(identity.chromiumVersion, 10) : 0;
       if (!isChromium) {
-        const warnMsg = `Scraper | Remote | Warning: Retailer User-Agent specifies ${identity.family}, but browser scraper runs Chromium. Engine mismatch may trigger anti-bot detection.`;
+        const warnMsg = `Scraper | Remote | Warning (${domain}): Retailer User-Agent specifies ${identity.family}, but browser scraper runs Chromium. Engine mismatch may trigger anti-bot detection.`;
         extractionSteps.push(warnMsg);
-        logger.warn(warnMsg, 'Scraper');
+        logger.warn(warnMsg, 'Scraper', {
+          retailer_domain: domain,
+          product_id: productId,
+          requestId,
+          ua_family: identity.family,
+        });
       } else if (chromiumMajor > 0 && chromiumMajor < 140) {
         const warnMsg = `Scraper | Remote | Warning: Retailer User-Agent uses older Chrome v${chromiumMajor}. Consider updating to current Chrome.`;
         extractionSteps.push(warnMsg);
@@ -152,7 +165,13 @@ export async function acquireRemoteHtml(options: RemoteAcquisitionOptions): Prom
     // `use_browser_scraper`, so there is no HTTP path to fall back to: a
     // configured-but-failing browser scraper is a hard failure, never a quiet
     // downgrade. (`null` is reserved for "not configured at all", above.)
-    logger.warn(`Scraper | Remote | Failed for ${domain} (Browser required): ${message}`, 'Scraper');
+    logger.warn(`Scraper | Remote | Failed for ${domain} (Browser required): ${message}`, 'Scraper', {
+      retailer_domain: domain,
+      product_id: productId,
+      product_url: url,
+      requestId,
+      error: message,
+    });
     throw e;
   }
 }
