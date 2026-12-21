@@ -1,4 +1,5 @@
 import { CheerioAPI } from 'cheerio';
+import { CURRENCY_MAP } from '../../../utils/scraping/price/constants';
 
 export const JSONLD_MAX_DEPTH = 64;
 
@@ -254,4 +255,93 @@ export function decodeBasicHtmlEntities(value: string): string {
       return NAMED_HTML_ENTITIES[match] ?? match;
     }
   );
+}
+
+/**
+ * Normalizes a Schema.org currency value, falling back to `fallback` for missing or ambiguous `$` values.
+ */
+export function normalizeSchemaCurrency(raw: unknown, fallback?: string): string {
+  let currency = typeof raw === 'string' && raw.trim() ? raw.trim() : (fallback || '');
+  if (currency === '$') {
+    currency = fallback || '';
+  } else {
+    currency = CURRENCY_MAP[currency] || currency;
+  }
+  return currency;
+}
+
+/**
+ * Builds an `@id` lookup index across all parsed JSON-LD root documents.
+ * Pure `{ "@id": "..." }` stubs (single-key objects) do not overwrite fuller definitions.
+ */
+export function buildJsonLdIdIndex(roots: unknown[]): Map<string, Record<string, unknown>> {
+  const index = new Map<string, Record<string, unknown>>();
+  const visited = new WeakSet<object>();
+
+  const walk = (node: unknown, depth = 0) => {
+    if (!node || typeof node !== 'object' || depth > JSONLD_MAX_DEPTH) return;
+    if (visited.has(node)) return;
+    visited.add(node);
+
+    if (Array.isArray(node)) {
+      for (const item of node) {
+        walk(item, depth + 1);
+      }
+      return;
+    }
+
+    const record = node as Record<string, unknown>;
+    const rawId = record['@id'];
+    if (typeof rawId === 'string') {
+      const id = rawId.trim();
+      const keyCount = Object.keys(record).length;
+      if (id && keyCount > 1) {
+        const existing = index.get(id);
+        if (!existing || keyCount > Object.keys(existing).length) {
+          index.set(id, record);
+        }
+      }
+    }
+
+    for (const val of Object.values(record)) {
+      walk(val, depth + 1);
+    }
+  };
+
+  for (const root of roots) {
+    walk(root, 0);
+  }
+
+  return index;
+}
+
+/**
+ * Resolves a JSON-LD node (or `@id` stub) against an `@id` index with cycle protection.
+ */
+export function resolveJsonLdNode(
+  node: unknown,
+  idIndex?: ReadonlyMap<string, Record<string, unknown>>,
+  visitedIds?: Set<string>
+): Record<string, unknown> | null {
+  if (!isPlainRecord(node)) return null;
+
+  const rawId = node['@id'];
+  if (idIndex && typeof rawId === 'string') {
+    const id = rawId.trim();
+    if (id) {
+      if (visitedIds?.has(id)) return null;
+      const indexed = idIndex.get(id);
+      if (indexed && indexed !== node) {
+        const nodeKeyCount = Object.keys(node).length;
+        if (nodeKeyCount === 1) {
+          return indexed;
+        }
+        if (Object.keys(indexed).length > nodeKeyCount) {
+          return { ...indexed, ...node };
+        }
+      }
+    }
+  }
+
+  return node;
 }

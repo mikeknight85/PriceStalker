@@ -3,10 +3,12 @@ import { ExtractionCandidate } from '../../../../types/scraper';
 import { logger } from '../../../../utils/system/logger';
 import {
   JSONLD_MAX_DEPTH,
+  buildJsonLdIdIndex,
   hasSchemaType,
   isIgnoredSchemaNode,
   normalizeSchemaTypes,
   parseJsonLdScripts,
+  resolveJsonLdNode,
 } from '../jsonld-utils';
 
 const ORG_TYPES: ReadonlySet<string> = new Set([
@@ -26,28 +28,39 @@ const ORG_TYPES: ReadonlySet<string> = new Set([
   'autodealer',
 ]);
 
-function extractNamedEntity(val: unknown): string | null {
+function extractNamedEntity(
+  val: unknown,
+  idIndex?: ReadonlyMap<string, Record<string, unknown>>
+): string | null {
   if (!val) return null;
   if (typeof val === 'string') return val.trim() || null;
-  if (typeof val === 'object' && !Array.isArray(val)) {
-    const name = (val as Record<string, unknown>).name;
+  const resolved = resolveJsonLdNode(val, idIndex);
+  if (resolved) {
+    const name = resolved.name;
     if (typeof name === 'string' && name.trim()) return name.trim();
   }
   return null;
 }
 
-function collectOfferSellers(offersRaw: unknown, out: string[]): void {
+function collectOfferSellers(
+  offersRaw: unknown,
+  out: string[],
+  idIndex?: ReadonlyMap<string, Record<string, unknown>>,
+  visited: Set<object> = new Set()
+): void {
   const offers = Array.isArray(offersRaw) ? offersRaw : [offersRaw];
   for (const offer of offers) {
-    if (!offer || typeof offer !== 'object' || Array.isArray(offer)) continue;
-    const offerRec = offer as Record<string, unknown>;
-    const sellerName = extractNamedEntity(offerRec.seller);
+    const offerRec = resolveJsonLdNode(offer, idIndex);
+    if (!offerRec || visited.has(offerRec)) continue;
+    visited.add(offerRec);
+    const sellerName = extractNamedEntity(offerRec.seller, idIndex);
     if (sellerName) {
       out.push(sellerName);
     }
     if (offerRec.offers) {
-      collectOfferSellers(offerRec.offers, out);
+      collectOfferSellers(offerRec.offers, out, idIndex, visited);
     }
+    visited.delete(offerRec);
   }
 }
 
@@ -64,72 +77,91 @@ export function extractRetailerFromJsonLd($: CheerioAPI): { name: string | null;
     if (!firstName) firstName = value;
   };
 
-  const findIdentity = (obj: unknown, depth = 0) => {
+  const parsedDocs = parseJsonLdScripts($);
+  const idIndex = buildJsonLdIdIndex(parsedDocs);
+
+  const findIdentity = (obj: unknown, depth = 0, visited: Set<object> = new Set()) => {
     if (!obj || typeof obj !== 'object' || depth > JSONLD_MAX_DEPTH) return;
     if (Array.isArray(obj)) {
-      obj.forEach(item => findIdentity(item, depth + 1));
+      obj.forEach(item => findIdentity(item, depth + 1, visited));
       return;
     }
-    if (isIgnoredSchemaNode(obj)) return;
+    if (visited.has(obj)) return;
+    const record = resolveJsonLdNode(obj, idIndex);
+    if (!record || visited.has(record) || isIgnoredSchemaNode(record)) return;
 
-    const record = obj as Record<string, unknown>;
-    const types = normalizeSchemaTypes(record['@type']);
-    const isWebSite = types.includes('website');
-    const isOrg = types.some(t => ORG_TYPES.has(t));
+    visited.add(obj);
+    visited.add(record);
+    try {
+      const types = normalizeSchemaTypes(record['@type']);
+      const isWebSite = types.includes('website');
+      const isOrg = types.some(t => ORG_TYPES.has(t));
 
-    let name: string | null = null;
-    let method = 'json-ld';
+      let name: string | null = null;
+      let method = 'json-ld';
 
-    const publisherName = extractNamedEntity(record.publisher);
-    const authorName = extractNamedEntity(record.author);
-    const nodeName = typeof record.name === 'string' && record.name.trim() ? record.name.trim() : null;
+      const publisherName = extractNamedEntity(record.publisher, idIndex);
+      const authorName = extractNamedEntity(record.author, idIndex);
+      const nodeName = typeof record.name === 'string' && record.name.trim() ? record.name.trim() : null;
 
-    if (publisherName) {
-      name = publisherName;
-      method = 'json-ld (publisher)';
-    } else if (authorName && (isWebSite || isOrg)) {
-      name = authorName;
-      method = 'json-ld (author)';
-    } else if (isWebSite && nodeName) {
-      name = nodeName;
-      method = 'json-ld (website-name)';
-    } else if (isOrg && nodeName) {
-      name = nodeName;
-      method = 'json-ld (organization-name)';
-    }
-
-    if (name) {
-      pushCandidate(name, method, 0.95);
-    }
-
-    if (record['@graph']) {
-      findIdentity(record['@graph'], depth + 1);
-    }
-  };
-
-  const findSeller = (obj: unknown, depth = 0) => {
-    if (!obj || typeof obj !== 'object' || depth > JSONLD_MAX_DEPTH) return;
-    if (Array.isArray(obj)) {
-      obj.forEach(item => findSeller(item, depth + 1));
-      return;
-    }
-    if (isIgnoredSchemaNode(obj)) return;
-
-    const record = obj as Record<string, unknown>;
-    if (hasSchemaType(record, ['Product', 'ProductGroup']) && record.offers) {
-      const sellers: string[] = [];
-      collectOfferSellers(record.offers, sellers);
-      for (const sellerName of sellers) {
-        pushCandidate(sellerName, 'json-ld (seller)', 0.7);
+      if (publisherName) {
+        name = publisherName;
+        method = 'json-ld (publisher)';
+      } else if (authorName && (isWebSite || isOrg)) {
+        name = authorName;
+        method = 'json-ld (author)';
+      } else if (isWebSite && nodeName) {
+        name = nodeName;
+        method = 'json-ld (website-name)';
+      } else if (isOrg && nodeName) {
+        name = nodeName;
+        method = 'json-ld (organization-name)';
       }
-    }
 
-    if (record['@graph']) {
-      findSeller(record['@graph'], depth + 1);
+      if (name) {
+        pushCandidate(name, method, 0.95);
+      }
+
+      if (record['@graph']) {
+        findIdentity(record['@graph'], depth + 1, visited);
+      }
+    } finally {
+      visited.delete(obj);
+      visited.delete(record);
     }
   };
 
-  for (const data of parseJsonLdScripts($)) {
+  const findSeller = (obj: unknown, depth = 0, visited: Set<object> = new Set()) => {
+    if (!obj || typeof obj !== 'object' || depth > JSONLD_MAX_DEPTH) return;
+    if (Array.isArray(obj)) {
+      obj.forEach(item => findSeller(item, depth + 1, visited));
+      return;
+    }
+    if (visited.has(obj)) return;
+    const record = resolveJsonLdNode(obj, idIndex);
+    if (!record || visited.has(record) || isIgnoredSchemaNode(record)) return;
+
+    visited.add(obj);
+    visited.add(record);
+    try {
+      if (hasSchemaType(record, ['Product', 'ProductGroup']) && record.offers) {
+        const sellers: string[] = [];
+        collectOfferSellers(record.offers, sellers, idIndex);
+        for (const sellerName of sellers) {
+          pushCandidate(sellerName, 'json-ld (seller)', 0.7);
+        }
+      }
+
+      if (record['@graph']) {
+        findSeller(record['@graph'], depth + 1, visited);
+      }
+    } finally {
+      visited.delete(obj);
+      visited.delete(record);
+    }
+  };
+
+  for (const data of parsedDocs) {
     findIdentity(data);
     findSeller(data);
   }

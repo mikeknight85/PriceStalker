@@ -5,6 +5,7 @@ import { flagBlockedRetailer, restoreRetailerStatus } from '../retailer-maintena
 import { ScrapedProductWithVoting } from '../../../types/scraper';
 import { parseSelector } from '../core/selectors';
 import { findInJsonLd } from '../metadata/utils';
+import { resolveJsonLdNode } from '../extractors/jsonld-utils';
 
 /**
  * Whether persisting `use_browser_scraper` can possibly help.
@@ -266,18 +267,45 @@ export async function handleHeuristicAutoMapping(options: {
   let jsonldImageKey: string | null = null;
   let jsonldNameKey: string | null = null;
 
-  findInJsonLd($, 'Product', (obj) => {
-    const offers = obj.offers as Record<string, unknown> | Array<Record<string, unknown>> | undefined;
-    const firstOffer = Array.isArray(offers) ? offers[0] : offers;
-    if (obj.price || (firstOffer && typeof firstOffer === 'object' && 'price' in firstOffer && firstOffer.price)) {
-      jsonldPriceKey = offers && !Array.isArray(offers) && 'price' in offers && offers.price
-        ? 'offers.price'
-        : (Array.isArray(offers) ? 'offers[0].price' : 'price');
+  findInJsonLd($, ['ProductGroup', 'Product'], (obj, idIndex) => {
+    if (!jsonldPriceKey) {
+      const offersRaw = obj.offers;
+      if (Array.isArray(offersRaw)) {
+        const firstOffer = resolveJsonLdNode(offersRaw[0], idIndex);
+        if (firstOffer?.price !== undefined && firstOffer.price !== null) {
+          jsonldPriceKey = 'offers[0].price';
+        } else if (firstOffer?.lowPrice !== undefined && firstOffer.lowPrice !== null) {
+          jsonldPriceKey = 'offers[0].lowPrice';
+        }
+      } else if (offersRaw) {
+        const offerObj = resolveJsonLdNode(offersRaw, idIndex);
+        if (offerObj?.price !== undefined && offerObj.price !== null) {
+          jsonldPriceKey = 'offers.price';
+        } else if (offerObj?.lowPrice !== undefined && offerObj.lowPrice !== null) {
+          jsonldPriceKey = 'offers.lowPrice';
+        } else if (Array.isArray(offerObj?.offers)) {
+          const nested = resolveJsonLdNode(offerObj.offers[0], idIndex);
+          if (nested?.price !== undefined && nested.price !== null) {
+            jsonldPriceKey = 'offers.offers[0].price';
+          }
+        }
+      }
+
+      if (!jsonldPriceKey && obj.price !== undefined && obj.price !== null) {
+        jsonldPriceKey = 'price';
+      }
+
+      if (!jsonldPriceKey && Array.isArray(obj.hasVariant)) {
+        const firstVariant = resolveJsonLdNode(obj.hasVariant[0], idIndex);
+        if (firstVariant?.offers || firstVariant?.price) {
+          jsonldPriceKey = 'price';
+        }
+      }
     }
-    if (obj.image) {
+    if (!jsonldImageKey && obj.image) {
       jsonldImageKey = 'image';
     }
-    if (obj.name) {
+    if (!jsonldNameKey && obj.name) {
       jsonldNameKey = 'name';
     }
   });

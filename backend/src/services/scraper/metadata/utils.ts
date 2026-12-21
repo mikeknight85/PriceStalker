@@ -5,9 +5,11 @@ import { evaluateSelector } from '../core/engine';
 import {
   IGNORED_SCHEMA_KEYS,
   JSONLD_MAX_DEPTH,
+  buildJsonLdIdIndex,
   hasSchemaType,
   isIgnoredSchemaNode,
   parseJsonLdScripts,
+  resolveJsonLdNode,
 } from '../extractors/jsonld-utils';
 
 /**
@@ -41,19 +43,27 @@ export function extractMetaWithCandidates(
 export function findInJsonLd(
   $: CheerioAPI,
   type: string | ReadonlyArray<string>,
-  extractor: (obj: Record<string, unknown>) => void
+  extractor: (obj: Record<string, unknown>, idIndex: ReadonlyMap<string, Record<string, unknown>>) => void
 ) {
+  const parsedDocs = parseJsonLdScripts($);
+  const idIndex = buildJsonLdIdIndex(parsedDocs);
+  const visitedObjects = new WeakSet<object>();
+
   const walk = (obj: unknown, depth = 0) => {
     if (!obj || typeof obj !== 'object' || depth > JSONLD_MAX_DEPTH) return;
     if (Array.isArray(obj)) {
       obj.forEach(item => walk(item, depth + 1));
       return;
     }
-    if (isIgnoredSchemaNode(obj)) return;
+    if (visitedObjects.has(obj)) return;
+    const record = resolveJsonLdNode(obj, idIndex);
+    if (!record || visitedObjects.has(record) || isIgnoredSchemaNode(record)) return;
 
-    const record = obj as Record<string, unknown>;
+    visitedObjects.add(obj);
+    visitedObjects.add(record);
+
     if (hasSchemaType(record, type)) {
-      extractor(record);
+      extractor(record, idIndex);
     }
 
     if (record['@graph']) {
@@ -71,7 +81,7 @@ export function findInJsonLd(
     }
   };
 
-  for (const data of parseJsonLdScripts($)) {
+  for (const data of parsedDocs) {
     walk(data);
   }
 }

@@ -7,7 +7,7 @@ import { parseSelector } from '../extractors/metadata';
 import { extractByRegex } from '../extractors/price-extraction';
 import { resolveImageUrl } from './image-url';
 import { looksLikeRealImage, needsVerification } from './image-verify';
-import { resolveJsonLdPath } from '../extractors/jsonld-utils';
+import { resolveJsonLdNode, resolveJsonLdPath } from '../extractors/jsonld-utils';
 
 export interface ImageDimensions {
   width: number;
@@ -228,16 +228,16 @@ export async function extractProductImage(
   const settings = await settingsCache.getAISettings();
   const resolvedImageKey = domainConfig?.jsonld_image_key || settings?.jsonld_image_key || 'image';
 
-  findInJsonLd($, ['ProductGroup', 'Product'], (obj) => {
+  findInJsonLd($, ['ProductGroup', 'Product'], (obj, idIndex) => {
     const imgVal = resolveJsonLdPath(obj, resolvedImageKey);
 
     if (imgVal) {
       const imgEntries = Array.isArray(imgVal) ? imgVal : [imgVal];
       for (const entry of imgEntries) {
         let imageUrl: unknown = entry;
-        if (imageUrl && typeof imageUrl === 'object' && !Array.isArray(imageUrl)) {
-          const imgObj = imageUrl as Record<string, unknown>;
-          imageUrl = imgObj.contentUrl || imgObj.url || null;
+        const resolvedEntry = resolveJsonLdNode(entry, idIndex);
+        if (resolvedEntry) {
+          imageUrl = resolvedEntry.contentUrl || resolvedEntry.url || null;
         }
         if (typeof imageUrl === 'string') {
           // JSON-LD is the worst offender for directory-style and relative values.

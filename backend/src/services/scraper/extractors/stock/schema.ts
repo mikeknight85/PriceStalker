@@ -4,10 +4,14 @@ import { StockCandidate } from './index';
 import {
   IGNORED_SCHEMA_KEYS,
   JSONLD_MAX_DEPTH,
+  buildJsonLdIdIndex,
   hasSchemaType,
   isIgnoredSchemaNode,
   parseJsonLdScripts,
+  resolveJsonLdNode,
 } from '../jsonld-utils';
+import { selectMatchingVariantItem } from '../schema-variant';
+import { extractMicrodataAvailability } from '../microdata-utils';
 
 interface ExtractedOffer {
   value: StockStatus;
@@ -50,84 +54,45 @@ function parseAvailability(val: unknown): StockStatus | null {
     a === 'available' ||
     a.includes('onlineonly') ||
     a.endsWith('/instoreonly') ||
-    a.includes('instoreonly')
+    a.includes('instoreonly') ||
+    a.includes('madetoorder') ||
+    a.includes('made to order') ||
+    a.includes('made-to-order')
   ) {
     return 'in_stock';
   }
   return null;
 }
 
-function extractSeller(o: Record<string, unknown>): string | undefined {
+function extractSeller(
+  o: Record<string, unknown>,
+  idIndex?: ReadonlyMap<string, Record<string, unknown>>
+): string | undefined {
   if (!o || !o.seller) return undefined;
   if (typeof o.seller === 'string') return o.seller.trim().toLowerCase() || undefined;
-  if (typeof o.seller === 'object' && !Array.isArray(o.seller)) {
-    const sellerObj = o.seller as Record<string, unknown>;
-    if (sellerObj.name) return String(sellerObj.name).trim().toLowerCase() || undefined;
+  const sellerObj = resolveJsonLdNode(o.seller, idIndex);
+  if (sellerObj && sellerObj.name) {
+    return String(sellerObj.name).trim().toLowerCase() || undefined;
   }
   return undefined;
 }
 
-function normalizePathname(rawUrl: string, baseOrigin: string): string | null {
-  try {
-    const parsed = new URL(rawUrl, baseOrigin);
-    const trimmed = parsed.pathname.replace(/\/+$/, '') || '/';
-    return trimmed === '/' ? null : trimmed;
-  } catch {
-    return null;
-  }
-}
+function pushOfferCandidate(
+  offerObj: Record<string, unknown>,
+  jsonLdOffers: ExtractedOffer[],
+  idIndex: ReadonlyMap<string, Record<string, unknown>>,
+  seenOfferObjects: WeakSet<object>
+): void {
+  const resolvedOffer = resolveJsonLdNode(offerObj, idIndex);
+  if (!resolvedOffer) return;
+  if (seenOfferObjects.has(resolvedOffer)) return;
+  if (!resolvedOffer.availability) return;
 
-function matchesTargetUrl(
-  offerUrl: string | undefined,
-  offerSku: string | undefined,
-  targetUrl: string,
-  allowPathOnlyMatch: boolean
-): boolean {
-  try {
-    const target = new URL(targetUrl, 'https://dummy.base');
-    const targetVariant = target.searchParams.get('variant') || target.searchParams.get('sku') || target.searchParams.get('id');
-
-    if (offerSku && targetVariant && offerSku.toLowerCase() === targetVariant.toLowerCase()) {
-      return true;
-    }
-
-    if (offerUrl) {
-      const offer = new URL(offerUrl, target.origin);
-      const offerVariant = offer.searchParams.get('variant') || offer.searchParams.get('sku') || offer.searchParams.get('id');
-
-      if (targetVariant && offerVariant) {
-        return targetVariant.toLowerCase() === offerVariant.toLowerCase();
-      }
-
-      if (offer.pathname === target.pathname && offer.search && offer.search === target.search) {
-        return true;
-      }
-
-      if (allowPathOnlyMatch && !targetVariant && !offerVariant) {
-        const normOfferPath = offer.pathname.replace(/\/+$/, '') || '/';
-        const normTargetPath = target.pathname.replace(/\/+$/, '') || '/';
-        if (normOfferPath !== '/' && normOfferPath === normTargetPath && offer.search === target.search) {
-          return true;
-        }
-      }
-    }
-  } catch {
-    if (offerSku && targetUrl.toLowerCase().includes(offerSku.toLowerCase())) {
-      return true;
-    }
-    if (offerUrl && (targetUrl.includes(offerUrl) || offerUrl.includes(targetUrl))) {
-      return true;
-    }
-  }
-  return false;
-}
-
-function pushOfferCandidate(offerObj: Record<string, unknown>, jsonLdOffers: ExtractedOffer[]): void {
-  if (!offerObj.availability) return;
-  const status = parseAvailability(offerObj.availability);
+  const status = parseAvailability(resolvedOffer.availability);
   if (!status) return;
 
-  const seller = extractSeller(offerObj);
+  seenOfferObjects.add(resolvedOffer);
+  const seller = extractSeller(resolvedOffer, idIndex);
   /*
    * `itemCondition` is deliberately not a variant indicator. It appears on
    * practically every marketplace offer -- NewCondition, UsedCondition,
@@ -142,16 +107,16 @@ function pushOfferCandidate(offerObj: Record<string, unknown>, jsonLdOffers: Ext
    * `sku` and the `variant=`/`sku=` URL markers are the real signals.
    */
   const hasVariantIndicator = Boolean(
-    offerObj.sku ||
-    (typeof offerObj.url === 'string' && (offerObj.url.includes('variant=') || offerObj.url.includes('sku=')))
+    resolvedOffer.sku ||
+    (typeof resolvedOffer.url === 'string' && (resolvedOffer.url.includes('variant=') || resolvedOffer.url.includes('sku=')))
   );
   jsonLdOffers.push({
     value: status,
-    url: typeof offerObj.url === 'string' ? offerObj.url : undefined,
-    sku: typeof offerObj.sku === 'string' || typeof offerObj.sku === 'number' ? String(offerObj.sku) : undefined,
+    url: typeof resolvedOffer.url === 'string' ? resolvedOffer.url : undefined,
+    sku: typeof resolvedOffer.sku === 'string' || typeof resolvedOffer.sku === 'number' ? String(resolvedOffer.sku) : undefined,
     seller,
     hasVariantIndicator,
-    context: String(offerObj.availability)
+    context: String(resolvedOffer.availability)
   });
 }
 
@@ -161,9 +126,8 @@ function pushOfferCandidate(offerObj: Record<string, unknown>, jsonLdOffers: Ext
 export function checkSchemaStock($: CheerioAPI, targetUrl?: string): StockCandidate[] {
   const candidates: StockCandidate[] = [];
 
-  // itemprop availability Check
-  const availEl = $('[itemprop="availability"]').first();
-  const availability = (availEl.attr('content') || availEl.attr('href') || availEl.text() || '').trim();
+  // itemprop availability Check (scoped away from related/review containers)
+  const availability = extractMicrodataAvailability($, parseAvailability);
   if (availability) {
     const schemaStatus = parseAvailability(availability);
     if (schemaStatus) {
@@ -187,68 +151,124 @@ export function checkSchemaStock($: CheerioAPI, targetUrl?: string): StockCandid
 
   // JSON-LD Availability Check
   const jsonLdOffers: ExtractedOffer[] = [];
+  const parsedDocs = parseJsonLdScripts($);
+  const idIndex = buildJsonLdIdIndex(parsedDocs);
+  const seenOfferObjects = new WeakSet<object>();
 
   /**
    * Depth-limited so a deeply nested graph loses only what is below the
    * limit, rather than everything (issue #166).
    */
-  const walk = (obj: unknown, depth = 0) => {
+  const walk = (
+    obj: unknown,
+    depth = 0,
+    visitedIds: Set<string> = new Set(),
+    visitedRefs: Set<object> = new Set()
+  ) => {
     if (!obj || typeof obj !== 'object' || depth > JSONLD_MAX_DEPTH) return;
 
     if (Array.isArray(obj)) {
-      obj.forEach(n => walk(n, depth + 1));
+      obj.forEach(n => walk(n, depth + 1, visitedIds, visitedRefs));
       return;
     }
 
-    if (isIgnoredSchemaNode(obj)) return;
+    if (visitedRefs.has(obj)) return;
 
-    const record = obj as Record<string, unknown>;
+    const record = resolveJsonLdNode(obj, idIndex, visitedIds);
+    if (!record || visitedRefs.has(record) || isIgnoredSchemaNode(record)) return;
 
-    if (record.offers) {
-      const offersList = Array.isArray(record.offers) ? record.offers : [record.offers];
-      for (const o of offersList) {
-        if (!o || typeof o !== 'object' || Array.isArray(o)) continue;
-        const offerRec = o as Record<string, unknown>;
-        pushOfferCandidate(offerRec, jsonLdOffers);
+    const nodeId = typeof record['@id'] === 'string' ? record['@id'].trim() : '';
+    if (nodeId && visitedIds.has(nodeId)) return;
 
-        /*
-         * An AggregateOffer holds the real Offer entries in its own
-         * `offers` array and usually carries no `availability` itself, so
-         * the loop above finds nothing in it. The `key !== 'offers'` skip
-         * further down then stops the walker ever reaching them, which
-         * lost every candidate for the commonest multi-offer shape there
-         * is -- `Product > AggregateOffer > offers[]`, what any site
-         * showing a price range or a seller list emits.
-         *
-         * Descending here rather than relaxing that skip keeps its intent:
-         * offers already processed on the parent are still not re-walked.
-         */
-        if (offerRec.offers) {
-          walk(offerRec, depth + 1);
+    visitedRefs.add(obj);
+    visitedRefs.add(record);
+    if (nodeId) visitedIds.add(nodeId);
+
+    try {
+      if (record.offers) {
+        const offersList = Array.isArray(record.offers) ? record.offers : [record.offers];
+        for (const o of offersList) {
+          const offerRec = resolveJsonLdNode(o, idIndex, visitedIds);
+          if (!offerRec) continue;
+          pushOfferCandidate(offerRec, jsonLdOffers, idIndex, seenOfferObjects);
+
+          /*
+           * An AggregateOffer holds the real Offer entries in its own
+           * `offers` array and usually carries no `availability` itself, so
+           * the loop above finds nothing in it. The `key !== 'offers'` skip
+           * further down then stops the walker ever reaching them, which
+           * lost every candidate for the commonest multi-offer shape there
+           * is -- `Product > AggregateOffer > offers[]`, what any site
+           * showing a price range or a seller list emits.
+           *
+           * Descending here rather than relaxing that skip keeps its intent:
+           * offers already processed on the parent are still not re-walked.
+           */
+          if (offerRec.offers) {
+            walk(offerRec, depth + 1, visitedIds, visitedRefs);
+          } else if (
+            hasSchemaType(offerRec, 'AggregateOffer') &&
+            !offerRec.availability &&
+            offerRec.offerCount !== undefined &&
+            offerRec.offerCount !== null &&
+            String(offerRec.offerCount).trim() !== '' &&
+            Number(offerRec.offerCount) === 0 &&
+            !seenOfferObjects.has(offerRec)
+          ) {
+            seenOfferObjects.add(offerRec);
+            jsonLdOffers.push({
+              value: 'out_of_stock',
+              url: typeof offerRec.url === 'string' ? offerRec.url : undefined,
+              seller: extractSeller(offerRec, idIndex),
+              hasVariantIndicator: false,
+              context: 'AggregateOffer.offerCount=0',
+            });
+          }
         }
+      } else if (hasSchemaType(record, 'Offer')) {
+        pushOfferCandidate(record, jsonLdOffers, idIndex, seenOfferObjects);
+      } else if (
+        hasSchemaType(record, 'AggregateOffer') &&
+        !record.availability &&
+        record.offerCount !== undefined &&
+        record.offerCount !== null &&
+        String(record.offerCount).trim() !== '' &&
+        Number(record.offerCount) === 0 &&
+        !seenOfferObjects.has(record)
+      ) {
+        seenOfferObjects.add(record);
+        jsonLdOffers.push({
+          value: 'out_of_stock',
+          url: typeof record.url === 'string' ? record.url : undefined,
+          seller: extractSeller(record, idIndex),
+          hasVariantIndicator: false,
+          context: 'AggregateOffer.offerCount=0',
+        });
       }
-    } else if (hasSchemaType(record, 'Offer')) {
-      pushOfferCandidate(record, jsonLdOffers);
-    }
 
-    if (record['@graph']) {
-      if (Array.isArray(record['@graph'])) {
-        record['@graph'].forEach(n => walk(n, depth + 1));
+      if (record['@graph']) {
+        if (Array.isArray(record['@graph'])) {
+          record['@graph'].forEach(n => walk(n, depth + 1, visitedIds, visitedRefs));
+        } else {
+          walk(record['@graph'], depth + 1, visitedIds, visitedRefs);
+        }
       } else {
-        walk(record['@graph'], depth + 1);
-      }
-    } else {
-      for (const [key, val] of Object.entries(record)) {
-        // Skip descending into offers if we already processed them on the parent object,
-        // and skip non-product noise containers.
-        if (key !== 'offers' && !IGNORED_SCHEMA_KEYS.has(key)) {
-          walk(val, depth + 1);
+        for (const [key, val] of Object.entries(record)) {
+          // Skip descending into offers if we already processed them on the parent object,
+          // and skip non-product noise containers.
+          if (key !== 'offers' && !IGNORED_SCHEMA_KEYS.has(key)) {
+            walk(val, depth + 1, visitedIds, visitedRefs);
+          }
         }
       }
+    } finally {
+      visitedRefs.delete(obj);
+      visitedRefs.delete(record);
+      if (nodeId) visitedIds.delete(nodeId);
     }
   };
 
-  for (const data of parseJsonLdScripts($)) {
+  for (const data of parsedDocs) {
     walk(data);
   }
 
@@ -258,22 +278,7 @@ export function checkSchemaStock($: CheerioAPI, targetUrl?: string): StockCandid
 
     if (jsonLdOffers.length > 1) {
       // 1. If targetUrl is provided, prefer the offer/variant explicitly matching the tracked listing
-      let matchedByUrl: ExtractedOffer | undefined;
-      if (targetUrl) {
-        let baseOrigin = 'https://dummy.base';
-        try {
-          baseOrigin = new URL(targetUrl, baseOrigin).origin;
-        } catch {
-          // Keep dummy origin
-        }
-        const distinctOfferPaths = new Set(
-          jsonLdOffers
-            .map(o => (o.url ? normalizePathname(o.url, baseOrigin) : null))
-            .filter((p): p is string => Boolean(p))
-        );
-        const allowPathOnlyMatch = distinctOfferPaths.size > 1;
-        matchedByUrl = jsonLdOffers.find(o => matchesTargetUrl(o.url, o.sku, targetUrl, allowPathOnlyMatch));
-      }
+      const matchedByUrl = selectMatchingVariantItem(jsonLdOffers, targetUrl);
 
       if (matchedByUrl) {
         resolvedOffer = matchedByUrl;

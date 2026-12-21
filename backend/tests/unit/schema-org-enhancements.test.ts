@@ -1,6 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import * as cheerio from 'cheerio';
 import { extractJsonLdCandidates } from '../../src/services/scraper/extractors/price-extraction';
+import { extractMicrodataPriceCandidates } from '../../src/services/scraper/extractors/microdata-utils';
+import { findPriceConsensus } from '../../src/services/scraper/arbitrators/consensus';
+import { runConsensusPhase } from '../../src/services/scraper/orchestration/consensus';
 import { denoiseDomForExtraction } from '../../src/services/scraper/extractors/dom-denoiser';
 import { checkSchemaStock } from '../../src/services/scraper/extractors/stock/schema';
 import { extractRetailerFromJsonLd } from '../../src/services/scraper/extractors/retailer/jsonld';
@@ -396,6 +399,366 @@ describe('Schema.org easy wins', () => {
       });
 
       expect(res.html).toContain('ProductGroup');
+    });
+  });
+
+  describe('@graph @id reference resolution', () => {
+    it('resolves @id-linked offers, sellers, publishers, and ImageObject across @graph without duplicating stock offers', async () => {
+      const html = `
+        <html>
+          <head>
+            <script type="application/ld+json">
+            {
+              "@context": "https://schema.org",
+              "@graph": [
+                {
+                  "@type": "WebSite",
+                  "publisher": { "@id": "#org" }
+                },
+                {
+                  "@type": "Organization",
+                  "@id": "#org",
+                  "name": "Example Shop"
+                },
+                {
+                  "@type": "ImageObject",
+                  "@id": "#primaryimage",
+                  "url": "https://cdn.example.com/linked-hero.jpg"
+                },
+                {
+                  "@type": "Product",
+                  "name": "Linked Laptop",
+                  "image": { "@id": "#primaryimage" },
+                  "offers": [{ "@id": "#offer-1" }]
+                },
+                {
+                  "@type": "Offer",
+                  "@id": "#offer-1",
+                  "price": "899.00",
+                  "priceCurrency": "USD",
+                  "availability": "https://schema.org/OutOfStock",
+                  "seller": { "@id": "#org" }
+                }
+              ]
+            }
+            </script>
+          </head>
+          <body></body>
+        </html>
+      `;
+      const $ = cheerio.load(html);
+
+      const prices = extractJsonLdCandidates($);
+      expect(prices).toEqual([
+        { price: 899, currency: 'USD', method: 'json-ld', confidence: 0.95 },
+      ]);
+
+      const stock = checkSchemaStock($);
+      expect(stock).toHaveLength(1);
+      expect(stock[0].value).toBe('out_of_stock');
+
+      const retailer = extractRetailerFromJsonLd($);
+      expect(retailer.name).toBe('Example Shop');
+      expect(retailer.candidates.some(c => c.method === 'json-ld (seller)' && c.value === 'Example Shop')).toBe(true);
+
+      const imgResult = { imageCandidates: [] } as unknown as ScrapedProductWithVoting;
+      await extractProductImage(
+        $,
+        { domain: 'example.com' } as unknown as RetailerConfig,
+        [],
+        imgResult,
+        'https://example.com/laptop'
+      );
+      expect(imgResult.imageUrl).toBe('https://cdn.example.com/linked-hero.jpg');
+    });
+
+    it('handles circular @id references safely without infinite recursion', () => {
+      const html = `
+        <script type="application/ld+json">
+        {
+          "@context": "https://schema.org",
+          "@graph": [
+            { "@id": "#a", "@type": "Product", "offers": { "@id": "#b" } },
+            { "@id": "#b", "@type": "Offer", "price": "49.00", "priceCurrency": "USD", "availability": "https://schema.org/InStock", "itemOffered": { "@id": "#a" } }
+          ]
+        }
+        </script>
+      `;
+      const $ = cheerio.load(html);
+      expect(extractJsonLdCandidates($)).toEqual([
+        { price: 49, currency: 'USD', method: 'json-ld', confidence: 0.95 },
+      ]);
+      expect(checkSchemaStock($)[0].value).toBe('in_stock');
+    });
+  });
+
+  describe('SalePrice priceSpecification & validity windows', () => {
+    it('prefers active SalePrice over regular Offer.price and emits regular price as original-price', () => {
+      const html = `
+        <script type="application/ld+json">
+        {
+          "@context": "https://schema.org",
+          "@type": "Product",
+          "offers": {
+            "@type": "Offer",
+            "price": "199.99",
+            "priceCurrency": "USD",
+            "priceSpecification": [
+              {
+                "@type": "UnitPriceSpecification",
+                "price": "149.99",
+                "priceType": "https://schema.org/SalePrice",
+                "validThrough": "2099-12-31"
+              }
+            ]
+          }
+        }
+        </script>
+      `;
+      const $ = cheerio.load(html);
+      const candidates = extractJsonLdCandidates($);
+      expect(candidates).toEqual([
+        { price: 149.99, currency: 'USD', method: 'json-ld', confidence: 0.95 },
+        { price: 199.99, currency: 'USD', method: 'original-price', confidence: 0.95 },
+      ]);
+    });
+
+    it('ignores expired SalePrice validThrough (ISO and YYYY-MM-DD) and future validFrom so regular price wins', () => {
+      const html = `
+        <script type="application/ld+json">
+        {
+          "@context": "https://schema.org",
+          "@type": "Product",
+          "offers": {
+            "@type": "Offer",
+            "price": "199.99",
+            "priceCurrency": "USD",
+            "priceSpecification": [
+              {
+                "@type": "UnitPriceSpecification",
+                "price": "99.99",
+                "priceType": "https://schema.org/SalePrice",
+                "validThrough": "2020-01-01"
+              },
+              {
+                "@type": "UnitPriceSpecification",
+                "price": "89.99",
+                "priceType": "https://schema.org/SalePrice",
+                "validThrough": "2020-01-01T00:00:00Z"
+              },
+              {
+                "@type": "UnitPriceSpecification",
+                "price": "79.99",
+                "priceType": "https://schema.org/SalePrice",
+                "validFrom": "2099-01-01"
+              }
+            ]
+          }
+        }
+        </script>
+      `;
+      const $ = cheerio.load(html);
+      const candidates = extractJsonLdCandidates($);
+      expect(candidates).toEqual([
+        { price: 199.99, currency: 'USD', method: 'json-ld', confidence: 0.95 },
+      ]);
+    });
+
+    it('keeps date-only validThrough active through the end of today UTC', () => {
+      const todayUtc = new Date().toISOString().slice(0, 10);
+      const html = `
+        <script type="application/ld+json">
+        {
+          "@context": "https://schema.org",
+          "@type": "Product",
+          "offers": {
+            "@type": "Offer",
+            "price": "120.00",
+            "priceCurrency": "USD",
+            "priceSpecification": {
+              "@type": "UnitPriceSpecification",
+              "price": "95.00",
+              "priceType": "https://schema.org/SalePrice",
+              "validThrough": "${todayUtc}"
+            }
+          }
+        }
+        </script>
+      `;
+      const $ = cheerio.load(html);
+      const candidates = extractJsonLdCandidates($);
+      expect(candidates).toEqual([
+        { price: 95, currency: 'USD', method: 'json-ld', confidence: 0.95 },
+        { price: 120, currency: 'USD', method: 'original-price', confidence: 0.95 },
+      ]);
+    });
+  });
+
+  describe('Variant-aware JSON-LD price selection', () => {
+    it('selects only the matching ProductGroup.hasVariant price for targetUrl (including @id links)', () => {
+      const html = `
+        <script type="application/ld+json">
+        {
+          "@context": "https://schema.org",
+          "@graph": [
+            {
+              "@type": "ProductGroup",
+              "name": "Trail Shoe",
+              "hasVariant": [{ "@id": "#v-blk" }, { "@id": "#v-wht" }]
+            },
+            {
+              "@type": "Product",
+              "@id": "#v-blk",
+              "sku": "SHOE-BLK",
+              "url": "https://shop.example.com/shoe?variant=blk",
+              "offers": { "@type": "Offer", "price": "110.00", "priceCurrency": "USD" }
+            },
+            {
+              "@type": "Product",
+              "@id": "#v-wht",
+              "sku": "SHOE-WHT",
+              "url": "https://shop.example.com/shoe?variant=wht",
+              "offers": { "@type": "Offer", "price": "135.00", "priceCurrency": "USD" }
+            }
+          ]
+        }
+        </script>
+      `;
+      const $ = cheerio.load(html);
+      const matched = extractJsonLdCandidates($, undefined, 'price', undefined, 'https://shop.example.com/shoe?variant=wht');
+      expect(matched).toEqual([
+        { price: 135, currency: 'USD', method: 'json-ld', confidence: 0.95 },
+      ]);
+
+      const unmatched = extractJsonLdCandidates($, undefined, 'price', undefined, 'https://shop.example.com/shoe');
+      expect(unmatched).toHaveLength(2);
+    });
+
+    it('selects only the matching Offer in offers[] by distinct pathname without collapsing identical marketplace paths', () => {
+      const variantHtml = `
+        <script type="application/ld+json">
+        {
+          "@type": "Product",
+          "offers": [
+            { "@type": "Offer", "url": "/p/shirt-small", "price": "20.00", "priceCurrency": "USD" },
+            { "@type": "Offer", "url": "/p/shirt-large", "price": "25.00", "priceCurrency": "USD" }
+          ]
+        }
+        </script>
+      `;
+      const $v = cheerio.load(variantHtml);
+      expect(extractJsonLdCandidates($v, undefined, 'price', undefined, 'https://shop.example.com/p/shirt-large')).toEqual([
+        { price: 25, currency: 'USD', method: 'json-ld', confidence: 0.95 },
+      ]);
+
+      const marketplaceHtml = `
+        <script type="application/ld+json">
+        {
+          "@type": "Product",
+          "offers": [
+            { "@type": "Offer", "url": "/p/shirt", "price": "20.00", "priceCurrency": "USD", "seller": { "name": "Seller A" } },
+            { "@type": "Offer", "url": "/p/shirt", "price": "25.00", "priceCurrency": "USD", "seller": { "name": "Seller B" } }
+          ]
+        }
+        </script>
+      `;
+      const $m = cheerio.load(marketplaceHtml);
+      expect(extractJsonLdCandidates($m, undefined, 'price', undefined, 'https://shop.example.com/p/shirt')).toHaveLength(2);
+    });
+  });
+
+  describe('Scoped Schema.org Microdata extraction & consensus/OOS integration', () => {
+    it('extracts scoped Product/Offer microdata price+currency and ignores related/review/unscoped microdata', () => {
+      const html = `
+        <div>
+          <span itemprop="price" content="999.00">999.00</span>
+          <div itemprop="isRelatedTo" itemscope itemtype="https://schema.org/Product">
+            <span itemprop="price" content="19.00">$19.00</span>
+            <meta itemprop="priceCurrency" content="USD" />
+            <link itemprop="availability" href="https://schema.org/InStock" />
+          </div>
+          <div itemscope itemtype="https://schema.org/Product">
+            <span itemprop="name">Main Widget</span>
+            <div itemprop="offers" itemscope itemtype="https://schema.org/Offer">
+              <meta itemprop="priceCurrency" content="EUR" />
+              <span itemprop="price" content="249.50">249,50 €</span>
+              <link itemprop="availability" href="https://schema.org/OutOfStock" />
+            </div>
+          </div>
+        </div>
+      `;
+      const $ = cheerio.load(html);
+
+      const microdata = extractMicrodataPriceCandidates($, 'USD', 'de-DE');
+      expect(microdata).toEqual([
+        { price: 249.5, currency: 'EUR', method: 'schema-microdata', confidence: 0.9 },
+      ]);
+
+      const stock = checkSchemaStock($);
+      expect(stock[0].value).toBe('out_of_stock');
+    });
+
+    it('ranks schema-microdata (1.5) below custom-css (2.5) and json-ld (2.0), above generic-css (0.2), and nullifies when OOS & uncorroborated', async () => {
+      const consensusVsJsonLd = findPriceConsensus([
+        { price: 100, currency: 'USD', method: 'schema-microdata', confidence: 0.9 },
+        { price: 120, currency: 'USD', method: 'json-ld', confidence: 0.95 },
+      ]);
+      expect(consensusVsJsonLd.price?.price).toBe(120);
+
+      const consensusVsGeneric = findPriceConsensus([
+        { price: 100, currency: 'USD', method: 'schema-microdata', confidence: 0.9 },
+        { price: 50, currency: 'USD', method: 'generic-css', confidence: 0.6 },
+      ]);
+      expect(consensusVsGeneric.price?.price).toBe(100);
+      expect(consensusVsGeneric.hasConsensus).toBe(true);
+
+      const oosResult: ScrapedProductWithVoting = {
+        name: 'Widget',
+        price: null,
+        imageUrl: null,
+        url: 'https://example.com/widget',
+        stockStatus: 'out_of_stock',
+        aiStatus: null,
+        priceCandidates: [{ price: 100, currency: 'USD', method: 'schema-microdata', confidence: 0.9 }],
+        needsReview: false,
+      };
+      await runConsensusPhase(
+        {
+          allCandidates: oosResult.priceCandidates,
+          $: cheerio.load('<div></div>'),
+          url: oosResult.url,
+          extractionSteps: [],
+        },
+        oosResult
+      );
+      expect(oosResult.price).toBeNull();
+      expect(oosResult.needsReview).toBe(true);
+      expect(oosResult.reviewReason).toBe('oos_guardrail');
+    });
+  });
+
+  describe('MadeToOrder & AggregateOffer.offerCount stock edge cases', () => {
+    it('maps MadeToOrder to in_stock and AggregateOffer with offerCount=0 to out_of_stock when no child offers exist', () => {
+      const madeToOrderHtml = `
+        <script type="application/ld+json">
+        { "@type": "Product", "offers": { "@type": "Offer", "availability": "https://schema.org/MadeToOrder" } }
+        </script>
+      `;
+      expect(checkSchemaStock(cheerio.load(madeToOrderHtml))[0].value).toBe('in_stock');
+
+      const zeroOffersHtml = `
+        <script type="application/ld+json">
+        { "@type": "Product", "offers": { "@type": "AggregateOffer", "offerCount": 0, "lowPrice": "49.00" } }
+        </script>
+      `;
+      expect(checkSchemaStock(cheerio.load(zeroOffersHtml))[0].value).toBe('out_of_stock');
+
+      const explicitAvailHtml = `
+        <script type="application/ld+json">
+        { "@type": "Product", "offers": { "@type": "AggregateOffer", "offerCount": 0, "availability": "https://schema.org/InStock" } }
+        </script>
+      `;
+      expect(checkSchemaStock(cheerio.load(explicitAvailHtml))[0].value).toBe('in_stock');
     });
   });
 });
