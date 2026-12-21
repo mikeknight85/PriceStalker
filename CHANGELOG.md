@@ -7,7 +7,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Logging signal-to-noise, correlation, and Log Viewer UX:**
+  - HTTP `4xx`/`5xx` logs now carry structured error context (`error`, `requestId`,
+    `retailer_domain`, `product_id`, scrubbed `body`, and `stack` on `5xx`) in
+    `details` and append a concise error summary to the message; `5xx` responses
+    are logged at `ERROR`, and expected unauthenticated/disabled OIDC probes are
+    logged at `DEBUG`.
+  - Requests and scrapes now propagate a shared `requestId` via
+    `AsyncLocalStorage`, automatically attached to correlated log entries.
+  - High-volume operational chatter (`Settings Listener` cache clears, unchanged
+    `auto-config` upserts, routine `Axios`/`Remote` fetch successes, `HTML Prep`
+    stats, and intermediate `withRetry` attempts) was demoted to `DEBUG` or skipped
+    when nothing changed, and repeated transient product-availability `WARN` logs
+    are throttled to milestone streaks.
+  - Slow-query `WARN` logs now keep a short query label in `message` while placing
+    the full parameterized SQL and latency in `details`.
+  - Admin -> Logs now separates **System Events** from **Scrape & Extraction**
+    logs (with an **All Logs** view), supports searching inside `details`, a
+    **Problems (Errors & Warnings)** filter, **Related Events** (`requestId`)
+    correlation, in-place domain/product filters, clean Process Flow rendering
+    without raw HTML tags, dedicated SQL display, hiding empty `View` actions,
+    and fixed-layout responsive table wrapping without horizontal overflow.
+
 ### Fixed
+
+- Scrape failures during product discovery (`bot_challenge`, `page_unavailable`,
+  `auto_map_rejected`, `browser_scraper_failed`, `no_price_found`) now return HTTP
+  `400` with their actionable error message instead of falling through to
+  `500 Failed to add product`.
+- Persistent bot challenges, failed extractions, browser-scraper failures,
+  non-Chromium UA mismatch warnings, and AI failures now log at appropriate
+  severities with `retailer_domain` and `product_url` context.
 
 - A retailer's own price rule now outranks the page's JSON-LD price (#308,
   finding 1). The weighted fallback is documented as "Custom CSS > JSON-LD >

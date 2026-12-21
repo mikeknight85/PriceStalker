@@ -7,9 +7,10 @@ export interface RetryOptions {
   maxDelay?: number;
   factor?: number;
   retryCondition?: (error: any) => boolean;
+  logDetails?: Record<string, unknown>;
 }
 
-const DEFAULT_OPTIONS: Required<RetryOptions> = {
+const DEFAULT_OPTIONS: Required<Omit<RetryOptions, 'logDetails'>> = {
   maxRetries: 2,
   initialDelay: 1000,
   maxDelay: 30000,
@@ -68,9 +69,10 @@ export async function withRetry<T>(
       const errorMsg = error.response?.data?.error?.message || error.message || 'Unknown error';
       const status = error.response?.status ? ` (${error.response.status})` : '';
       
-      logger.warn(
+      logger.debug(
         `${category} | ${context} | Attempt ${attempt} failed${status}: ${errorMsg}. Retrying in ${currentDelay}ms...`,
-        category
+        category,
+        options.logDetails
       );
 
       await new Promise(resolve => setTimeout(resolve, currentDelay));

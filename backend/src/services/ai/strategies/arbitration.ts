@@ -31,7 +31,7 @@ export async function tryAIArbitration(
     const additionalSelectors = candidates.map(c => c.selector).filter((s): s is string => !!s);
     const rawHtmlSize = html.length;
     const preparedHtml = await prepareHtmlForAI(html, url, additionalSelectors);
-    logger.info(`AI | HTML Prep | Arbitration | Raw: ${rawHtmlSize} chars → Pruned: ${preparedHtml.length} chars (${Math.round((1 - preparedHtml.length / rawHtmlSize) * 100)}% reduction)`, 'AI', { product_id: productId });
+    logger.debug(`AI | HTML Prep | Arbitration | Raw: ${rawHtmlSize} chars → Pruned: ${preparedHtml.length} chars (${Math.round((1 - preparedHtml.length / rawHtmlSize) * 100)}% reduction)`, 'AI', { product_id: productId });
     const prompt = ARBITRATION_PROMPT.replace('$CANDIDATES$', candidatesList) + preparedHtml;
 
     const response = await provider.generate(prompt, { 
@@ -42,7 +42,9 @@ export async function tryAIArbitration(
 
     return parseArbitrationResponse(response.text, candidates, productId);
   } catch (error) {
-    logger.error(`AI | Arbitrate Failed | ${url}`, 'AI', { product_id: productId, error });
+    let retailer_domain: string | undefined;
+    try { retailer_domain = new URL(url).hostname.replace(/^www\./, ''); } catch { /* ignore */ }
+    logger.error(`AI | Arbitrate Failed | ${url}`, 'AI', { product_id: productId, retailer_domain, product_url: url, error });
     return null;
   }
 }

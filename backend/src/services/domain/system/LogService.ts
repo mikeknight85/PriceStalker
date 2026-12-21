@@ -1,16 +1,31 @@
 import { systemLogRepository } from '../../../models';
+import type { LogScope } from './repositories/system-log.repository';
 
 export class LogService {
   /**
    * Get system logs with filters
    */
-  async getLogs(params: { page?: number; limit?: number; level?: string; context?: string; search?: string }) {
+  async getLogs(params: {
+    page?: number;
+    limit?: number;
+    level?: string;
+    context?: string;
+    search?: string;
+    requestId?: string;
+    domain?: string;
+    productId?: number;
+    scope?: LogScope;
+  }) {
     return await systemLogRepository.findAll({
       page: params.page || 1,
       limit: params.limit || 30,
       level: params.level,
       context: params.context,
-      search: params.search
+      search: params.search,
+      ...(params.requestId ? { requestId: params.requestId } : {}),
+      ...(params.domain ? { domain: params.domain } : {}),
+      ...(params.productId !== undefined ? { productId: params.productId } : {}),
+      ...(params.scope ? { scope: params.scope } : {}),
     });
   }
 
@@ -24,7 +39,7 @@ export class LogService {
   /**
    * Clear logs based on filters
    */
-  async clearLogs(filters: { level?: string; context?: string }) {
+  async clearLogs(filters: { level?: string; context?: string; scope?: LogScope }) {
     return await systemLogRepository.clearAll(filters);
   }
 

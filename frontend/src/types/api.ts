@@ -458,6 +458,15 @@ export interface SystemLogDetails {
   };
   product_id?: number;
   retailer_domain?: string;
+  domain?: string;
+  requestId?: string;
+  product_url?: string;
+  url?: string;
+  sql?: string;
+  latency_ms?: number;
+  status?: number;
+  method?: string;
+  path?: string;
   trace?: string[];
   steps?: string[];
   error?: unknown;
