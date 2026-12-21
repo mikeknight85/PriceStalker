@@ -298,6 +298,93 @@ export interface RetailerConfig {
   forceNameRemoval?: boolean;
   skip_denoising?: boolean;
   ai_selectors?: { price?: string[]; image?: string[] } | null;
+  selector_metadata?: { selectors?: Record<string, SelectorHealthStats> } | null;
+}
+
+export type SelectorDiagnosticCategory =
+  | 'price'
+  | 'deal-price'
+  | 'member-price'
+  | 'original-price'
+  | 'pre-order-price'
+  | 'name'
+  | 'retailer'
+  | 'image'
+  | 'stock'
+  | 'exclusion';
+
+export type SelectorDiagnosticStatus =
+  | 'winner'
+  | 'matched'
+  | 'parse_failed'
+  | 'pruned'
+  | 'no_match'
+  | 'invalid';
+
+export type SelectorTier = 'retailer' | 'default' | 'override' | 'json-ld';
+
+export interface SelectorHealthStats {
+  match_count: number;
+  consecutive_failures: number;
+  last_matched_at: string | null;
+}
+
+export interface SelectorDiagnosticEntry {
+  category: SelectorDiagnosticCategory;
+  selector: string;
+  tier: SelectorTier;
+  status: SelectorDiagnosticStatus;
+  rawMatchCount: number;
+  denoisedMatchCount: number;
+  sampleValues: string[];
+  parsedValues?: string[];
+  reason?: string;
+  health?: SelectorHealthStats;
+}
+
+export interface SingleSelectorEvalResult {
+  selector: string;
+  engine: string;
+  method: string;
+  rawMatchCount: number;
+  denoisedMatchCount: number;
+  prunedReason?: string;
+  error: string | null;
+  matches: Array<{
+    value: string | null;
+    status?: string | null;
+    parsedPrice?: { price: number; currency: string } | null;
+  }>;
+}
+
+export interface DebugExtractResponse {
+  name: string | null;
+  retailerName?: string | null;
+  price: { price: number; currency: string } | null;
+  memberPrice?: { price: number; currency: string } | null;
+  originalPrice?: { price: number; currency: string } | null;
+  imageUrl: string | null;
+  url: string;
+  stockStatus: StockStatus;
+  aiStatus: AIStatus;
+  html?: string;
+  priceCandidates: PriceCandidate[];
+  nameCandidates?: Array<{ value?: string | number | null; method: string; selector?: string; context?: string; confidence: number }>;
+  imageCandidates?: Array<{ value?: string | number | null; method: string; selector?: string; context?: string; confidence: number }>;
+  retailerNameCandidates?: Array<{ value?: string | number | null; method: string; selector?: string; context?: string; confidence: number }>;
+  stockCandidates?: Array<{ value?: string | number | null; method: string; selector?: string; context?: string; confidence: number }>;
+  extractionSteps?: string[];
+  needsReview: boolean;
+  selectedMethod?: string;
+  reviewReason?: ReviewReason;
+  failureReason?: 'bot_challenge' | 'page_unavailable' | 'auto_map_rejected' | 'browser_scraper_failed' | 'no_price_found';
+  failureDetail?: string;
+  debugFileUrl?: string | null;
+  debugSessionId?: string | null;
+  selectorDiagnostics?: SelectorDiagnosticEntry[];
+  resolvedDomain?: string;
+  storedConfig?: RetailerConfig | null;
+  fromCache?: boolean;
 }
 
 /**

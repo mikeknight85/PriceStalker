@@ -76,3 +76,59 @@ export interface ScrapedProductWithVoting extends ScrapedProduct {
 }
 
 export type ExtractionMethod = 'json-ld' | 'site-specific' | 'generic-css' | 'custom-css' | 'custom-regex' | 'ai' | 'generic' | 'deal-price' | 'member-price' | 'pre-order-price' | 'original-price';
+
+export type SelectorDiagnosticCategory =
+  | 'price'
+  | 'deal-price'
+  | 'member-price'
+  | 'original-price'
+  | 'pre-order-price'
+  | 'name'
+  | 'retailer'
+  | 'image'
+  | 'stock'
+  | 'exclusion';
+
+export type SelectorDiagnosticStatus =
+  | 'winner'
+  | 'matched'
+  | 'parse_failed'
+  | 'pruned'
+  | 'no_match'
+  | 'invalid';
+
+export type SelectorTier = 'retailer' | 'default' | 'override' | 'json-ld';
+
+export interface SelectorHealthStats {
+  match_count: number;
+  consecutive_failures: number;
+  last_matched_at: string | null;
+}
+
+export interface SelectorDiagnosticEntry {
+  category: SelectorDiagnosticCategory;
+  selector: string;
+  tier: SelectorTier;
+  status: SelectorDiagnosticStatus;
+  rawMatchCount: number;
+  denoisedMatchCount: number;
+  sampleValues: string[];
+  parsedValues?: string[];
+  reason?: string;
+  health?: SelectorHealthStats;
+}
+
+export interface SingleSelectorEvalResult {
+  selector: string;
+  engine: string;
+  method: string;
+  rawMatchCount: number;
+  denoisedMatchCount: number;
+  prunedReason?: string;
+  error: string | null;
+  matches: Array<{
+    value: string | null;
+    status?: string | null;
+    parsedPrice?: { price: number; currency: string } | null;
+  }>;
+}

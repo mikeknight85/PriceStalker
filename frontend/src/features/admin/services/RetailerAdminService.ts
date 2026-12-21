@@ -13,6 +13,10 @@ export const RetailerAdminService = {
 
   debugExtract: (url: string, config?: Partial<RetailerConfig>, mode?: string, returnHtml?: boolean, use_ai?: boolean, force_ai?: boolean) => 
     api.post<any>('/admin/debug/extract', { url, config, mode, returnHtml, use_ai, force_ai }),
+  debugEvaluate: (payload: { url: string; debugSessionId?: string | null; html?: string; config?: Partial<RetailerConfig> }) =>
+    api.post<import('../../../types/api').DebugExtractResponse>('/admin/debug/evaluate', payload),
+  debugEvaluateSelector: (payload: { url: string; selector: string; debugSessionId?: string | null; html?: string; config?: Partial<RetailerConfig> }) =>
+    api.post<import('../../../types/api').SingleSelectorEvalResult>('/admin/debug/evaluate', payload),
   remapRetailer: (url: string) =>
     api.post<{ success: boolean; retailer: RetailerConfig; trace: string[] }>('/admin/retailers/remap', { url }),
 };

@@ -34,6 +34,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Scrape Inspector (`/admin/inspect`)**: A focused, single-page diagnostic tool for debugging product scrapes without touching the existing `/admin/debug` Workstation. Shows per-selector audit status (`Winner`, `Matched`, `Parse Failed`, `Pruned` with exact exclusion/denoiser reason, `No Match`, `Invalid`), stored `selector_metadata` health stats, inline selector testing and dry-run re-evaluation against cached HTML (`POST /api/admin/debug/evaluate`), collapsible pipeline trace, and diffed partial saves to `retailer_configs`.
+
 - Model Context Protocol (MCP) server workspace (`pricestalker-mcp`) providing diagnostic and operational tools (including live URL debug extraction), 3 context resources, and a `debug-retailer` prompt over `stdio`, authenticated with scoped system API tokens and egress output scrubbing (#163, ADR 001).
 
 - Configurable SearXNG search engines in Admin -> Core System Settings. Defaults to inheriting the SearXNG instance's own `settings.yml` active engines without overriding query parameters. Administrators can optionally switch to custom engine selection with interactive tag chips, dynamic quick-add presets (`brave`, `startpage`, `duckduckgo_web`, `google`, `bing`, `qwant`, `mojeek`), and custom engine inputs (#287). Adds migration 030.

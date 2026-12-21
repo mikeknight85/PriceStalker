@@ -2,12 +2,18 @@ import { Router, Response } from 'express';
 import axios from 'axios';
 import { AuthRequest } from '../../middleware/auth';
 import { systemService, databaseHealthMonitor } from '../../services/domain/system';
-import { scrapeProductWithVoting } from '../../services/scraper';
+import {
+  scrapeProductWithVoting,
+  diagnoseSelectors,
+  evaluateSingleSelectorServerSide,
+  evaluateCachedHtml,
+} from '../../services/scraper';
 import { tryAIExtraction } from '../../services/ai';
-import { logger } from '../../utils/system/logger';
 import { asyncHandler } from '../../utils/system/route-helpers';
 import { assertUrlIsSafe } from '../../utils/system/url-safety';
 import { resolveUserAgent } from '../../services/scraper/transport/headers';
+import { configCache, regionalMappingCache } from '../../utils/cache';
+import { getUrlLookup } from '../../utils/scraping/urlHelper';
 
 const router = Router();
 
@@ -77,8 +83,42 @@ router.post('/extract', asyncHandler(async (req: AuthRequest, res: Response) => 
   }
 
   let debugFileUrl = null;
+  let debugSessionId: string | null = null;
+  let selectorDiagnostics: unknown[] | undefined;
+  let resolvedDomain: string | undefined;
+  let storedConfig: unknown = null;
+
   if (result.html) {
     debugFileUrl = systemService.saveDebugHtml(url, result.html);
+    if (typeof systemService.cacheDebugHtml === 'function') {
+      debugSessionId = systemService.cacheDebugHtml(url, result.html);
+    }
+
+    try {
+      const urlLookup = getUrlLookup(url);
+      const [foundConfig, lookupDomain] = await Promise.all([
+        configCache.getConfig(urlLookup),
+        regionalMappingCache.getLookupDomain(url),
+      ]);
+      storedConfig = foundConfig || null;
+      resolvedDomain = foundConfig?.domain || lookupDomain;
+
+      if (typeof diagnoseSelectors === 'function') {
+        const effectiveConfig = config
+          ? { ...(foundConfig || {}), ...config }
+          : (foundConfig || null);
+        selectorDiagnostics = await diagnoseSelectors({
+          html: result.html,
+          url,
+          effectiveConfig,
+          storedConfig: foundConfig || null,
+          result,
+          isOverride: Boolean(config),
+        });
+      }
+    } catch {
+      // Diagnostic enrichment is best-effort and must not fail extraction
+    }
   }
 
   const response = { ...result };
@@ -88,9 +128,71 @@ router.post('/extract', asyncHandler(async (req: AuthRequest, res: Response) => 
 
   res.json({
     ...response,
-    debugFileUrl
+    debugFileUrl,
+    ...(debugSessionId ? { debugSessionId } : {}),
+    ...(selectorDiagnostics !== undefined ? { selectorDiagnostics } : {}),
+    ...(resolvedDomain !== undefined ? { resolvedDomain } : {}),
+    ...(storedConfig !== null ? { storedConfig } : {}),
   });
 }, 'Admin | Debug Extract', 'Debug', 'Failed to run debug extraction'));
+
+// Evaluate either a single selector or a full dry-run config override against cached HTML
+router.post('/evaluate', asyncHandler(async (req: AuthRequest, res: Response) => {
+  const { url, debugSessionId, html: bodyHtml, selector, config, returnHtml } = req.body ?? {};
+  if (!url || typeof url !== 'string') {
+    res.status(400).json({ error: 'URL is required' });
+    return;
+  }
+
+  const settings = await systemService.getSettings();
+  const val = settings.debug_page_enabled as unknown;
+  if (val !== 'true' && val !== true) {
+    res.status(403).json({ error: 'Debug page is currently disabled in system settings.' });
+    return;
+  }
+
+  await assertUrlIsSafe(url, { policy: 'block-all-private' });
+
+  const cached = typeof debugSessionId === 'string' && typeof systemService.getCachedHtml === 'function'
+    ? systemService.getCachedHtml(debugSessionId)
+    : null;
+  const html = cached?.html || (typeof bodyHtml === 'string' ? bodyHtml : '');
+
+  if (!html) {
+    res.status(400).json({ error: 'Cached HTML session expired or missing. Run Inspect again to fetch the page.' });
+    return;
+  }
+
+  if (typeof selector === 'string' && selector.trim().length > 0) {
+    const storedConfig = await configCache.getConfig(getUrlLookup(url));
+    const effectiveConfig = config
+      ? { ...(storedConfig || {}), ...config }
+      : (storedConfig || null);
+
+    const singleResult = await evaluateSingleSelectorServerSide({
+      html,
+      url,
+      selector: selector.trim(),
+      effectiveConfig,
+    });
+    res.json(singleResult);
+    return;
+  }
+
+  const evalResult = await evaluateCachedHtml({
+    html,
+    url,
+    userId: req.userId,
+    overrideConfig: config,
+    isOverride: Boolean(config),
+  });
+
+  const responsePayload: Record<string, unknown> = { ...evalResult };
+  if (!returnHtml) {
+    delete responsePayload.html;
+  }
+  res.json(responsePayload);
+}, 'Admin | Debug Evaluate', 'Debug', 'Failed to evaluate cached HTML'));
 
 // GET /api/admin/debug/db-health
 router.get('/db-health', asyncHandler(async (req: AuthRequest, res: Response) => {

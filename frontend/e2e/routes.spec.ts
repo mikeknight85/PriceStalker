@@ -316,6 +316,139 @@ test('allows admins into every admin section and exposes guarded debug', async (
 
   await page.goto('/admin/debug');
   await expect(page.getByRole('heading', { name: 'Debug Access Restricted' })).toBeVisible();
+
+  await page.goto('/admin/inspect');
+  await expect(page.getByRole('heading', { name: 'Debug Access Restricted' })).toBeVisible();
+});
+
+test('scrape inspector shows per-selector diagnostics and saves only modified fields', async ({ page }) => {
+  await page.addInitScript((user) => {
+    localStorage.setItem('token', 'acceptance-token');
+    localStorage.setItem('user', JSON.stringify(user));
+  }, adminUser);
+
+  const savedPayloads: Record<string, unknown>[] = [];
+
+  await page.route('**/api/admin/debug/status', async (route) => {
+    await route.fulfill({ json: { enabled: true } });
+  });
+
+  await page.route('**/api/admin/debug/extract', async (route) => {
+    await route.fulfill({
+      json: {
+        name: 'Test Keyboard',
+        retailerName: 'Example Shop',
+        price: { price: 99.99, currency: 'USD' },
+        imageUrl: null,
+        url: 'https://example.com/keyboard',
+        stockStatus: 'in_stock',
+        aiStatus: null,
+        priceCandidates: [],
+        needsReview: false,
+        selectedMethod: 'custom-css',
+        resolvedDomain: 'example.com',
+        debugSessionId: 'sess-e2e-1',
+        html: '<div class="good-price">$99.99</div><div class="bad-price">Call</div>',
+        storedConfig: {
+          id: 7,
+          domain: 'example.com',
+          price_selectors: ['.good-price', '.bad-price'],
+          name_selectors: ['h1'],
+        },
+        selectorDiagnostics: [
+          {
+            category: 'price',
+            selector: '.good-price',
+            tier: 'retailer',
+            status: 'winner',
+            rawMatchCount: 1,
+            denoisedMatchCount: 1,
+            sampleValues: ['$99.99'],
+            parsedValues: ['USD 99.99'],
+          },
+          {
+            category: 'price',
+            selector: '.bad-price',
+            tier: 'retailer',
+            status: 'parse_failed',
+            rawMatchCount: 1,
+            denoisedMatchCount: 1,
+            sampleValues: ['Call'],
+            reason: 'Matched DOM element(s) but text could not be parsed as a price',
+          },
+        ],
+        extractionSteps: ['Scraper | Identify | Domain: example.com'],
+      },
+    });
+  });
+
+  await page.route('**/api/admin/debug/evaluate', async (route) => {
+    await route.fulfill({
+      json: {
+        name: 'Test Keyboard',
+        retailerName: 'Example Shop',
+        price: { price: 99.99, currency: 'USD' },
+        imageUrl: null,
+        url: 'https://example.com/keyboard',
+        stockStatus: 'in_stock',
+        aiStatus: null,
+        priceCandidates: [],
+        needsReview: false,
+        selectedMethod: 'custom-css',
+        resolvedDomain: 'example.com',
+        fromCache: true,
+        selectorDiagnostics: [
+          {
+            category: 'price',
+            selector: '.good-price',
+            tier: 'override',
+            status: 'winner',
+            rawMatchCount: 1,
+            denoisedMatchCount: 1,
+            sampleValues: ['$99.99'],
+            parsedValues: ['USD 99.99'],
+          },
+        ],
+        extractionSteps: ['Scraper | Cached Dry-Run | Domain: example.com'],
+      },
+    });
+  });
+
+  await page.route('**/api/admin/retailers', async (route) => {
+    if (route.request().method() === 'POST') {
+      const body = route.request().postDataJSON() as Record<string, unknown>;
+      savedPayloads.push(body);
+      await route.fulfill({
+        json: {
+          id: 7,
+          domain: 'example.com',
+          price_selectors: body.price_selectors ?? ['.good-price'],
+          name_selectors: ['h1'],
+        },
+      });
+      return;
+    }
+    await route.fulfill({ json: [] });
+  });
+
+  await page.goto('/admin/inspect');
+  await page.getByLabel('Product URL or ID').fill('https://example.com/keyboard');
+  await page.getByRole('button', { name: 'Inspect' }).click();
+
+  await expect(page.getByText('Test Keyboard')).toBeVisible();
+  await expect(page.getByText('.bad-price')).toBeVisible();
+  await expect(page.getByText('Parse Failed')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Remove' }).nth(1).click();
+  await expect(page.getByText('Cached dry-run', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Save to Retailer Config/ })).toBeVisible();
+
+  await page.getByRole('button', { name: /Save to Retailer Config/ }).click();
+  await expect.poll(() => savedPayloads.length).toBe(1);
+  expect(savedPayloads[0]).toEqual({
+    domain: 'example.com',
+    price_selectors: ['.good-price'],
+  });
 });
 
 /**

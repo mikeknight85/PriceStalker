@@ -1,9 +1,61 @@
 import path from 'path';
 import fs from 'fs';
+import { randomUUID } from 'node:crypto';
 import { logger } from '../../../utils/system/logger';
 import { pickerScript } from './templates/pickerScript';
 
+interface CachedDebugHtmlEntry {
+  url: string;
+  html: string;
+  createdAt: number;
+}
+
+const MAX_CACHED_HTML_ENTRIES = 20;
+const CACHED_HTML_TTL_MS = 30 * 60 * 1000;
+
 export class DebugService {
+  private readonly htmlCache = new Map<string, CachedDebugHtmlEntry>();
+
+  /**
+   * Store raw scraped HTML in a bounded in-memory LRU cache so the Scrape
+   * Inspector can re-evaluate selectors without re-fetching the retailer.
+   */
+  cacheDebugHtml(url: string, html: string): string {
+    const now = Date.now();
+    for (const [id, entry] of this.htmlCache.entries()) {
+      if (now - entry.createdAt > CACHED_HTML_TTL_MS) {
+        this.htmlCache.delete(id);
+      }
+    }
+
+    while (this.htmlCache.size >= MAX_CACHED_HTML_ENTRIES) {
+      const oldestKey = this.htmlCache.keys().next().value;
+      if (!oldestKey) break;
+      this.htmlCache.delete(oldestKey);
+    }
+
+    const sessionId = randomUUID();
+    this.htmlCache.set(sessionId, { url, html, createdAt: now });
+    return sessionId;
+  }
+
+  /**
+   * Retrieve cached HTML for a debug session if present and unexpired.
+   */
+  getCachedHtml(sessionId: string): { url: string; html: string } | null {
+    const entry = this.htmlCache.get(sessionId);
+    if (!entry) return null;
+
+    if (Date.now() - entry.createdAt > CACHED_HTML_TTL_MS) {
+      this.htmlCache.delete(sessionId);
+      return null;
+    }
+
+    // Refresh LRU position
+    this.htmlCache.delete(sessionId);
+    this.htmlCache.set(sessionId, entry);
+    return { url: entry.url, html: entry.html };
+  }
   /**
    * Save debug HTML to file
    */
