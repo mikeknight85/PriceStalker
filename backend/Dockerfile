@@ -71,4 +71,4 @@ ENV NODE_ENV=production \
     BUILD_DATE=${BUILD_DATE}
 
 ENTRYPOINT ["/usr/local/bin/pricestalker-backend-entrypoint"]
-CMD ["node", "--max-old-space-size=256", "dist/index.js"]
+CMD ["node", "--enable-source-maps", "--max-old-space-size=256", "dist/index.js"]

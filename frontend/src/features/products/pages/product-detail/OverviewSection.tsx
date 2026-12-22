@@ -114,7 +114,7 @@ const OverviewSection: React.FC<OverviewSectionProps> = ({
         />
 
         <div className="product-detail-info">
-          <div className="product-detail-info-header" style={{ borderBottom: 'none', paddingBottom: 0, marginBottom: '1rem' }}>
+          <div className="product-detail-info-header">
             <ProductHeader 
               product={product}
               editName={state.editName}
@@ -126,33 +126,27 @@ const OverviewSection: React.FC<OverviewSectionProps> = ({
             />
           </div>
 
-          <div className="product-detail-layout-row">
-            <div className="product-detail-price-status-col">
-              <ProductPriceStatus 
-                product={product}
-                user={user}
-              />
-            </div>
-            
-            <div className="product-detail-metadata-col">
-              <ProductMetadata 
-                product={product}
-                isEditingTags={state.isEditingTags}
-                setIsEditingTags={state.setIsEditingTags}
-                editTags={state.editTags}
-                setEditTags={state.setEditTags}
-                newTagInput={state.newTagInput}
-                setNewTagInput={state.setNewTagInput}
-                handleAddTag={state.handleAddTag}
-                handleRemoveTag={state.handleRemoveTag}
-                handleSaveTags={state.handleSaveTags}
-                handleRefreshIntervalChange={state.handleRefreshIntervalChange}
-                availableTags={state.availableTags}
-                isSaving={state.isSaving}
-                REFRESH_INTERVALS={REFRESH_INTERVALS}
-              />
-            </div>
-          </div>
+          <ProductPriceStatus
+            product={product}
+            user={user}
+          />
+
+          <ProductMetadata
+            product={product}
+            isEditingTags={state.isEditingTags}
+            setIsEditingTags={state.setIsEditingTags}
+            editTags={state.editTags}
+            setEditTags={state.setEditTags}
+            newTagInput={state.newTagInput}
+            setNewTagInput={state.setNewTagInput}
+            handleAddTag={state.handleAddTag}
+            handleRemoveTag={state.handleRemoveTag}
+            handleSaveTags={state.handleSaveTags}
+            handleRefreshIntervalChange={state.handleRefreshIntervalChange}
+            availableTags={state.availableTags}
+            isSaving={state.isSaving}
+            REFRESH_INTERVALS={REFRESH_INTERVALS}
+          />
 
           <ProductActions 
             handleRefresh={state.handleRefresh}
