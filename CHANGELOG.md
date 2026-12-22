@@ -39,6 +39,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The startup exchange-rate check no longer warns on every boot because of a
+  currency that no longer exists (#379). It judged freshness by the *oldest*
+  stored rate, and a sync only writes the currencies the upstream feed
+  returns -- so `MRO`, retired in favour of `MRU` in 2018 and no longer
+  published, pinned the result permanently in the past and logged
+  `Exchange rates are stale` however healthy the sync was. Freshness is now
+  the time of the last successful sync; rows the feed has stopped returning
+  are reported at INFO instead, since a defunct currency cannot be refreshed.
+
 - Unresolved bot-challenge pages now discard misleading stock/metadata extracted from the block page (preventing `"unavailable"` text on a challenge interstitial from saving as `out_of_stock`) and skip consensus/AI verification phases.
 
 - Hardened Schema.org and JSON-LD extraction across price, stock, title, image, retailer name, and soft-404 checks:
