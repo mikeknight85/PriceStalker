@@ -66,7 +66,8 @@ export async function runExtractionPhase(
     domainConfig || undefined, 
     currencyHint || undefined, 
     localeHint, 
-    extractionSteps
+    extractionSteps,
+    url
   );
   // Merged, not replaced (issue #166).
   //

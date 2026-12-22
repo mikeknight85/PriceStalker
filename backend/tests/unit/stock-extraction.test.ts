@@ -136,6 +136,177 @@ describe('checkGenericStockPhrases Unit Tests', () => {
     expect(result).not.toBeNull();
     expect(result?.value).toBe('in_stock');
   });
+
+  it('prioritizes an active Add to Cart button over stray OOS prose such as "discontinued" (issue #346)', () => {
+    const customPhrases = {
+      pre: ['preorder', 'pre-order'],
+      oos: ['out of stock', 'sold out', 'not available', 'discontinued', 'notify me when available'],
+      is: ['add to cart', 'in stock', 'buy now', 'available']
+    };
+    const html = `
+      <html>
+        <body>
+          <main>
+            <h1>Ozlo Sleepbuds</h1>
+            <p class="press-quote">"They've got everything that made the discontinued Bose Sleepbuds good, plus a few new tricks." - The Verge</p>
+            <button class="opd2-pricing__atc" type="button" data-variant-id="48064703791330">
+              <span class="opd2-pricing__atc-label">Add to Cart</span>
+            </button>
+          </main>
+        </body>
+      </html>
+    `;
+    const $ = cheerio.load(html);
+    const result = checkGenericStockPhrases($, customPhrases);
+    expect(result).not.toBeNull();
+    expect(result?.value).toBe('in_stock');
+    expect(result?.context).toBe('active-buy-button');
+  });
+
+  it('strips closed dialog and hidden containers inside checkGenericStockPhrases even without prior denoising (issue #346)', () => {
+    const customPhrases = {
+      pre: ['preorder', 'pre-order'],
+      oos: ['out of stock', 'sold out', 'notify me when available'],
+      is: ['add to cart', 'in stock', 'buy now']
+    };
+    const withButtonHtml = `
+      <html>
+        <body>
+          <main>
+            <h1>Sleepbuds</h1>
+            <button class="opd2-pricing__atc" type="button">Add to Cart</button>
+            <dialog id="ozlo-bis-modal" class="ozlo-bis">
+              <h2>Notify me when available</h2>
+              <p>We sold out faster than expected.</p>
+            </dialog>
+          </main>
+        </body>
+      </html>
+    `;
+    const $withButton = cheerio.load(withButtonHtml);
+    const buttonResult = checkGenericStockPhrases($withButton, customPhrases);
+    expect(buttonResult?.value).toBe('in_stock');
+    expect(buttonResult?.context).toBe('active-buy-button');
+
+    const textOnlyHtml = `
+      <html>
+        <body>
+          <main>
+            <h1>Sleepbuds</h1>
+            <div class="availability">In Stock</div>
+            <dialog id="ozlo-bis-modal" class="ozlo-bis">
+              <h2>Notify me when available</h2>
+              <p>We sold out faster than expected.</p>
+            </dialog>
+          </main>
+        </body>
+      </html>
+    `;
+    const $textOnly = cheerio.load(textOnlyHtml);
+    const textResult = checkGenericStockPhrases($textOnly, customPhrases);
+    expect(textResult?.value).toBe('in_stock');
+    expect(textResult?.context).toBe('generic-is-phrases');
+  });
+
+  it.each([
+    ['disabled attribute', '<button class="opd2-pricing__atc" disabled>Add to Cart</button><p>Sold out</p>'],
+    ['is-soldout class', '<button class="opd2-pricing__atc is-soldout">Add to Cart</button><p>Sold out</p>'],
+    ['aria-disabled="true"', '<button aria-disabled="true">Add to Cart</button><p>Out of stock</p>'],
+    ['inline display:none on button', '<button style="display: none">Add to Cart</button><p>Sold out</p>'],
+    ['inline display:none on ancestor', '<div style="display: none"><button>Add to Cart</button></div><p>Out of stock</p>'],
+    ['disabled input submit', '<input type="submit" value="Add to Cart" disabled><p>Sold out</p>'],
+  ])('does not let an inactive Add to Cart button (%s) override OOS phrases', (_, bodyHtml) => {
+    const html = `<html><body><main>${bodyHtml}</main></body></html>`;
+    const $ = cheerio.load(html);
+    const result = checkGenericStockPhrases($, phrases);
+    expect(result).not.toBeNull();
+    expect(result?.value).toBe('out_of_stock');
+    expect(result?.context).toBe('generic-oos-phrases');
+  });
+
+  it('recognizes an active input[type="submit"] Add to Cart button over stray OOS prose', () => {
+    const customPhrases = {
+      pre: ['preorder', 'pre-order'],
+      oos: ['out of stock', 'sold out', 'discontinued'],
+      is: ['add to cart', 'in stock', 'buy now']
+    };
+    const html = `
+      <html>
+        <body>
+          <main>
+            <p>Replaced the discontinued previous model.</p>
+            <input type="submit" value="Add to Cart">
+          </main>
+        </body>
+      </html>
+    `;
+    const $ = cheerio.load(html);
+    const result = checkGenericStockPhrases($, customPhrases);
+    expect(result?.value).toBe('in_stock');
+    expect(result?.context).toBe('active-buy-button');
+  });
+
+  it('does not treat a "Notify me when available" button as an active buy button when phrases.is contains "available"', () => {
+    const customPhrases = {
+      pre: ['preorder', 'pre-order'],
+      oos: ['out of stock', 'sold out', 'notify me when available'],
+      is: ['add to cart', 'in stock', 'buy now', 'available']
+    };
+    const html = `
+      <html>
+        <body>
+          <main>
+            <button type="button">Notify me when available</button>
+          </main>
+        </body>
+      </html>
+    `;
+    const $ = cheerio.load(html);
+    const result = checkGenericStockPhrases($, customPhrases);
+    expect(result?.value).toBe('out_of_stock');
+    expect(result?.context).toBe('generic-oos-phrases');
+  });
+
+  it('still prioritizes pre_order phrases when pre-order copy appears alongside an Add to Cart button', () => {
+    const html = `
+      <html>
+        <body>
+          <main>
+            <p>Pre-order — ships next month</p>
+            <button type="button">Add to Cart</button>
+          </main>
+        </body>
+      </html>
+    `;
+    const $ = cheerio.load(html);
+    const result = checkGenericStockPhrases($, phrases);
+    expect(result?.value).toBe('pre_order');
+    expect(result?.context).toBe('generic-pre-phrases');
+  });
+
+  it('preserves responsive d-none d-md-block containers with an active Add to Cart button', () => {
+    const customPhrases = {
+      pre: ['preorder', 'pre-order'],
+      oos: ['out of stock', 'sold out', 'discontinued'],
+      is: ['add to cart', 'in stock', 'buy now']
+    };
+    const html = `
+      <html>
+        <body>
+          <main>
+            <p>Successors to the discontinued first-gen model.</p>
+            <div class="d-none d-md-block">
+              <button type="button">Add to Cart</button>
+            </div>
+          </main>
+        </body>
+      </html>
+    `;
+    const $ = cheerio.load(html);
+    const result = checkGenericStockPhrases($, customPhrases);
+    expect(result?.value).toBe('in_stock');
+    expect(result?.context).toBe('active-buy-button');
+  });
 });
 
 describe('checkCustomStockSelectors Unit Tests', () => {

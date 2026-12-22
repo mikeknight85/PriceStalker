@@ -63,4 +63,4 @@ ENV NODE_ENV=production \
     PORT=3001
 
 ENTRYPOINT ["/usr/local/bin/pricestalker-backend-entrypoint"]
-CMD ["node", "--max-old-space-size=256", "dist/index.js"]
+CMD ["node", "--enable-source-maps", "--max-old-space-size=256", "dist/index.js"]

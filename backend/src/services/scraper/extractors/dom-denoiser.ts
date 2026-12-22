@@ -1,6 +1,7 @@
 import { CheerioAPI } from 'cheerio';
 import { RetailerConfig } from '../../../models/types';
 import { parseSelector } from '../core/selectors';
+import { isJsonLdScript } from './jsonld-utils';
 
 // Target CSS selectors matching structural noise containers
 export const NOISE_CONTAINERS = [
@@ -206,8 +207,10 @@ export function denoiseDomForExtraction(
   // ended up present twice (issue #166). Downstream extractors querying
   // script[type="application/ld+json"] then read each block twice.
   const jsonLdBefore: string[] = [];
-  $('script[type="application/ld+json"]').each((_, el) => {
-    jsonLdBefore.push($(el).html() || '');
+  $('script').each((_, el) => {
+    if (isJsonLdScript($, el)) {
+      jsonLdBefore.push($(el).html() || '');
+    }
   });
 
   // 3. Remove non-JSON-LD scripts, styles, and noscript blocks.
@@ -216,10 +219,11 @@ export function denoiseDomForExtraction(
   // state blob (window.__INITIAL_STATE__, __NEXT_DATA__) rather than into the
   // DOM, and a custom regex rule aimed at one of those is the only way to reach
   // it. Stripping every script left those rules matching nothing.
-  $('script:not([type="application/ld+json"]), style, noscript').each((_, el) => {
+  $('script, style, noscript').each((_, el) => {
+    const tag = (el as { name?: string }).name;
+    if (tag === 'script' && isJsonLdScript($, el)) return;
     if (preservedElements.has(el)) return;
 
-    const tag = (el as { name?: string }).name;
     if (tag === 'script' && scriptCarriesProductData($(el).html())) return;
 
     $(el).remove();
@@ -253,7 +257,8 @@ export function denoiseDomForExtraction(
   const body = $('body');
   if (body.length > 0 && jsonLdBefore.length > 0) {
     const remaining = new Map<string, number>();
-    $('script[type="application/ld+json"]').each((_, el) => {
+    $('script').each((_, el) => {
+      if (!isJsonLdScript($, el)) return;
       const key = $(el).html() || '';
       remaining.set(key, (remaining.get(key) ?? 0) + 1);
     });
