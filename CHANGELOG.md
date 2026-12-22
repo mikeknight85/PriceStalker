@@ -13,6 +13,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Items view image propagation, mobile store-linking readability, standard
+  product view layout, and product title cleanup (#351):
+  - Merging, attaching, or adding a store listing to an item now propagates a
+    missing or corrupted `image_url` to the parent item, and item grouping falls
+    back across empty strings and sibling listings.
+  - Store-linking modals (`AttachStoreModal`, `LinkToItemModal`) stack and wrap
+    product names cleanly on mobile instead of truncating them beside prices
+    and action buttons, and the standard product overview layout is simplified.
+  - Scraper title extraction strips trailing `|`, `—`, `–`, and `: <retailer>`
+    store/category suffixes, preserves spaces between adjacent child elements,
+    rejects generic section headings (`Overview`, `Specifications`, etc.), and
+    guides AI retailer generation away from `<title>`/`og:title` suffixes.
+
 - Product refreshes no longer block waiting for notification delivery,
   preventing the product page action buttons from hanging when an SMTP server
   or external notification channel is slow or unreachable. Email and HTTP
