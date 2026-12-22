@@ -13,6 +13,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Active Add to Cart / Buy Now buttons in generic stock phrase detection now
+  take precedence over stray body-text out-of-stock phrases (such as
+  `"discontinued"` in press quotes), while ignoring disabled, sold-out, or
+  hidden buy buttons and stripping closed `<dialog>` / `[hidden]` containers
+  during phrase scanning (#346).
+
 - Plain HTTP `429 Too Many Requests` responses during scraping now escalate as
   a `BotChallengeError` instead of aborting immediately, allowing the HTTP proxy
   retry and Browser Scraper fallback to run automatically.
