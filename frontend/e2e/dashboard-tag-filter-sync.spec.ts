@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { authenticatedUser, seedAuth } from './helpers';
 
 /**
  * The dashboard's tag filter, reconciled against the route (issue #259).
@@ -16,16 +17,6 @@ import { expect, test, type Page } from '@playwright/test';
  * These run against the real router because none of that lives in a predicate.
  * A unit test of the filter functions passes either way.
  */
-
-const authenticatedUser = {
-  id: 1,
-  email: 'acceptance@example.test',
-  name: 'Acceptance User',
-  currency: 'USD',
-  locale: 'en-US',
-  is_admin: false,
-  categories: [],
-};
 
 function listing(overrides: Record<string, unknown>) {
   return {
@@ -73,10 +64,7 @@ test.beforeEach(async ({ page }) => {
     };
     await route.fulfill({ json: responses[path] ?? {} });
   });
-  await page.addInitScript((user) => {
-    localStorage.setItem('token', 'acceptance-token');
-    localStorage.setItem('user', JSON.stringify(user));
-  }, authenticatedUser);
+  await seedAuth(page);
 });
 
 const tagRow = (page: Page) => page.getByRole('group', { name: 'Filter by tag' });

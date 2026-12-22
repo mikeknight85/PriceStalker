@@ -17,3 +17,18 @@ export class PageNotAvailableError extends Error {
     this.reason = reason;
   }
 }
+
+/**
+ * Error thrown when a retailer's site is temporarily down or under maintenance
+ * (e.g. HTTP 502/503/504, 520-526, or redirect to a maintenance page).
+ *
+ * Always treated as transient so monitoring is never paused.
+ */
+export class SiteMaintenanceError extends Error {
+  readonly reason: UnavailableReason = 'site_maintenance';
+
+  constructor(message: string) {
+    super(message);
+    this.name = 'SiteMaintenanceError';
+  }
+}
