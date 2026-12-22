@@ -22,16 +22,83 @@ export class PriceStalkerApiError extends Error {
   }
 }
 
+function getResponseHeader(response: AxiosResponse, name: string): string | undefined {
+  const headers = response.headers;
+  if (!headers || typeof headers !== 'object') return undefined;
+
+  const target = name.toLowerCase();
+  if ('get' in headers && typeof headers.get === 'function') {
+    const val = headers.get(name) ?? headers.get(target);
+    return typeof val === 'string' ? val : undefined;
+  }
+
+  for (const [key, val] of Object.entries(headers as Record<string, unknown>)) {
+    if (key.toLowerCase() === target) {
+      if (typeof val === 'string') return val;
+      if (Array.isArray(val) && typeof val[0] === 'string') return val[0];
+    }
+  }
+  return undefined;
+}
+
+function isHtmlResponse(response: AxiosResponse): boolean {
+  const contentType = getResponseHeader(response, 'content-type') || '';
+  if (contentType.toLowerCase().includes('text/html')) {
+    return true;
+  }
+  return (
+    typeof response.data === 'string' &&
+    /^\s*(?:<!doctype\s+html|<html[\s>])/i.test(response.data)
+  );
+}
+
+function buildUpstreamProxyErrorMessage(response: AxiosResponse): string {
+  const location = getResponseHeader(response, 'location') || '';
+  const cfRay = getResponseHeader(response, 'cf-ray');
+  const cfMitigated = getResponseHeader(response, 'cf-mitigated');
+  const body = typeof response.data === 'string' ? response.data : '';
+
+  const isCloudflareAccess =
+    /cloudflareaccess\.com|\/cdn-cgi\/access\//i.test(location) ||
+    Boolean(cfRay || cfMitigated) ||
+    /cloudflareaccess\.com|cloudflare\s+access|cf-access/i.test(body);
+
+  if (isCloudflareAccess) {
+    return `Blocked by Cloudflare Access (HTTP ${response.status}). Set PRICESTALKER_CF_ACCESS_CLIENT_ID and PRICESTALKER_CF_ACCESS_CLIENT_SECRET (CF-Access-Client-Id / CF-Access-Client-Secret headers).`;
+  }
+
+  const isAuthentik =
+    /outpost\.goauthentik\.io|authentik/i.test(location) ||
+    /outpost\.goauthentik\.io|goauthentik/i.test(body);
+
+  if (isAuthentik) {
+    return `Blocked by upstream Authentik proxy (HTTP ${response.status}). Exempt /api/* in Authentik Unauthenticated Paths or configure PRICESTALKER_HEADERS with a reverse-proxy bypass header.`;
+  }
+
+  return `Blocked by upstream access proxy (HTTP ${response.status}). If behind Cloudflare Access, set PRICESTALKER_CF_ACCESS_CLIENT_ID and PRICESTALKER_CF_ACCESS_CLIENT_SECRET (CF-Access-Client-Id / CF-Access-Client-Secret headers). If behind Authentik or another auth proxy, exempt /api/* or configure PRICESTALKER_HEADERS.`;
+}
+
 export class PriceStalkerApiClient {
   private client: AxiosInstance;
   readonly baseUrl: string;
 
   constructor(config: PriceStalkerClientConfig) {
     this.baseUrl = config.baseUrl.replace(/\/+$/, '');
+    const extraHeaders: Record<string, string> = {};
+    if (config.headers) {
+      for (const [key, value] of Object.entries(config.headers)) {
+        const lower = key.toLowerCase();
+        if (lower === 'content-type' || lower === 'authorization') continue;
+        extraHeaders[key] = value;
+      }
+    }
+
     this.client = axios.create({
       baseURL: this.baseUrl,
       timeout: config.timeout || 30000,
+      maxRedirects: 0,
       headers: {
+        ...extraHeaders,
         'Content-Type': 'application/json',
         Authorization: `Bearer ${config.apiToken}`
       }
@@ -39,9 +106,38 @@ export class PriceStalkerApiClient {
 
     // Intercept error responses to provide clear messages and token scope guidance
     this.client.interceptors.response.use(
-      response => response,
+      response => {
+        if (response && isHtmlResponse(response)) {
+          return Promise.reject(
+            new PriceStalkerApiError(
+              buildUpstreamProxyErrorMessage(response),
+              response.status ?? 200,
+              response
+            )
+          );
+        }
+        return response;
+      },
       error => {
+        if (error.response?.status === 302) {
+          return Promise.reject(
+            new PriceStalkerApiError(
+              buildUpstreamProxyErrorMessage(error.response),
+              302,
+              error.response
+            )
+          );
+        }
         if (error.response?.status === 403) {
+          if (isHtmlResponse(error.response) || typeof error.response.data === 'string') {
+            return Promise.reject(
+              new PriceStalkerApiError(
+                buildUpstreamProxyErrorMessage(error.response),
+                403,
+                error.response
+              )
+            );
+          }
           const data = error.response.data;
           const required = data?.required ? (Array.isArray(data.required) ? data.required.join(', ') : data.required) : undefined;
           const message = required

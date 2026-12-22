@@ -1,5 +1,6 @@
 import nodemailer from 'nodemailer';
 import { logger } from './logger';
+import { buildSmtpTransportOptions, normalizeTlsMode } from './smtp';
 
 /**
  * System email transport backed by the SMTP_FALLBACK_* environment settings
@@ -26,15 +27,16 @@ export async function sendSystemEmail(
   }
 
   try {
-    const transporter = nodemailer.createTransport({
-      host: smtpHost,
-      port: smtpPort,
-      secure: smtpPort === 465,
-      auth: smtpUser && smtpPass ? { user: smtpUser, pass: smtpPass } : undefined,
-      tls: {
-        rejectUnauthorized: false,
-      }
-    });
+    const transporter = nodemailer.createTransport(
+      buildSmtpTransportOptions({
+        host: smtpHost,
+        port: smtpPort,
+        user: smtpUser,
+        pass: smtpPass,
+        tlsMode: normalizeTlsMode(process.env.SMTP_FALLBACK_TLS_MODE),
+        rejectUnauthorized: process.env.SMTP_FALLBACK_REJECT_UNAUTHORIZED?.trim().toLowerCase() === 'true',
+      })
+    );
 
     await transporter.sendMail({ from: emailFrom, to, subject, text });
     return { success: true };
