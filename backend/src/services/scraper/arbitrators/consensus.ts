@@ -79,6 +79,7 @@ export function findPriceConsensus(candidates: PriceCandidate[]) {
     else if (c.method === 'custom-regex') weight = 2.6;
     else if (c.method === 'custom-css') weight = 2.5;
     else if (c.method === 'json-ld') weight = 2.0;
+    else if (c.method === 'schema-microdata') weight = 1.5;
     else if (c.method === 'generic-css') weight = 0.2; 
 
     const sourceKey = `${c.method}:${c.selector || ''}`;
