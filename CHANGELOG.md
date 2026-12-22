@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The log scrubber now redacts every notification credential, not just the ones
+  whose field name happens to contain `password`, `token` or `secret`. It
+  matched key names by substring, so `smtp_pass`, `pushover_user_key`,
+  `apprise_config_key`, `apprise_urls`, `webhook_url`, `discord_webhook_url` and
+  `webhook_headers` were written verbatim -- six of the ten fields the API
+  already refuses to return. A test now fails if a field is added to
+  `NOTIFICATION_CREDENTIALS` and not to the scrubber.
+
 - A retailer's own price rule now outranks the page's JSON-LD price (#308,
   finding 1). The weighted fallback is documented as "Custom CSS > JSON-LD >
   Generic" but scored `json-ld` above `custom-css`, and because a configured
