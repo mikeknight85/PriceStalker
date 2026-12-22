@@ -13,6 +13,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Hardened Schema.org and JSON-LD extraction across price, stock, title, image, retailer name, and soft-404 checks:
+  - Tolerate `<script type="application/ld+json; charset=utf-8">`, mixed-case type attributes, UTF-8 BOMs, CDATA wrappers, and trailing commas across extraction and DOM denoising.
+  - Ignore non-product Schema.org containers (`isRelatedTo`, `isSimilarTo`, `isAccessoryOrSparePartFor`, `addOn`, `ItemList`, `BreadcrumbList`, `Review`, `shippingDetails`, `hasMerchantReturnPolicy`) so carousel or accessory offers do not leak into product prices or stock.
+  - Resolve dot/bracket-path `jsonld_price_key` and `jsonld_name_key` configs, filter non-unit-purchase `priceSpecification` entries (unit-rate, installment, bulk-tier, and delivery charges), and map `SRP`/`MSRP` `priceType` values to `original-price`.
+  - Support `PreSale`, `InStoreOnly`, `BackOrder`, `Reserved`, and `MadeToOrder` Schema.org availability values, `AggregateOffer.offerCount === 0` out-of-stock signals, scoped `[itemprop="availability"]`, array `@type` on `Offer`, and shared path-only variant URL matching across stock and price extraction.
+  - Resolve `@graph` `@id` references across JSON-LD price, stock, retailer, image, and auto-mapping extractors with cycle protection.
+  - Support time-bounded `SalePrice` `priceSpecification` entries (`validFrom` / `validThrough`), emit superseded regular prices as `original-price`, and extract scoped Schema.org Microdata (`schema-microdata`) prices paired with `priceCurrency`.
+  - Fix `extractRetailerFromJsonLd` crashes on array `@type`, recognize `OnlineStore`/`Store`/`LocalBusiness` and `AggregateOffer` sellers, and stop falling back to `Product.brand` as the retailer name.
+  - Support `ProductGroup` and multi-entry `image[]` arrays in JSON-LD image extraction, decode HTML entities in JSON-LD product titles, detect `ProductGroup` / `AggregateOffer` in heuristic auto-mapping, and recognize `ProductGroup` in soft-404 `noindex` guards.
+
 - Items view image propagation, mobile store-linking readability, standard
   product view layout, and product title cleanup (#351):
   - Merging, attaching, or adding a store listing to an item now propagates a
