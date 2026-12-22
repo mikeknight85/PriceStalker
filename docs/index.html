@@ -99,6 +99,14 @@
               "@type": "Answer",
               "text": "Yes. PriceStalker includes an optional stealth Patchright browser scraper container that bypasses client-side rendering hurdles and bot-protection walls."
             }
+          },
+          {
+            "@type": "Question",
+            "name": "Which Docker image tags should I use?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Use stable or latest for versioned releases, beta to track main, or pin an immutable version tag from GitHub Container Registry (ghcr.io/mikeknight85)."
+            }
           }
         ]
       }
@@ -388,15 +396,17 @@
 
       <h2 class="section-heading">Highlights</h2>
       <ul class="highlights-list">
-        <li>Multi-retailer price tracking with historical charts and drop graphs.</li>
+        <li>Multi-retailer product grouping with shared alerts and comparison charts.</li>
         <li>Multi-currency display and live conversion for user preferences.</li>
         <li>Stock, pre-order, member-only, and unavailable-product monitoring.</li>
         <li>Retailer-specific CSS, XPath, regex, stock-phrase, and JSON-LD selectors.</li>
         <li>Consensus price selection with a review flow when extraction is uncertain.</li>
-        <li>Optional AI-assisted extraction, arbitration, and verification.</li>
-        <li>Email, Telegram, Discord, Pushover, ntfy, Gotify, Apprise, and webhook notifications.</li>
-        <li>Optional stealth browser scraping for JavaScript-heavy or protected sites.</li>
-        <li>Docker deployment with PostgreSQL persistence.</li>
+        <li>Optional AI-assisted extraction, arbitration, and auto-mapping.</li>
+        <li>Optional SearXNG integration to search and track products from the UI.</li>
+        <li>Email (SMTP/TLS), Telegram, Discord, Pushover, ntfy, Gotify, Apprise, and webhook alerts.</li>
+        <li>Optional stealth Patchright browser scraper for JS-heavy or protected sites.</li>
+        <li>OIDC / SSO login, scoped API tokens, and MCP server (<code>pricestalker-mcp</code>).</li>
+        <li>Lightweight Docker + PostgreSQL deployment (~200 MB RAM core stack).</li>
       </ul>
 
       <h2 class="section-heading">Get started</h2>
@@ -435,6 +445,21 @@
           </svg>
           Scraper Lifecycle
         </a>
+        <a href="admin/mcp.md" class="link-card">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="2" y="3" width="20" height="14" rx="2" ry="2"/>
+            <line x1="8" y1="21" x2="16" y2="21"/>
+            <line x1="12" y1="17" x2="12" y2="21"/>
+          </svg>
+          MCP &amp; API Integration
+        </a>
+        <a href="https://github.com/mikeknight85/PriceStalker/releases" class="link-card">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/>
+            <line x1="7" y1="7" x2="7.01" y2="7"/>
+          </svg>
+          Releases &amp; Changelog
+        </a>
         <a href="https://github.com/mikeknight85/PriceStalker" class="link-card">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M9 19c-5 1.5-5-2.5-7-3m14 6v-3.87a3.37 3.37 0 0 0-.94-2.61c3.14-.35 6.44-1.54 6.44-7A5.44 5.44 0 0 0 20 4.77 5.07 5.07 0 0 0 19.91 1S18.73.65 16 2.48a13.38 13.38 0 0 0-7 0C6.27.65 5.09 1 5.09 1A5.07 5.07 0 0 0 5 4.77a5.44 5.44 0 0 0-1.5 3.78c0 5.42 3.3 6.61 6.44 7A3.37 3.37 0 0 0 9 18.13V22"/>
@@ -460,6 +485,10 @@
         <div class="faq-item">
           <div class="faq-question">Can PriceStalker scrape bot-protected or JavaScript-rendered websites?</div>
           <div class="faq-answer">Yes. PriceStalker includes an optional stealth Patchright browser scraper container that bypasses client-side rendering hurdles and bot-protection walls.</div>
+        </div>
+        <div class="faq-item">
+          <div class="faq-question">Which Docker image tags should I use?</div>
+          <div class="faq-answer">Use <code>stable</code> or <code>latest</code> for versioned releases, <code>beta</code> to track <code>main</code>, or pin an immutable version tag from GitHub Container Registry (<code>ghcr.io/mikeknight85</code>).</div>
         </div>
       </div>
     </main>
