@@ -65,6 +65,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Browser-impersonating HTTP transport (`impit`) as an automatic middle tier in Phase 1 acquisition between standard Axios and the remote Chromium browser scraper (#363). Standard HTTP requests that hit a TLS/HTTP2 fingerprint block or HTTP 403/406 automatically retry via `impit` (and `impit` + HTTP proxy if configured) before escalating to Chromium, persisting `use_impersonated_http` on `retailer_configs` (migration 036) and exposing a 3-tier **Scrape Engine** selector (`Standard HTTP (Auto)`, `Impersonated HTTP (Impit)`, `Browser Scraper (Chromium)`) in Admin -> Retailers and Debug Workstation.
+
 - Event-aware HTML + plain-text email notifications with new template variables
   (`{{app_url}}`, `{{title}}`, `{{headline}}`, `{{detail}}`, `{{savings}}`,
   `{{discount_percent}}`), always including a direct link to the product page in

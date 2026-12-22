@@ -37,17 +37,36 @@ export default function ScraperEngineSection({ draftConfig, onUpdateConfig }: Sc
   return (
     <div className="scraper-engine-section">
       <div className="form-grid" style={{ background: 'var(--surface)', padding: '1rem', borderRadius: '0.5rem', border: '1px solid var(--border)', marginBottom: '1.5rem' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', gap: '1rem', alignItems: 'center' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', gap: '1rem', alignItems: 'center', flexWrap: 'wrap' }}>
           <div>
-            <span style={{ fontWeight: 600, fontSize: '0.875rem' }}>Use Browser Scraper</span>
+            <span style={{ fontWeight: 600, fontSize: '0.875rem' }}>Scrape Engine</span>
             <small style={{ display: 'block', color: 'var(--text-muted)', fontSize: '0.75rem', marginTop: '0.125rem' }}>
-              Render pages via remote Chromium container when JavaScript execution is required.
+              Standard HTTP starts with Axios and automatically escalates to browser-impersonating HTTP (Impit) on bot challenges; Impersonated HTTP skips Axios; Browser Scraper uses remote Chromium for JS-heavy sites.
             </small>
           </div>
-          <ToggleSwitch 
-            active={!!draftConfig.use_browser_scraper} 
-            onToggle={() => onUpdateConfig({ use_browser_scraper: !draftConfig.use_browser_scraper })} 
-          />
+          <select
+            className="form-control"
+            style={{ width: 'auto', minWidth: '240px' }}
+            value={
+              draftConfig.use_browser_scraper
+                ? 'browser'
+                : (draftConfig.use_impersonated_http ? 'impersonated' : 'standard')
+            }
+            onChange={e => {
+              const val = e.target.value;
+              if (val === 'browser') {
+                onUpdateConfig({ use_browser_scraper: true, use_impersonated_http: false });
+              } else if (val === 'impersonated') {
+                onUpdateConfig({ use_browser_scraper: false, use_impersonated_http: true });
+              } else {
+                onUpdateConfig({ use_browser_scraper: false, use_impersonated_http: false });
+              }
+            }}
+          >
+            <option value="standard">Standard HTTP (Auto)</option>
+            <option value="impersonated">Impersonated HTTP (Impit)</option>
+            <option value="browser">Browser Scraper (Chromium)</option>
+          </select>
         </div>
         <div style={{ display: 'flex', justifyContent: 'space-between', gap: '1rem', alignItems: 'center' }}>
           <div>
@@ -111,7 +130,7 @@ export default function ScraperEngineSection({ draftConfig, onUpdateConfig }: Sc
         {showAdvancedProxy && (
           <div style={{ marginTop: '0.75rem', paddingTop: '0.75rem', borderTop: '1px solid var(--border)', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1rem' }}>
             <div>
-              <label style={{ fontSize: '0.8125rem', fontWeight: 500, marginBottom: '0.25rem', display: 'block' }}>HTTP Proxy (Axios)</label>
+              <label style={{ fontSize: '0.8125rem', fontWeight: 500, marginBottom: '0.25rem', display: 'block' }}>HTTP Proxy (Axios / Impit)</label>
               <select
                 className="form-control"
                 value={draftConfig.use_proxy_http === true ? 'always' : (draftConfig.use_proxy_http === false ? 'direct' : 'system')}

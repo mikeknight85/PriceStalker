@@ -66,6 +66,7 @@ export default function Debug() {
         use_proxy_http: state.config.use_proxy_http,
         use_proxy_browser: state.config.use_proxy_browser,
         use_browser_scraper: state.config.use_browser_scraper,
+        use_impersonated_http: state.config.use_impersonated_http,
         user_agent: state.config.user_agent,
         price_selectors: state.tempPriceSelectors,
         retailer_name_selectors: state.tempRetailerNameSelectors,

@@ -3,7 +3,17 @@ import axios, { AxiosError, AxiosHeaders, type InternalAxiosRequestConfig } from
 import { acquireStandardHtml, BotChallengeError } from '../../src/services/scraper/acquisition/standard';
 import { acquireHtml } from '../../src/services/scraper/acquisition/index';
 import { PageNotAvailableError } from '../../src/services/scraper/transport/errors';
+import * as impitTransport from '../../src/services/scraper/transport/impit';
 import type { RetailerConfig } from '../../src/models';
+
+vi.mock('../../src/services/scraper/transport/impit', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../src/services/scraper/transport/impit')>();
+  return {
+    ...actual,
+    isImpitAvailable: vi.fn().mockResolvedValue(false),
+    fetchImpitHtml: vi.fn(),
+  };
+});
 
 // Keep real AxiosError / AxiosHeaders while mocking network methods
 vi.mock('axios', async (importOriginal) => {
@@ -837,5 +847,223 @@ describe('bot walls disguised as HTTP 403/404/410 and soft-404s', () => {
     expect(result.html).toContain('Recovered Product');
     expect(result.usedRemoteFallback).toBe(true);
     expect(steps).toContain('Scraper | Fallback | Triggered by Robot Check Interstitial');
+  });
+});
+
+describe('acquireHtml impit escalation and learning', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(axios.post).mockReset();
+    vi.mocked(impitTransport.isImpitAvailable).mockResolvedValue(true);
+  });
+
+  it('escalates from Axios 403 to Impit direct and learns use_impersonated_http without proxy or browser', async () => {
+    vi.mocked(axios.get).mockRejectedValueOnce(httpStatusError(403, 'Forbidden'));
+    vi.mocked(impitTransport.fetchImpitHtml).mockResolvedValueOnce({
+      status: 200,
+      body: '<html><head><title>Clean Product Page</title></head><body><div class="price">$50</div></body></html>',
+      finalUrl: 'http://example.com/product',
+      browser: 'chrome',
+    });
+
+    const steps: string[] = [];
+    const result = await acquireHtml({
+      url: 'http://example.com/product',
+      domain: 'example.com',
+      extractionSteps: steps,
+    });
+
+    expect(result.html).toContain('Clean Product Page');
+    expect(result.challengeReason).toBeNull();
+    expect(result.learnedFlags).toEqual({ use_impersonated_http: true });
+    expect(result.usedRemoteFallback).toBe(false);
+    expect(axios.post).not.toHaveBeenCalled();
+    expect(impitTransport.fetchImpitHtml).toHaveBeenCalledTimes(1);
+    expect(steps.some(s => s.includes('Learned use_impersonated_http = true.'))).toBe(true);
+  });
+
+  it('escalates from blocked Impit direct to Impit with HTTP proxy and learns both flags', async () => {
+    vi.mocked(axios.get).mockRejectedValueOnce(httpStatusError(403, 'Forbidden'));
+    vi.mocked(impitTransport.fetchImpitHtml)
+      .mockResolvedValueOnce({
+        status: 403,
+        body: '<html><body>Forbidden</body></html>',
+        finalUrl: 'http://example.com/product',
+        browser: 'chrome',
+      })
+      .mockResolvedValueOnce({
+        status: 200,
+        body: '<html><head><title>Proxied Impit Product</title></head><body><div class="price">$75</div></body></html>',
+        finalUrl: 'http://example.com/product',
+        browser: 'chrome',
+      });
+
+    const steps: string[] = [];
+    const result = await acquireHtml({
+      url: 'http://example.com/product',
+      domain: 'example.com',
+      extractionSteps: steps,
+    });
+
+    expect(result.html).toContain('Proxied Impit Product');
+    expect(result.challengeReason).toBeNull();
+    expect(result.learnedFlags).toEqual({ use_impersonated_http: true, use_proxy_http: true });
+    expect(result.usedRemoteFallback).toBe(false);
+    expect(axios.post).not.toHaveBeenCalled();
+    expect(impitTransport.fetchImpitHtml).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({ proxyUrl: 'http://proxy.com:8888' })
+    );
+  });
+
+  it('does not learn use_proxy_http when Impit proxy retry fails with ECONNREFUSED (strictProxy)', async () => {
+    vi.mocked(axios.get).mockRejectedValueOnce(httpStatusError(403, 'Forbidden'));
+    const proxyDown = Object.assign(new Error('connect ECONNREFUSED 10.0.0.9:8888'), { code: 'ECONNREFUSED' });
+    let impitCall = 0;
+    vi.mocked(impitTransport.fetchImpitHtml).mockImplementation(async () => {
+      impitCall += 1;
+      if (impitCall === 1) {
+        return {
+          status: 403,
+          body: '<html><body>Forbidden</body></html>',
+          finalUrl: 'http://example.com/product',
+          browser: 'chrome',
+        };
+      }
+      if (impitCall === 2) {
+        throw proxyDown;
+      }
+      return {
+        status: 200,
+        body: '<html><head><title>Unexpected Direct</title></head></html>',
+        finalUrl: 'http://example.com/product',
+        browser: 'chrome',
+      };
+    });
+
+    const steps: string[] = [];
+    const result = await acquireHtml({
+      url: 'http://example.com/product',
+      domain: 'example.com',
+      extractionSteps: steps,
+    });
+
+    expect(result.learnedFlags).not.toHaveProperty('use_proxy_http');
+    expect(result.challengeReason).not.toBeNull();
+  });
+
+  it('escalates to browser fallback when both Impit direct and Impit proxy are challenged', async () => {
+    vi.mocked(axios.get).mockRejectedValueOnce(httpStatusError(403, 'Forbidden'));
+    vi.mocked(impitTransport.fetchImpitHtml)
+      .mockResolvedValueOnce({
+        status: 403,
+        body: '<html><body>Forbidden</body></html>',
+        finalUrl: 'http://example.com/product',
+        browser: 'chrome',
+      })
+      .mockResolvedValueOnce({
+        status: 403,
+        body: '<html><body>Forbidden</body></html>',
+        finalUrl: 'http://example.com/product',
+        browser: 'chrome',
+      });
+    vi.mocked(axios.post).mockResolvedValueOnce({
+      status: 200,
+      data: { html: '<html><head><title>Browser Product</title></head><body><div class="price">$99</div></body></html>' },
+    });
+
+    const steps: string[] = [];
+    const result = await acquireHtml({
+      url: 'http://example.com/product',
+      domain: 'example.com',
+      extractionSteps: steps,
+    });
+
+    expect(result.html).toContain('Browser Product');
+    expect(result.challengeReason).toBeNull();
+    expect(result.learnedFlags).toEqual({ use_browser_scraper: true });
+    expect(result.usedRemoteFallback).toBe(true);
+  });
+
+  it('skips Axios and fetches directly with Impit when domainConfig.use_impersonated_http is true', async () => {
+    vi.mocked(impitTransport.fetchImpitHtml).mockResolvedValueOnce({
+      status: 200,
+      body: '<html><head><title>Direct Impit</title></head><body><div class="price">$30</div></body></html>',
+      finalUrl: 'http://example.com/product',
+      browser: 'chrome',
+    });
+
+    const domainConfig = { use_impersonated_http: true, use_browser_scraper: false } as unknown as RetailerConfig;
+    const result = await acquireHtml({
+      url: 'http://example.com/product',
+      domain: 'example.com',
+      domainConfig,
+      extractionSteps: [],
+    });
+
+    expect(result.html).toContain('Direct Impit');
+    expect(axios.get).not.toHaveBeenCalled();
+    expect(impitTransport.fetchImpitHtml).toHaveBeenCalledTimes(1);
+  });
+
+  it('skips both Axios and Impit when domainConfig.use_browser_scraper is true', async () => {
+    vi.mocked(axios.post).mockResolvedValueOnce({
+      status: 200,
+      data: { html: '<html><head><title>Browser Only</title></head></html>' },
+    });
+
+    const domainConfig = { use_browser_scraper: true, use_impersonated_http: true } as unknown as RetailerConfig;
+    const result = await acquireHtml({
+      url: 'http://example.com/product',
+      domain: 'example.com',
+      domainConfig,
+      extractionSteps: [],
+    });
+
+    expect(result.html).toContain('Browser Only');
+    expect(axios.get).not.toHaveBeenCalled();
+    expect(impitTransport.fetchImpitHtml).not.toHaveBeenCalled();
+  });
+
+  it('allows an existing non-browser domainConfig to recover via Impit on Axios 403', async () => {
+    vi.mocked(axios.get).mockRejectedValueOnce(httpStatusError(403, 'Forbidden'));
+    vi.mocked(impitTransport.fetchImpitHtml).mockResolvedValueOnce({
+      status: 200,
+      body: '<html><head><title>Recovered Existing Config</title></head></html>',
+      finalUrl: 'http://example.com/product',
+      browser: 'chrome',
+    });
+
+    const domainConfig = { id: 5, domain: 'example.com', use_impersonated_http: false, use_browser_scraper: false } as unknown as RetailerConfig;
+    const result = await acquireHtml({
+      url: 'http://example.com/product',
+      domain: 'example.com',
+      domainConfig,
+      extractionSteps: [],
+    });
+
+    expect(result.html).toContain('Recovered Existing Config');
+    expect(result.challengeReason).toBeNull();
+    expect(result.learnedFlags).toEqual({ use_impersonated_http: true });
+  });
+
+  it('escalates from Axios HTTP 406 Not Acceptable to Impit and learns use_impersonated_http', async () => {
+    vi.mocked(axios.get).mockRejectedValueOnce(httpStatusError(406, 'Not Acceptable'));
+    vi.mocked(impitTransport.fetchImpitHtml).mockResolvedValueOnce({
+      status: 200,
+      body: '<html><head><title>Sportsgirl Product</title></head><body><div class="price">$69.95</div></body></html>',
+      finalUrl: 'http://example.com/product',
+      browser: 'chrome',
+    });
+
+    const result = await acquireHtml({
+      url: 'http://example.com/product',
+      domain: 'example.com',
+      extractionSteps: [],
+    });
+
+    expect(result.html).toContain('Sportsgirl Product');
+    expect(result.challengeReason).toBeNull();
+    expect(result.learnedFlags).toEqual({ use_impersonated_http: true });
   });
 });

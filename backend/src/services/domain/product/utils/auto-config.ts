@@ -190,6 +190,7 @@ export async function runAutoRetailerConfig(params: {
         // Only ever learned positively — absence means "leave the stored value alone".
         // Respects explicit false ("Direct Only") overrides set by admins.
         ...(scrapedData?.learnedFlags?.use_browser_scraper ? { use_browser_scraper: true } : {}),
+        ...(scrapedData?.learnedFlags?.use_impersonated_http ? { use_impersonated_http: true } : {}),
         ...(scrapedData?.learnedFlags?.use_proxy_http && existing?.use_proxy_http !== false ? { use_proxy_http: true } : {}),
         ...(scrapedData?.learnedFlags?.use_proxy_browser && existing?.use_proxy_browser !== false ? { use_proxy_browser: true } : {})
       };

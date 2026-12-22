@@ -34,12 +34,14 @@ export async function handleRetailerMaintenance(
     domain: string;
     learnedFlags?: {
       use_browser_scraper?: boolean;
+      use_impersonated_http?: boolean;
       use_proxy_http?: boolean;
       use_proxy_browser?: boolean;
     };
   }
 ): Promise<RetailerConfig | null> {
   const wantsBrowserScraper = Boolean(fallbackContext?.learnedFlags?.use_browser_scraper);
+  const wantsImpersonatedHttp = Boolean(fallbackContext?.learnedFlags?.use_impersonated_http);
   const wantsProxyHttp = Boolean(fallbackContext?.learnedFlags?.use_proxy_http);
   const wantsProxyBrowser = Boolean(fallbackContext?.learnedFlags?.use_proxy_browser);
 
@@ -77,8 +79,9 @@ export async function handleRetailerMaintenance(
       extractionSteps.push(`Retailer | Config | Auto-created as BLOCKED with Browser Scraper: ${useBrowserScraper}`);
       return created;
     }
-  } else if (!domainConfig && fallbackContext?.domain && (wantsBrowserScraper || wantsProxyHttp || wantsProxyBrowser)) {
-    if (wantsBrowserScraper && !await browserScraperIsAvailable()) {
+  } else if (!domainConfig && fallbackContext?.domain && (wantsBrowserScraper || wantsImpersonatedHttp || wantsProxyHttp || wantsProxyBrowser)) {
+    const useBrowserScraper = wantsBrowserScraper && await browserScraperIsAvailable();
+    if (!useBrowserScraper && !wantsImpersonatedHttp && !wantsProxyHttp && !wantsProxyBrowser) {
       // Nothing to learn for browser: writing the flag would only cut the domain off from HTTP.
       extractionSteps.push(`Retailer | Config | Browser Scraper not configured, no config auto-created`);
       return domainConfig;
@@ -88,7 +91,8 @@ export async function handleRetailerMaintenance(
       domain,
       name: autoNameFor(domain),
       status: 'OK',
-      use_browser_scraper: wantsBrowserScraper,
+      use_browser_scraper: useBrowserScraper,
+      use_impersonated_http: wantsImpersonatedHttp,
       use_proxy_http: wantsProxyHttp ? true : null,
       use_proxy_browser: wantsProxyBrowser ? true : null,
       description: 'Auto-created: extraction configuration learned',
@@ -96,8 +100,22 @@ export async function handleRetailerMaintenance(
     };
     const created = await retailerRepository.upsert(newConfig);
     configCache.invalidate(domain);
-    extractionSteps.push(`Retailer | Config | Auto-created with learned flags (Browser: ${wantsBrowserScraper}, ProxyHTTP: ${wantsProxyHttp}, ProxyBrowser: ${wantsProxyBrowser})`);
+    extractionSteps.push(`Retailer | Config | Auto-created with learned flags (Browser: ${useBrowserScraper}, Impit: ${wantsImpersonatedHttp}, ProxyHTTP: ${wantsProxyHttp}, ProxyBrowser: ${wantsProxyBrowser})`);
     return created;
+  } else if (domainConfig && !overrideConfig) {
+    const learnImpit = wantsImpersonatedHttp && !domainConfig.use_impersonated_http;
+    const learnProxyHttp = wantsProxyHttp && domainConfig.use_proxy_http !== false && !domainConfig.use_proxy_http;
+    if (learnImpit || learnProxyHttp) {
+      const updates: Partial<RetailerConfig> = {
+        domain: domainConfig.domain,
+        ...(learnImpit ? { use_impersonated_http: true } : {}),
+        ...(learnProxyHttp ? { use_proxy_http: true } : {}),
+      };
+      const updated = await retailerRepository.upsert(updates);
+      configCache.invalidate(domainConfig.domain);
+      extractionSteps.push(`Retailer | Config | Persisted learned flags (Impit: ${learnImpit}, ProxyHTTP: ${learnProxyHttp})`);
+      return updated;
+    }
   }
   return domainConfig;
 }
@@ -141,7 +159,7 @@ export async function handleAutoMapping(
         `Name: ${upsertData.name || 'Unknown'}`,
         `Domain: ${upsertData.domain}`,
         `Currency Hint: ${upsertData.currency_hint || 'None'}`,
-        `Engine: ${upsertData.use_browser_scraper ? 'Browser Scraper' : 'Standard (HTTP)'}`
+        `Engine: ${upsertData.use_browser_scraper ? 'Browser Scraper' : (upsertData.use_impersonated_http ? 'Impersonated HTTP (Impit)' : 'Standard (HTTP)')}`
       ];
       if (upsertData.name_selectors && upsertData.name_selectors.length > 0) autoMapTrace.push(`Name Selectors: ${JSON.stringify(upsertData.name_selectors)}`);
       if (upsertData.price_selectors && upsertData.price_selectors.length > 0) autoMapTrace.push(`Price Selectors: ${JSON.stringify(upsertData.price_selectors)}`);
