@@ -47,6 +47,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Visiting the login or register page with SSO disabled no longer logs a
+  `WARN HTTP GET /api/auth/oidc/config/public 404` or a browser console error
+  (#378). The capability-discovery endpoint sat behind the SSO feature-flag
+  gate, so the default local-auth configuration produced a 404 on every
+  unauthenticated page load; it now answers `200` with a disabled view, while
+  the SSO flow routes still return `404`. The register page no longer requests
+  it at all, since only the login screen renders anything from it.
+
 - `make dev` no longer reports local development instances to the production
   telemetry collector (#374). The scheduler sends a boot ping 120 seconds after
   startup and a daily ping thereafter, and nothing at runtime tells a dev
