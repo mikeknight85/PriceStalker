@@ -13,6 +13,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Products whose price has never changed show their price history again (#373).
+  A price is only recorded when it changes, so a steadily priced product has a
+  single recording -- and the history query filtered it out as soon as it fell
+  outside the selected window, leaving the History tab reporting "No price
+  history available yet" and "0 recordings" for a product that was being
+  scraped successfully. The query now carries a prior anchor, as the dashboard
+  sparkline already did, which also restores the opening price of any window
+  whose only change happened inside it. A single-point history is drawn as a
+  flat line across the window rather than a lone dot, and a store with one
+  recorded price is no longer invisible on the multi-store chart.
+
 - Scrape failures during product discovery (`bot_challenge`, `page_unavailable`,
   `auto_map_rejected`, `browser_scraper_failed`, `no_price_found`) now return
   HTTP `400` with their actionable error message instead of falling through to
