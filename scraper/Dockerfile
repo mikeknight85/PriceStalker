@@ -79,10 +79,18 @@ COPY --chown=node:node --from=builder /app/scraper/dist ./scraper/dist
 USER node
 WORKDIR /app/scraper
 
+ARG APP_VERSION=
+ARG CHANNEL=
+ARG GIT_SHA=
+ARG BUILD_DATE=
 ENV PUPPETEER_EXECUTABLE_PATH=/usr/bin/chromium \
     NODE_ENV=production \
     PORT=5100 \
-    TINI_SUBREAPER=1
+    TINI_SUBREAPER=1 \
+    APP_VERSION=${APP_VERSION} \
+    APP_CHANNEL=${CHANNEL} \
+    GIT_SHA=${GIT_SHA} \
+    BUILD_DATE=${BUILD_DATE}
 
 EXPOSE 5100
 
