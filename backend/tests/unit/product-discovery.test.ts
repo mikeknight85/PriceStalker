@@ -92,7 +92,30 @@ describe('ProductDiscoveryService Scrape Failure Reporting', () => {
     } as unknown as ScrapedProductWithVoting);
 
     await expect(service.initiateProductDiscovery(1, 'https://example.com/product', null))
-      .rejects.toThrow('The retailer blocked the request (Imperva/Incapsula Challenge). Enable the Browser Scraper for this retailer under Admin -> Retailers, or configure a proxy, then try again.');
+      .rejects.toMatchObject({
+        message: 'The retailer blocked the request (Imperva/Incapsula Challenge). Enable the Browser Scraper for this retailer under Admin -> Retailers, or configure a proxy, then try again.',
+        statusCode: 400,
+      });
+  });
+
+  it('sets statusCode 400 when auto-map is rejected so route handler does not log a 500 stack trace', async () => {
+    vi.mocked(scrapeProductWithVoting).mockResolvedValueOnce({
+      name: null,
+      retailerName: null,
+      price: null,
+      imageUrl: null,
+      url: 'https://example.com/product',
+      stockStatus: 'unknown',
+      priceCandidates: [],
+      needsReview: false,
+      failureReason: 'auto_map_rejected',
+    } as unknown as ScrapedProductWithVoting);
+
+    await expect(service.initiateProductDiscovery(1, 'https://example.com/product', null))
+      .rejects.toMatchObject({
+        message: 'AI auto-mapping could not find a usable price on this page, so no retailer configuration was saved. Add price selectors for this retailer under Admin -> Retailers, or use the Live Tester to work them out.',
+        statusCode: 400,
+      });
   });
 
   it('sanitizes generic modal noise in product name before creating product', async () => {
