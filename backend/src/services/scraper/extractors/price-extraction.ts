@@ -14,13 +14,8 @@ import {
   resolveJsonLdPathWithParent,
 } from './jsonld-utils';
 import { selectMatchingVariantItem } from './schema-variant';
+import { classifySchemaPriceType } from './schema-price-type';
 
-const ORIGINAL_PRICE_TYPES: ReadonlySet<string> = new Set([
-  'strikethroughprice',
-  'listprice',
-  'srp',
-  'msrp',
-]);
 
 const SKIPPED_PRICE_TYPES: ReadonlySet<string> = new Set([
   'downpayment',
@@ -288,8 +283,18 @@ export function extractJsonLdCandidates(
 
           if (isScalarPriceValue(specVal)) {
             const specCurrency = normalizeSchemaCurrency(specRecord.priceCurrency, resolvedCurrency);
-            const isMember = Boolean(specRecord.validForMemberTier);
-            const isOriginal = ORIGINAL_PRICE_TYPES.has(priceTypeToken);
+            // `validForMemberTier` is not the only way a page says "members
+            // only". Some publish `priceType: "Member Price"` or
+            // `TierBenefitLoyaltyPrice` with no tier at all, and those were
+            // emitted as plain `json-ld` -- a members-only price entering the
+            // standard-price pool (issue #377). Classified through the same
+            // helper the microdata extractor uses, so the two agree.
+            const priceClass = classifySchemaPriceType({
+              priceType: typeof specRecord.priceType === 'string' ? specRecord.priceType : null,
+              hasMemberTier: Boolean(specRecord.validForMemberTier),
+            });
+            const isMember = priceClass === 'member-price';
+            const isOriginal = priceClass === 'original-price';
             const method: ExtractionMethod = isMember
               ? 'member-price'
               : isOriginal

@@ -13,6 +13,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Member and struck-through prices published as HTML microdata are classified
+  instead of competing with the real price (#377). The microdata extractor
+  walked from `[itemprop="price"]` straight to the enclosing offer without
+  reading the `priceSpecification` in between, so a loyalty price and an RRP
+  were both emitted as standard-price candidates -- on a page advertising
+  "$179.99, $89.99 for members" three standard candidates entered consensus for
+  one product. JSON-LD gained the same treatment for pages that use
+  `priceType: "Member Price"` or `TierBenefitLoyaltyPrice` without a
+  `validForMemberTier`.
+
 - Hardened Schema.org and JSON-LD extraction across price, stock, title, image, retailer name, and soft-404 checks:
   - Tolerate `<script type="application/ld+json; charset=utf-8">`, mixed-case type attributes, UTF-8 BOMs, CDATA wrappers, and trailing commas across extraction and DOM denoising.
   - Ignore non-product Schema.org containers (`isRelatedTo`, `isSimilarTo`, `isAccessoryOrSparePartFor`, `addOn`, `ItemList`, `BreadcrumbList`, `Review`, `shippingDetails`, `hasMerchantReturnPolicy`) so carousel or accessory offers do not leak into product prices or stock.

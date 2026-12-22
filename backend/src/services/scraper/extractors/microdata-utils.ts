@@ -8,6 +8,8 @@ import {
   normalizeSchemaTypeToken,
 } from './jsonld-utils';
 
+import { classifySchemaPriceType, type SchemaPriceClass } from './schema-price-type';
+
 const IGNORED_MICRODATA_PROPS: ReadonlySet<string> = new Set(
   Array.from(IGNORED_SCHEMA_KEYS, k => k.toLowerCase())
 );
@@ -150,6 +152,63 @@ function findScopedCurrency(
  * Extracts price candidates from scoped Schema.org Microdata (`Product`/`Offer` `itemscope`),
  * pairing each price with its scoped `[itemprop="priceCurrency"]`.
  */
+/**
+ * Classifies the price specification a microdata price sits inside, if any.
+ *
+ * `[itemprop="price"]` inside a `UnitPriceSpecification` is not necessarily the
+ * price of the product: the same `Offer` can carry several specifications, and
+ * schema.org says which is which through `priceType` and `validForMemberTier`
+ * on the specification -- siblings of the `price` itself, not ancestors of it.
+ * So the sibling properties have to be read from the specification scope, which
+ * is what this walks up to find (issue #377).
+ *
+ * Harris Scarfe is the reported example:
+ *
+ *   <div itemprop="priceSpecification" itemscope
+ *        itemtype="http://schema.org/UnitPriceSpecification">
+ *     <meta itemprop="price" content="89.99"/>
+ *     <meta itemprop="priceType" content="Member Price"/>
+ *     <meta itemprop="validForMemberTier" content=".../welcome#Friends"/>
+ *   </div>
+ *
+ * Returns `null` both for a plain price and for a price outside any
+ * specification; the caller treats those the same way.
+ */
+function classifyEnclosingPriceSpecification(
+  $: CheerioAPI,
+  el: CheerioElement
+): SchemaPriceClass {
+  const scope = $(el)
+    .parents('[itemprop]')
+    .filter((_, parent) => {
+      const prop = $(parent).attr('itemprop');
+      if (!prop) return false;
+      return prop.trim().toLowerCase().split(/\s+/).includes('pricespecification');
+    })
+    .first();
+
+  if (scope.length === 0) return null;
+
+  // Read only this specification's own properties. A nested specification
+  // would otherwise borrow its parent's `priceType`.
+  const ownProp = (name: string): string | undefined => {
+    const match = scope
+      .find(`[itemprop="${name}"]`)
+      .filter((_, node) => {
+        const nearest = $(node).parents('[itemprop="priceSpecification"]').first();
+        return nearest.length > 0 && nearest.is(scope);
+      })
+      .first();
+    if (match.length === 0) return undefined;
+    return (match.attr('content') || match.attr('href') || match.text() || '').trim() || undefined;
+  };
+
+  return classifySchemaPriceType({
+    priceType: ownProp('priceType'),
+    hasMemberTier: ownProp('validForMemberTier') !== undefined,
+  });
+}
+
 export function extractMicrodataPriceCandidates(
   $: CheerioAPI,
   currencyHint?: string,
@@ -172,10 +231,16 @@ export function extractMicrodataPriceCandidates(
 
     const parsed = parsePrice(rawVal, resolvedCurrency, localeHint);
     if (parsed && parsed.price > 0) {
+      // A member or struck-through price must not be emitted as
+      // `schema-microdata`, which is a *standard* price candidate weighted 1.5
+      // in consensus. It would then compete against the price the user would
+      // actually pay, and on a page advertising "$179.99, $89.99 for members"
+      // the tracked price became a question of which way the weights fell.
+      const priceClass = classifyEnclosingPriceSpecification($, el);
       candidates.push({
         price: parsed.price,
         currency: resolvedCurrency,
-        method: 'schema-microdata',
+        method: priceClass ?? 'schema-microdata',
         confidence: 0.90,
       });
     }
