@@ -110,6 +110,12 @@ describe('impit native transport & acquireImpitHtml', () => {
         return;
       }
 
+      if (url === '/always-429') {
+        res.writeHead(429, { 'Content-Type': 'text/html', 'Retry-After': '0' });
+        res.end('Too Many Requests');
+        return;
+      }
+
       if (url === '/flaky-429') {
         flakyCalls += 1;
         if (flakyCalls === 1) {
@@ -377,6 +383,40 @@ describe('impit native transport & acquireImpitHtml', () => {
 
     expect(html).toContain('Recovered 429');
     expect(flakyCalls).toBe(2);
+  });
+
+  /**
+   * #357 escalates a persistent 429 to `BotChallengeError`, which is the only
+   * thing `acquireHtml` acts on: it is what triggers the HTTP-proxy retry and
+   * then the browser fallback. Nothing else in the chain recognises a raw
+   * status error, so without this a rate-limited scrape just fails.
+   *
+   * The escalation has to be repeated on this transport. `isRetryableStatus`
+   * catches 429 before `classifyHttpStatus` is reached, so the status never
+   * passes through the shared classifier that handles 403 and 406 -- and the
+   * domains this transport is turned on for are bot-walled ones, which are
+   * precisely the ones that answer 429.
+   */
+  it('escalates a persistent 429 to BotChallengeError once retries are exhausted', async () => {
+    await expect(
+      acquireImpitHtml({
+        url: `${baseUrl}/always-429`,
+        domain: '127.0.0.1',
+        extractionSteps: [],
+      })
+    ).rejects.toThrow(new BotChallengeError('HTTP 429 Too Many Requests'));
+  });
+
+  it('records the 429 challenge in the extraction trace', async () => {
+    const extractionSteps: string[] = [];
+
+    await expect(
+      acquireImpitHtml({ url: `${baseUrl}/always-429`, domain: '127.0.0.1', extractionSteps })
+    ).rejects.toThrow(BotChallengeError);
+
+    // The trace is what the Scrape Inspector and the voting modal read, so a
+    // challenge that is escalated but not recorded is invisible to an operator.
+    expect(extractionSteps.some(step => step.includes('HTTP 429 Too Many Requests'))).toBe(true);
   });
 
   it('decompresses gzip and decodes iso-8859-1 currency/accented characters', async () => {

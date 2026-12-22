@@ -210,6 +210,25 @@ function handleImpitError(err: unknown, extractionSteps: string[], requestId?: s
     throw new BotChallengeError('Redirect Loop (Queue-it / Anti-Bot Challenge)');
   }
 
+  // 429 has to escalate here as well as on the Axios path (#357), and it has
+  // to be done in this handler rather than beside the status check above.
+  //
+  // `isRetryableStatus` catches 429 *before* `classifyHttpStatus` is reached,
+  // so a rate-limited response leaves `withRetry` as a bare `ImpitStatusError`
+  // -- which `acquireHtml` does not recognise, so neither the HTTP-proxy retry
+  // nor the browser fallback runs and the scrape just fails. #357 added exactly
+  // that escalation for Axios, and without this the impersonated transport
+  // silently undoes it on the domains it is turned on for: a bot-walled
+  // retailer is the one most likely to answer 429.
+  //
+  // Placed after `withRetry` has given up on purpose. A 429 is worth retrying
+  // with backoff first, and only a 429 that survives the retries is evidence
+  // the transport itself is being refused.
+  if (err instanceof ImpitStatusError && err.status === 429) {
+    extractionSteps.push('Request | Challenge | HTTP 429 Too Many Requests');
+    throw new BotChallengeError('HTTP 429 Too Many Requests');
+  }
+
   const message = scrubUrlCredentials(err instanceof Error ? err.message : String(err));
   extractionSteps.push(`Request | Error | ${errCode}: ${message}`);
   throw err;

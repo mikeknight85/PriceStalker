@@ -141,7 +141,14 @@ function handleAxiosError(err: any, url: string, extractionSteps: string[], requ
     }
   }
 
-  if (isRedirectLoopError(err)) {
+  // #357's escalation, kept, with the redirect check moved onto this branch's
+  // shared `isRedirectLoopError` helper rather than its inlined predecessor.
+  if (err instanceof AxiosError && status === 403) {
+    throw new BotChallengeError('HTTP 403 Forbidden');
+  } else if (err instanceof AxiosError && status === 429) {
+    extractionSteps.push('Request | Challenge | HTTP 429 Too Many Requests');
+    throw new BotChallengeError('HTTP 429 Too Many Requests');
+  } else if (isRedirectLoopError(err)) {
     extractionSteps.push(`Request | Redirect Loop | ${err.message || 'Maximum number of redirects exceeded'}`);
     throw new BotChallengeError('Redirect Loop (Queue-it / Anti-Bot Challenge)');
   }
