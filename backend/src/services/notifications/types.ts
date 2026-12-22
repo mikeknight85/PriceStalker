@@ -44,6 +44,8 @@ export interface NotificationResult {
   channelsFailed: string[];
 }
 
+export const NOTIFICATION_TIMEOUT_MS = 10000;
+
 export interface NotificationProvider {
   send(payload: NotificationPayload): Promise<boolean>;
 }

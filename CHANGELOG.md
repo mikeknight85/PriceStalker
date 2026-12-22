@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Documentation highlighting PriceStalker's architecture, lightweight HTTP extraction engine, on-demand browser offloading, and low-resource homelab footprint in `README.md` and user guides.
+
 ### Fixed
 
 - Items view image propagation, mobile store-linking readability, standard
@@ -21,6 +25,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     store/category suffixes, preserves spaces between adjacent child elements,
     rejects generic section headings (`Overview`, `Specifications`, etc.), and
     guides AI retailer generation away from `<title>`/`og:title` suffixes.
+
+- Product refreshes no longer block waiting for notification delivery,
+  preventing the product page action buttons from hanging when an SMTP server
+  or external notification channel is slow or unreachable. Email and HTTP
+  notification providers (including the system mailer) now also enforce bounded
+  connection and request timeouts instead of relying on multi-minute defaults.
+
+- Scrape failures during product discovery (`bot_challenge`, `page_unavailable`,
+  `auto_map_rejected`, `browser_scraper_failed`, `no_price_found`) now return
+  HTTP `400` with their actionable error message instead of falling through to
+  `500 Failed to add product` with a full stack trace, and the backend container
+  enables `--enable-source-maps` so unexpected error stack traces map back to
+  TypeScript source locations.
+
+- Active Add to Cart / Buy Now buttons in generic stock phrase detection now
+  take precedence over stray body-text out-of-stock phrases (such as
+  `"discontinued"` in press quotes), while ignoring disabled, sold-out, or
+  hidden buy buttons and stripping closed `<dialog>` / `[hidden]` containers
+  during phrase scanning (#346).
+
+- Plain HTTP `429 Too Many Requests` responses during scraping now escalate as
+  a `BotChallengeError` instead of aborting immediately, allowing the HTTP proxy
+  retry and Browser Scraper fallback to run automatically.
 
 - A retailer's own price rule now outranks the page's JSON-LD price (#308,
   finding 1). The weighted fallback is documented as "Custom CSS > JSON-LD >
@@ -39,6 +66,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   presence rule as every other editable field -- supplied means set it, absent
   means leave it -- and clearing a name still requires "Allow name removal".
 
+- Email `email_to` now falls back to the user's profile email when left blank,
+  and Test Email previews the real `price_drop` alert template.
+- Fixed `.form-group input` CSS stretching checkboxes across settings forms.
+
 - Multiple JSON-LD offers now respect primary/buybox offer precedence for stock
   availability (#169). Secondary marketplace sellers, back-orders, or add-ons
   marked in-stock no longer falsely mark an out-of-stock retail item as
@@ -47,7 +78,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Event-aware HTML + plain-text email notifications with new template variables
+  (`{{app_url}}`, `{{title}}`, `{{headline}}`, `{{detail}}`, `{{savings}}`,
+  `{{discount_percent}}`), always including a direct link to the product page in
+  PriceStalker alongside the retailer link.
+- Per-user email event filters (migration `034_email_notification_filters.ts`)
+  so transient scrape failures ("Still retrying", e.g. bot checks) stay in the
+  in-app feed by default without spamming the user's inbox.
+- Per-user SMTP authentication and TLS settings in Notification Channels
+  (`smtp_user`, write-only `smtp_pass`, `smtp_tls_mode`, `smtp_reject_unauthorized`,
+  migration `035_email_smtp_tls_auth.ts`), plus `smtp_host`, `smtp_port`, and
+  `email_from` inputs with automatic fallback to `SMTP_FALLBACK_*` env vars
+  (including `SMTP_FALLBACK_TLS_MODE` and `SMTP_FALLBACK_REJECT_UNAUTHORIZED`).
+
 - Model Context Protocol (MCP) server workspace (`pricestalker-mcp`) providing diagnostic and operational tools (including live URL debug extraction), 3 context resources, and a `debug-retailer` prompt over `stdio`, authenticated with scoped system API tokens and egress output scrubbing (#163, ADR 001).
+- Optional Cloudflare Access Service Token (`PRICESTALKER_CF_ACCESS_CLIENT_ID` / `PRICESTALKER_CF_ACCESS_CLIENT_SECRET`), custom proxy header (`PRICESTALKER_HEADERS`), and proxy-aware `302`/HTML error detection in `pricestalker-mcp` for instances behind Cloudflare Access, Authentik, or custom reverse proxies.
 
 - Configurable SearXNG search engines in Admin -> Core System Settings. Defaults to inheriting the SearXNG instance's own `settings.yml` active engines without overriding query parameters. Administrators can optionally switch to custom engine selection with interactive tag chips, dynamic quick-add presets (`brave`, `startpage`, `duckduckgo_web`, `google`, `bing`, `qwant`, `mojeek`), and custom engine inputs (#287). Adds migration 030.
   **This changes search behaviour on upgrade**: queries previously forced

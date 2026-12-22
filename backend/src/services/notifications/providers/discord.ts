@@ -1,5 +1,5 @@
 import axios from 'axios';
-import { NotificationProvider, NotificationPayload } from '../types';
+import { NotificationProvider, NotificationPayload, NOTIFICATION_TIMEOUT_MS } from '../types';
 import { executeProviderRequest, interpolateTemplate } from '../utils';
 import { describeEvent } from '../events';
 
@@ -13,7 +13,7 @@ export class DiscordProvider implements NotificationProvider {
     return executeProviderRequest('Discord', async () => {
       if (this.template) {
         const message = interpolateTemplate(this.template, payload);
-        await axios.post(this.webhookUrl, { content: message });
+        await axios.post(this.webhookUrl, { content: message }, { timeout: NOTIFICATION_TIMEOUT_MS });
         return;
       }
 
@@ -34,7 +34,7 @@ export class DiscordProvider implements NotificationProvider {
           url: payload.productUrl,
           timestamp: new Date().toISOString(),
         }],
-      });
+      }, { timeout: NOTIFICATION_TIMEOUT_MS });
     });
   }
 }
