@@ -13,6 +13,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The startup exchange-rate check no longer warns on every boot because of a
+  currency that no longer exists (#379). It judged freshness by the *oldest*
+  stored rate, and a sync only writes the currencies the upstream feed
+  returns -- so `MRO`, retired in favour of `MRU` in 2018 and no longer
+  published, pinned the result permanently in the past and logged
+  `Exchange rates are stale` however healthy the sync was. Freshness is now
+  the time of the last successful sync; rows the feed has stopped returning
+  are reported at INFO instead, since a defunct currency cannot be refreshed.
+
 - Plain HTTP `429 Too Many Requests` responses during scraping now escalate as
   a `BotChallengeError` instead of aborting immediately, allowing the HTTP proxy
   retry and Browser Scraper fallback to run automatically.
