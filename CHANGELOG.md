@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Migrated the remote browser scraper from `puppeteer` + `puppeteer-extra-plugin-stealth` to `patchright-core` + `@ghostery/adblocker-playwright`, defaulted `BROWSER_HEADLESS` to `false` (Xvfb), and stopped sending a spoofed system-default `User-Agent` override when no retailer-specific `user_agent` is configured so Chromium uses its native identity.
+- Added automatic per-session cold-origin warm-up in the browser scraper when a challenge or soft-block wall is encountered.
+
+### Fixed
+
+- Recognised soft-block challenge pages (`"sorry, we couldn't load this page right now"`) in challenge/block detection (migration `037_seed_soft_block_challenge_phrase`) and raised the challenge body size guard from `15000` to `25000` bytes to account for adblocker `<style>` injection.
+- Stripped `header`, `footer`, and `nav` elements in `checkGenericStockPhrases` so navigation links (such as `"Pre-Order"` category links) do not falsely mark in-stock products as `pre_order`.
+
+
+- False-positive bot challenge detection on full-size loaded product pages that embed Imperva/Incapsula resource scripts (`_Incapsula_Resource`) or Product/Offer JSON-LD structured data (#345). Size-gating `_Incapsula_Resource` and skipping challenge waits when Product/Offer JSON-LD is already present avoids ~24s of wasted auto-resolve retries and misleading `Unresolved challenge wall returned` warnings.
+
 ### Added
 
 - Documentation highlighting PriceStalker's architecture, lightweight HTTP extraction engine, on-demand browser offloading, and low-resource homelab footprint in `README.md` and user guides.
@@ -23,6 +36,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   whose only change happened inside it. A single-point history is drawn as a
   flat line across the window rather than a lone dot, and a store with one
   recorded price is no longer invisible on the multi-store chart.
+
+- Unresolved bot-challenge pages now discard misleading stock/metadata extracted from the block page (preventing `"unavailable"` text on a challenge interstitial from saving as `out_of_stock`) and skip consensus/AI verification phases.
+
+- Hardened Schema.org and JSON-LD extraction across price, stock, title, image, retailer name, and soft-404 checks:
+  - Tolerate `<script type="application/ld+json; charset=utf-8">`, mixed-case type attributes, UTF-8 BOMs, CDATA wrappers, and trailing commas across extraction and DOM denoising.
+  - Ignore non-product Schema.org containers (`isRelatedTo`, `isSimilarTo`, `isAccessoryOrSparePartFor`, `addOn`, `ItemList`, `BreadcrumbList`, `Review`, `shippingDetails`, `hasMerchantReturnPolicy`) so carousel or accessory offers do not leak into product prices or stock.
+  - Resolve dot/bracket-path `jsonld_price_key` and `jsonld_name_key` configs, filter non-unit-purchase `priceSpecification` entries (unit-rate, installment, bulk-tier, and delivery charges), and map `SRP`/`MSRP` `priceType` values to `original-price`.
+  - Support `PreSale`, `InStoreOnly`, `BackOrder`, `Reserved`, and `MadeToOrder` Schema.org availability values, `AggregateOffer.offerCount === 0` out-of-stock signals, scoped `[itemprop="availability"]`, array `@type` on `Offer`, and shared path-only variant URL matching across stock and price extraction.
+  - Resolve `@graph` `@id` references across JSON-LD price, stock, retailer, image, and auto-mapping extractors with cycle protection.
+  - Support time-bounded `SalePrice` `priceSpecification` entries (`validFrom` / `validThrough`), emit superseded regular prices as `original-price`, and extract scoped Schema.org Microdata (`schema-microdata`) prices paired with `priceCurrency`.
+  - Fix `extractRetailerFromJsonLd` crashes on array `@type`, recognize `OnlineStore`/`Store`/`LocalBusiness` and `AggregateOffer` sellers, and stop falling back to `Product.brand` as the retailer name.
+  - Support `ProductGroup` and multi-entry `image[]` arrays in JSON-LD image extraction, decode HTML entities in JSON-LD product titles, detect `ProductGroup` / `AggregateOffer` in heuristic auto-mapping, and recognize `ProductGroup` in soft-404 `noindex` guards.
+
+- Items view image propagation, mobile store-linking readability, standard
+  product view layout, and product title cleanup (#351):
+  - Merging, attaching, or adding a store listing to an item now propagates a
+    missing or corrupted `image_url` to the parent item, and item grouping falls
+    back across empty strings and sibling listings.
+  - Store-linking modals (`AttachStoreModal`, `LinkToItemModal`) stack and wrap
+    product names cleanly on mobile instead of truncating them beside prices
+    and action buttons, and the standard product overview layout is simplified.
+  - Scraper title extraction strips trailing `|`, `—`, `–`, and `: <retailer>`
+    store/category suffixes, preserves spaces between adjacent child elements,
+    rejects generic section headings (`Overview`, `Specifications`, etc.), and
+    guides AI retailer generation away from `<title>`/`og:title` suffixes.
+
+- Product refreshes no longer block waiting for notification delivery,
+  preventing the product page action buttons from hanging when an SMTP server
+  or external notification channel is slow or unreachable. Email and HTTP
+  notification providers (including the system mailer) now also enforce bounded
+  connection and request timeouts instead of relying on multi-minute defaults.
 
 - Scrape failures during product discovery (`bot_challenge`, `page_unavailable`,
   `auto_map_rejected`, `browser_scraper_failed`, `no_price_found`) now return
@@ -69,6 +113,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   in-stock availability across available product options.
 
 ### Added
+
+- Scraper-wide headful Chromium under Xvfb, controlled via `BROWSER_HEADLESS` (`SCRAPER_BROWSER_HEADLESS` in Compose/Swarm; defaults to `true`, set to `false` to run genuine headful Chromium against an internal `Xvfb` virtual display to bypass headless-detecting bot walls) (#313).
+
+- Kasada bot-challenge detection (`Kasada Challenge`) in backend challenge classification and browser scraper interstitial recognition, size-gated so passive Kasada SDK scripts on loaded product pages do not false-positive.
+
+- **Admin -> About** tab (`GET /api/admin/about`) displaying running versions, channels, commit SHAs, and build dates for Frontend, Backend, and Scraper (with version-mismatch alerts), runtime and PostgreSQL/migration metadata, active integration flags, and a one-click sanitized **Copy Diagnostic Summary** button for bug reports.
+- Accurate `APP_VERSION`, `APP_CHANNEL`, `GIT_SHA`, and `BUILD_DATE` build metadata injection across CI and Dockerfiles (`backend`, `frontend`, `scraper`), so `:beta` images report `<version>-beta+<sha>` while `:stable` release tags remain `<version>`.
+
+- Website-down and scheduled-maintenance detection (`site_maintenance`) across HTML acquisition and orchestration:
+  - Detects HTTP 200 maintenance and outage splash pages (with product-evidence and page-size guards so live product pages and out-of-stock notices are unaffected), maintenance redirects (`/maintenance`, `/site-maintenance`, `/under-maintenance`, `/downtime`, `/service-unavailable`), and HTTP 502/503/504/520–526 server outage responses (preserving bot-challenge precedence on 503 WAF walls).
+  - Classifies `site_maintenance` as a **transient** unavailable reason so scheduled refreshes count the failure without overwriting product stock status, triggering AI auto-mapping, or pausing monitoring, and product discovery surfaces an actionable maintenance message.
 
 - Event-aware HTML + plain-text email notifications with new template variables
   (`{{app_url}}`, `{{title}}`, `{{headline}}`, `{{detail}}`, `{{savings}}`,

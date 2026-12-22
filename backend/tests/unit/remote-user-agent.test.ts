@@ -1,7 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { acquireRemoteHtml } from '../../src/services/scraper/acquisition/remote';
 import { fetchRemoteHtml } from '../../src/services/scraper/transport/remote';
-import { FALLBACK_USER_AGENT } from '../../src/services/scraper/transport/headers';
 import type { RetailerConfig } from '../../src/models';
 
 /**
@@ -65,15 +64,14 @@ describe('the browser path always sends a User-Agent', () => {
     getDefaultUserAgent.mockResolvedValue('Mozilla/5.0 System Default Chrome/146.0.0.0');
   });
 
-  it('resolves the system default when the retailer has no override', async () => {
-    // This is the bug: `userAgent` used to be absent from this object entirely.
+  it('omits userAgent when the retailer has no override so Patchright uses native Chromium identity', async () => {
     const options = await requestOptions(config({ use_browser_scraper: true }));
-    expect(options.userAgent).toBe('Mozilla/5.0 System Default Chrome/146.0.0.0');
+    expect(options.userAgent).toBeUndefined();
   });
 
-  it('resolves one even with no retailer config at all', async () => {
+  it('omits userAgent with no retailer config at all', async () => {
     const options = await requestOptions(undefined);
-    expect(options.userAgent).toBe('Mozilla/5.0 System Default Chrome/146.0.0.0');
+    expect(options.userAgent).toBeUndefined();
   });
 
   it('still prefers the retailer override', async () => {
@@ -82,25 +80,15 @@ describe('the browser path always sends a User-Agent', () => {
     expect(options.userAgent).toBe(override);
   });
 
-  it('falls back to the built-in string when nothing is configured', async () => {
+  it('omits userAgent when nothing is configured', async () => {
     getDefaultUserAgent.mockResolvedValue(null);
     const options = await requestOptions(config({ use_browser_scraper: true }));
-    expect(options.userAgent).toBe(FALLBACK_USER_AGENT);
+    expect(options.userAgent).toBeUndefined();
   });
 
   it('never sends the empty string a blank override would produce', async () => {
-    // A retailer row with '' in user_agent must not silently disable the UA.
-    getDefaultUserAgent.mockResolvedValue('Mozilla/5.0 System Default Chrome/146.0.0.0');
     const options = await requestOptions(config({ use_browser_scraper: true, user_agent: '' }));
-    expect(options.userAgent).toBe('Mozilla/5.0 System Default Chrome/146.0.0.0');
-  });
-
-  it('resolves the same identity the dynamic fallback would', async () => {
-    // fallback.ts calls resolveUserAgent(override); the two paths presenting
-    // different browsers for one product is the fault being closed here.
-    const { resolveUserAgent } = await import('../../src/services/scraper/transport/headers');
-    const options = await requestOptions(config({ use_browser_scraper: true }));
-    expect(options.userAgent).toBe(await resolveUserAgent(null));
+    expect(options.userAgent).toBeUndefined();
   });
 
   it('leaves the proxy and referrer handling alone', async () => {

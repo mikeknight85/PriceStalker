@@ -21,7 +21,11 @@ import type { ScrapedProductWithVoting } from '../../src/types/scraper';
  */
 
 const challenge: { reason: string | null } = { reason: 'Akamai Behavioural Challenge' };
-const candidates: { push: boolean } = { push: false };
+const candidates: { push: boolean; pushMisleadingOos: boolean } = { push: false, pushMisleadingOos: false };
+const spies = vi.hoisted(() => ({
+  runConsensusPhase: vi.fn().mockResolvedValue(undefined),
+  runVerificationPhase: vi.fn().mockResolvedValue(undefined),
+}));
 
 vi.mock('../../src/services/scraper/orchestration/init', () => ({
   initScrapeSession: async () => ({
@@ -51,6 +55,14 @@ vi.mock('../../src/services/scraper/orchestration/extraction', () => ({
   runExtractionPhase: async (_opts: unknown, result: ScrapedProductWithVoting) => {
     // Phase 2 writes into the result object, which is how the success-first
     // branch in Phase 3 sees that a price was found despite the challenge.
+    if (candidates.pushMisleadingOos) {
+      result.stockStatus = 'out_of_stock';
+      result.stockCandidates = [{ value: 'out_of_stock', method: 'generic-phrases', confidence: 0.5 }];
+      result.name = 'Access Denied';
+      result.nameCandidates = [{ value: 'Access Denied', method: 'title', confidence: 0.5 }];
+      result.imageUrl = 'https://target.com.au/logo.png';
+      result.imageCandidates = [{ value: 'https://target.com.au/logo.png', method: 'og', confidence: 0.5 }];
+    }
     if (candidates.push) {
       result.priceCandidates = [{ price: 79, currency: 'AUD', method: 'json-ld', confidence: 0.95 }];
       result.price = { price: 79, currency: 'AUD' };
@@ -60,11 +72,11 @@ vi.mock('../../src/services/scraper/orchestration/extraction', () => ({
 }));
 
 vi.mock('../../src/services/scraper/orchestration/consensus', () => ({
-  runConsensusPhase: async () => {},
+  runConsensusPhase: spies.runConsensusPhase,
 }));
 
 vi.mock('../../src/services/scraper/orchestration/verification', () => ({
-  runVerificationPhase: async () => {},
+  runVerificationPhase: spies.runVerificationPhase,
 }));
 
 vi.mock('../../src/services/scraper/orchestration/maintenance', () => ({
@@ -84,8 +96,10 @@ async function scrape() {
 
 describe('a detected challenge records a reason the refresh path can read', () => {
   beforeEach(() => {
+    vi.clearAllMocks();
     challenge.reason = 'Akamai Behavioural Challenge';
     candidates.push = false;
+    candidates.pushMisleadingOos = false;
   });
 
   it('sets bot_or_challenge alongside the failure reason', async () => {
@@ -122,5 +136,24 @@ describe('a detected challenge records a reason the refresh path can read', () =
   it('is a transient reason, so a bot wall can never mark a product gone', async () => {
     const { isDefinitiveUnavailable } = await import('../../src/types/availability');
     expect(isDefinitiveUnavailable((await scrape()).unavailableReason)).toBe(false);
+  });
+
+  it('discards misleading out_of_stock and metadata extracted from an unresolved challenge wall', async () => {
+    candidates.pushMisleadingOos = true;
+    const result = await scrape();
+    expect(result.stockStatus).toBe('unknown');
+    expect(result.name).toBeNull();
+    expect(result.imageUrl).toBeNull();
+    expect(result.failureReason).toBe('bot_challenge');
+    expect(result.unavailableReason).toBe('bot_or_challenge');
+    expect(spies.runConsensusPhase).not.toHaveBeenCalled();
+    expect(spies.runVerificationPhase).not.toHaveBeenCalled();
+  });
+
+  it('still runs consensus and verification when success-first clears the challenge', async () => {
+    candidates.push = true;
+    await scrape();
+    expect(spies.runConsensusPhase).toHaveBeenCalledTimes(1);
+    expect(spies.runVerificationPhase).toHaveBeenCalledTimes(1);
   });
 });

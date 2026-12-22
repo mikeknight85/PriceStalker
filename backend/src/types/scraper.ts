@@ -39,6 +39,7 @@ export interface ScrapedProduct {
 export type ScrapeFailureReason =
   | 'bot_challenge'
   | 'page_unavailable'
+  | 'site_maintenance'
   | 'auto_map_rejected'
   | 'browser_scraper_failed'
   | 'no_price_found';
@@ -75,4 +76,4 @@ export interface ScrapedProductWithVoting extends ScrapedProduct {
   unavailableReason?: UnavailableReason;
 }
 
-export type ExtractionMethod = 'json-ld' | 'site-specific' | 'generic-css' | 'custom-css' | 'custom-regex' | 'ai' | 'generic' | 'deal-price' | 'member-price' | 'pre-order-price' | 'original-price';
+export type ExtractionMethod = 'json-ld' | 'schema-microdata' | 'site-specific' | 'generic-css' | 'custom-css' | 'custom-regex' | 'ai' | 'generic' | 'deal-price' | 'member-price' | 'pre-order-price' | 'original-price';
