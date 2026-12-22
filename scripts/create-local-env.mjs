@@ -53,6 +53,19 @@ export function configureLocalEnvironment({
     ['JWT_SECRET', jwtSecret],
     ['DATABASE_URL', databaseUrl],
     ['LOCAL_POSTGRES_PORT', localPostgresPort],
+    // A local workspace is not an install, and the telemetry scheduler does not
+    // know the difference: it boot-pings the production collector 120 seconds
+    // after start and then once a day, so every `make dev` session reported
+    // itself as a real deployment (issue #374). Nothing else distinguishes dev
+    // from production at runtime -- `NODE_ENV` is set by neither the Makefile
+    // nor the backend's `dev` script -- so the opt-out is written here, where
+    // the developer can see it and undo it.
+    //
+    // `valueFor` returns any non-placeholder value already in `.env`, so a
+    // developer who has deliberately set `DISABLE_TELEMETRY=false` to test the
+    // ping keeps it: this adds the key when it is absent, and never overwrites
+    // an answer that is already there.
+    ['DISABLE_TELEMETRY', valueFor('DISABLE_TELEMETRY', 'true')],
   ]);
   const entriesToReplace = [...valuesToConfigure].filter(([key]) => existingValues.has(key) && !valueFor(key, ''));
   const missingEntries = [...valuesToConfigure].filter(([key]) => !existingValues.has(key));
