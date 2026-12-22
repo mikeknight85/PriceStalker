@@ -37,7 +37,7 @@ export function isSessionEligible(
   if (session.totalScrapes >= limits.maxScrapesPerBrowser) return false;
   // A session still launching has no browser yet; the caller awaits its
   // `launchPromise`. One whose transport has already dropped is out.
-  if (session.browser && !session.browser.connected) return false;
+  if (session.browser && session.browser.browser()?.isConnected() === false) return false;
   return true;
 }
 

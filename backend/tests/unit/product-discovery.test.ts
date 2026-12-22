@@ -118,6 +118,24 @@ describe('ProductDiscoveryService Scrape Failure Reporting', () => {
       });
   });
 
+  it('reports site maintenance with actionable message', async () => {
+    vi.mocked(scrapeProductWithVoting).mockResolvedValueOnce({
+      name: null,
+      retailerName: null,
+      price: null,
+      imageUrl: null,
+      url: 'https://example.com/product',
+      stockStatus: 'unknown',
+      priceCandidates: [],
+      needsReview: false,
+      failureReason: 'site_maintenance',
+      failureDetail: 'Site Down Notice',
+    } as unknown as ScrapedProductWithVoting);
+
+    await expect(service.initiateProductDiscovery(1, 'https://example.com/product', null))
+      .rejects.toThrow("The retailer's website appears to be temporarily down or under maintenance (Site Down Notice). Please try again later.");
+  });
+
   it('sanitizes generic modal noise in product name before creating product', async () => {
     vi.mocked(scrapeProductWithVoting).mockResolvedValueOnce({
       name: 'Cart limit reached',
