@@ -40,7 +40,7 @@ import { MigrationContext } from '../config/migrate';
  *
  * Appends only; no existing entry is removed or rewritten, so a custom
  * admin-configured list keeps everything it had. The previous value of each key
- * is snapshotted into `_backup_040_image_selectors` so `down` restores it
+ * is snapshotted into `_backup_038_image_selectors` so `down` restores it
  * verbatim, per the rule about migrations that modify learned or
  * user-configured data.
  *
@@ -50,7 +50,7 @@ import { MigrationContext } from '../config/migrate';
  * `link-preload` (0.85) and `og:image`/`twitter:image` (0.8).
  */
 
-const BACKUP_TABLE = '_backup_040_image_selectors';
+const BACKUP_TABLE = '_backup_038_image_selectors';
 
 const GALLERY_SELECTORS = [
   '[class*="gallery" i] img',

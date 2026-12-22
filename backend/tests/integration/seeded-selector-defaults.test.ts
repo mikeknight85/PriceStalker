@@ -3,7 +3,7 @@ import { Pool } from 'pg';
 import { CANONICAL_SELECTOR_ARRAYS } from '../../src/utils/system/cache/SettingsCache';
 
 /**
- * The defaults that migration 040 repairs are actually in the database.
+ * The defaults that migration 038 repairs are actually in the database.
  *
  * `SettingsCache` reads `system_settings` whenever the key exists, and
  * `006_seed_generic_selectors` makes sure it exists -- so for a seeded key,
@@ -16,7 +16,7 @@ import { CANONICAL_SELECTOR_ARRAYS } from '../../src/utils/system/cache/Settings
  * - #316 removed 'coming soon' from `generic_out_of_stock_phrases` on the
  *   stated premise that `generic_pre_order_phrases` already carried it. The
  *   canonical array did; the database did not. So the phrase matched nothing
- *   at all until 040.
+ *   at all until 038.
  *
  * Both are invisible to `tsc` and to any mocked test, because the only place
  * the discrepancy exists is between a TypeScript literal and a row.
@@ -33,7 +33,7 @@ import { CANONICAL_SELECTOR_ARRAYS } from '../../src/utils/system/cache/Settings
 const connectionString = process.env.TEST_DATABASE_URL;
 
 /**
- * Only the entries migration 040 guarantees, not the whole canonical array.
+ * Only the entries migration 038 guarantees, not the whole canonical array.
  *
  * A full canonical-vs-stored comparison fails for six arrays, and not every
  * difference is a bug -- 012 deliberately dropped the brand selectors and 026
@@ -132,7 +132,7 @@ describe.skipIf(!connectionString)('seeded generic selector defaults', () => {
     const extraction = new Set((stored.get('generic_image_selectors') ?? []).map(v => v.trim().toLowerCase()));
     const evidence = new Set((stored.get('generic_ai_image_selectors') ?? []).map(v => v.trim().toLowerCase()));
 
-    // Compared against what 040 guarantees in both, rather than the whole of
+    // Compared against what 038 guarantees in both, rather than the whole of
     // either list: the two legitimately differ elsewhere (the extraction list
     // carries `::attr(content)` forms the evidence pass has no use for).
     const shared = GUARANTEED.find(g => g.key === 'generic_ai_image_selectors')!.entries;
