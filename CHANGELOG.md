@@ -14,6 +14,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `make dev` no longer runs the every-minute price sweep against the whole
+  catalogue (#392). A local database is frequently a restored production
+  backup, so a development session scraped every due product alongside the
+  developer's live instance -- doubling the request rate a retailer sees from
+  one IP, and burying the URL being debugged in background scrapes. `make
+  dev-env` now writes `DISABLE_PRICE_CHECK_SCHEDULER=true`, which stops only
+  the scheduled sweep: manual adds and rescans, and the other scheduled jobs,
+  are unaffected.
+
 - The log scrubber now redacts every notification credential, not just the ones
   whose field name happens to contain `password`, `token` or `secret`. It
   matched key names by substring, so `smtp_pass`, `pushover_user_key`,
