@@ -839,3 +839,76 @@ describe('bot walls disguised as HTTP 403/404/410 and soft-404s', () => {
     expect(steps).toContain('Scraper | Fallback | Triggered by Robot Check Interstitial');
   });
 });
+
+describe('HTTP 406 escalates as a bot challenge (#394)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  /*
+   * Fastly and similar WAFs answer a plain HTTP client with a bare 406 and no
+   * body (sportsgirl.com.au). Before #394 only 403 and 429 escalated, so a 406
+   * fell through `handleAxiosError`'s final `else` and was rethrown as the raw
+   * AxiosError -- which the orchestrator records as `unknown_scrape_failure`.
+   *
+   * That is worse than a plain failure: because nothing classified it as a
+   * challenge, neither the proxy retry nor the browser fallback ran, so the
+   * domain never learned `use_proxy_http` or `use_browser_scraper` and every
+   * subsequent scrape repeated the same dead request.
+   */
+  it('throws BotChallengeError rather than the raw AxiosError', async () => {
+    vi.mocked(axios.get).mockRejectedValue(httpStatusError(406, ''));
+
+    const steps: string[] = [];
+    await expect(
+      acquireStandardHtml({
+        url: 'https://www.sportsgirl.com.au/product-083800-561',
+        domain: 'sportsgirl.com.au',
+        extractionSteps: steps,
+      })
+    ).rejects.toThrow(BotChallengeError);
+  });
+
+  it('records the challenge in the extraction trace', async () => {
+    vi.mocked(axios.get).mockRejectedValue(httpStatusError(406, ''));
+
+    const steps: string[] = [];
+    await expect(
+      acquireStandardHtml({
+        url: 'https://www.sportsgirl.com.au/product-083800-561',
+        domain: 'sportsgirl.com.au',
+        extractionSteps: steps,
+      })
+    ).rejects.toThrow('HTTP 406 Not Acceptable');
+
+    expect(steps).toContain('Request | Challenge | HTTP 406 Not Acceptable');
+    // The generic handler would have written `Request | Error | ...` instead.
+    expect(steps.some(s => s.startsWith('Request | Error |'))).toBe(false);
+  });
+
+  /*
+   * The point of the fix, not just the error type: a 406 has to reach the same
+   * recovery path as a 403. Mirrors the 403 case in the proxy-retry suite
+   * above so the two cannot drift apart.
+   */
+  it('retries through the HTTP proxy and learns use_proxy_http', async () => {
+    vi.mocked(axios.get)
+      .mockRejectedValueOnce(httpStatusError(406, ''))
+      .mockResolvedValueOnce({
+        status: 200,
+        data: '<html><head><title>Clean Product Page</title></head><body><div class="price">$50</div></body></html>',
+        request: { res: { responseUrl: 'https://www.sportsgirl.com.au/product-083800-561' } }
+      });
+
+    const steps: string[] = [];
+    const result = await acquireHtml({
+      url: 'https://www.sportsgirl.com.au/product-083800-561',
+      domain: 'sportsgirl.com.au',
+      extractionSteps: steps
+    });
+
+    expect(result.html).toContain('Clean Product Page');
+    expect(result.challengeReason).toBeNull();
+    expect(result.learnedFlags).toEqual({ use_proxy_http: true });
+  });
+});
