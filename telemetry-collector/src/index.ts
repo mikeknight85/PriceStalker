@@ -242,15 +242,21 @@ async function handlePing(request: Request, env: Env, ctx: ExecutionContext): Pr
 async function fetchStatsData(env: Env) {
   const activeStats = await env.DB.prepare(`
     SELECT
+      COUNT(CASE WHEN last_seen_at >= datetime('now', '-1 day') THEN 1 END) as active_24h,
       COUNT(CASE WHEN last_seen_at >= datetime('now', '-7 days') THEN 1 END) as active_7d,
       COUNT(CASE WHEN last_seen_at >= datetime('now', '-30 days') THEN 1 END) as active_30d,
       COUNT(*) as total_instances,
+      COUNT(CASE WHEN ping_count > 1 THEN 1 END) as returning_instances,
+      COUNT(CASE WHEN ping_count = 1 THEN 1 END) as single_ping_instances,
       AVG(CASE WHEN last_seen_at >= datetime('now', '-30 days') THEN is_docker ELSE NULL END) as docker_ratio
     FROM instances
   `).first<{
+    active_24h: number;
     active_7d: number;
     active_30d: number;
     total_instances: number;
+    returning_instances: number;
+    single_ping_instances: number;
     docker_ratio: number | null;
   }>();
 
@@ -263,6 +269,15 @@ async function fetchStatsData(env: Env) {
     LIMIT 10
   `).all<{ version: string; count: number }>();
 
+  const versionBuilds = await env.DB.prepare(`
+    SELECT version, build_commit, COUNT(*) as count
+    FROM instances
+    WHERE last_seen_at >= datetime('now', '-30 days')
+    GROUP BY version, build_commit
+    ORDER BY count DESC, version DESC
+    LIMIT 15
+  `).all<{ version: string; build_commit: string | null; count: number }>();
+
   const topPlatforms = await env.DB.prepare(`
     SELECT os_platform, os_arch, COUNT(*) as count
     FROM instances
@@ -272,23 +287,109 @@ async function fetchStatsData(env: Env) {
     LIMIT 10
   `).all<{ os_platform: string; os_arch: string; count: number }>();
 
+  const nodeVersions = await env.DB.prepare(`
+    SELECT COALESCE(node_version, 'unknown') as node_version, COUNT(*) as count
+    FROM instances
+    WHERE last_seen_at >= datetime('now', '-30 days')
+    GROUP BY node_version
+    ORDER BY count DESC
+    LIMIT 10
+  `).all<{ node_version: string; count: number }>();
+
+  const dailyNewInstalls = await env.DB.prepare(`
+    SELECT DATE(first_seen_at) as date, COUNT(*) as count
+    FROM instances
+    WHERE first_seen_at >= datetime('now', '-30 days')
+    GROUP BY DATE(first_seen_at)
+    ORDER BY date ASC
+  `).all<{ date: string; count: number }>();
+
+  const itemsBuckets = await env.DB.prepare(`
+    SELECT COALESCE(items_bucket, 'unknown') as bucket, COUNT(*) as count
+    FROM instances
+    WHERE last_seen_at >= datetime('now', '-30 days')
+    GROUP BY items_bucket
+  `).all<{ bucket: string; count: number }>();
+
+  const storesBuckets = await env.DB.prepare(`
+    SELECT COALESCE(stores_bucket, 'unknown') as bucket, COUNT(*) as count
+    FROM instances
+    WHERE last_seen_at >= datetime('now', '-30 days')
+    GROUP BY stores_bucket
+  `).all<{ bucket: string; count: number }>();
+
+  const usersBuckets = await env.DB.prepare(`
+    SELECT COALESCE(users_bucket, 'unknown') as bucket, COUNT(*) as count
+    FROM instances
+    WHERE last_seen_at >= datetime('now', '-30 days')
+    GROUP BY users_bucket
+  `).all<{ bucket: string; count: number }>();
+
+  const featureAdoption = await env.DB.prepare(`
+    SELECT
+      COUNT(*) as total,
+      SUM(CASE WHEN json_extract(features_json, '$.ai_enabled') = 1 THEN 1 ELSE 0 END) as ai_enabled,
+      SUM(CASE WHEN json_extract(features_json, '$.remote_scraper_enabled') = 1 THEN 1 ELSE 0 END) as remote_scraper_enabled,
+      SUM(CASE WHEN json_extract(features_json, '$.searxng_enabled') = 1 THEN 1 ELSE 0 END) as searxng_enabled,
+      SUM(CASE WHEN json_extract(features_json, '$.sso_enabled') = 1 THEN 1 ELSE 0 END) as sso_enabled
+    FROM instances
+    WHERE last_seen_at >= datetime('now', '-30 days') AND features_json IS NOT NULL
+  `).first<{
+    total: number;
+    ai_enabled: number | null;
+    remote_scraper_enabled: number | null;
+    searxng_enabled: number | null;
+    sso_enabled: number | null;
+  }>();
+
   const topCountries = await env.DB.prepare(`
     SELECT country, COUNT(*) as count
     FROM instances
     WHERE last_seen_at >= datetime('now', '-30 days')
     GROUP BY country
     ORDER BY count DESC
-    LIMIT 15
+    LIMIT 20
   `).all<{ country: string; count: number }>();
+
+  const bucketOrder = ['0', '1-10', '11-50', '51-200', '200+', 'unknown'];
+  const sortBuckets = (rows: { bucket: string; count: number }[]) =>
+    [...rows].sort((a, b) => {
+      const ia = bucketOrder.indexOf(a.bucket);
+      const ib = bucketOrder.indexOf(b.bucket);
+      return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+    });
+
+  const totalInstances = activeStats?.total_instances ?? 0;
+  const returningInstances = activeStats?.returning_instances ?? 0;
+  const featureTotal = featureAdoption?.total ?? 0;
 
   return {
     generated_at: new Date().toISOString(),
+    active_24h: activeStats?.active_24h ?? 0,
     active_7d: activeStats?.active_7d ?? 0,
     active_30d: activeStats?.active_30d ?? 0,
-    total_instances: activeStats?.total_instances ?? 0,
+    total_instances: totalInstances,
+    returning_instances: returningInstances,
+    single_ping_instances: activeStats?.single_ping_instances ?? 0,
+    returning_ratio: totalInstances > 0 ? Math.round((returningInstances / totalInstances) * 100) : 0,
     docker_ratio: activeStats?.docker_ratio != null ? Math.round(activeStats.docker_ratio * 100) : 0,
     versions: topVersions.results ?? [],
+    version_builds: versionBuilds.results ?? [],
     platforms: topPlatforms.results ?? [],
+    node_versions: nodeVersions.results ?? [],
+    daily_new_installs: dailyNewInstalls.results ?? [],
+    scale: {
+      items: sortBuckets(itemsBuckets.results ?? []),
+      stores: sortBuckets(storesBuckets.results ?? []),
+      users: sortBuckets(usersBuckets.results ?? []),
+    },
+    features: {
+      reported_count: featureTotal,
+      ai_enabled: featureAdoption?.ai_enabled ?? 0,
+      remote_scraper_enabled: featureAdoption?.remote_scraper_enabled ?? 0,
+      searxng_enabled: featureAdoption?.searxng_enabled ?? 0,
+      sso_enabled: featureAdoption?.sso_enabled ?? 0,
+    },
     countries: topCountries.results ?? [],
   };
 }
@@ -305,6 +406,8 @@ async function renderDashboardHtml(env: Env): Promise<Response> {
 
   // Safely serialize data into JavaScript strings escaping '<' and '>' to prevent inline <script> breakouts / XSS
   const escapeScriptJson = (str: string): string => str.replace(/</g, '\\u003c').replace(/>/g, '\\u003e');
+  const escapeHtml = (str: string): string =>
+    str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
   const versionLabels = escapeScriptJson(JSON.stringify(stats.versions.map(v => v.version)));
   const versionCounts = escapeScriptJson(JSON.stringify(stats.versions.map(v => v.count)));
@@ -312,8 +415,29 @@ async function renderDashboardHtml(env: Env): Promise<Response> {
   const platformLabels = escapeScriptJson(JSON.stringify(stats.platforms.map(p => `${p.os_platform}/${p.os_arch}`)));
   const platformCounts = escapeScriptJson(JSON.stringify(stats.platforms.map(p => p.count)));
 
+  const installLabels = escapeScriptJson(JSON.stringify(stats.daily_new_installs.map(d => d.date)));
+  const installCounts = escapeScriptJson(JSON.stringify(stats.daily_new_installs.map(d => d.count)));
+
+  const itemBucketLabels = escapeScriptJson(JSON.stringify(stats.scale.items.map(b => b.bucket)));
+  const itemBucketCounts = escapeScriptJson(JSON.stringify(stats.scale.items.map(b => b.count)));
+
+  const nodeLabels = escapeScriptJson(JSON.stringify(stats.node_versions.map(n => n.node_version)));
+  const nodeCounts = escapeScriptJson(JSON.stringify(stats.node_versions.map(n => n.count)));
+
+  const featureTotal = stats.features.reported_count || 1;
+  const featurePcts = escapeScriptJson(JSON.stringify([
+    Math.round((stats.features.remote_scraper_enabled / featureTotal) * 100),
+    Math.round((stats.features.ai_enabled / featureTotal) * 100),
+    Math.round((stats.features.searxng_enabled / featureTotal) * 100),
+    Math.round((stats.features.sso_enabled / featureTotal) * 100),
+  ]));
+
+  const versionBuildRows = stats.version_builds
+    .map(vb => `<tr><td><strong>${escapeHtml(vb.version)}</strong></td><td><code>${vb.build_commit ? escapeHtml(vb.build_commit) : '—'}</code></td><td style="text-align: right;">${vb.count}</td></tr>`)
+    .join('');
+
   const countryRows = stats.countries
-    .map(c => `<tr><td><strong>${c.country}</strong></td><td style="text-align: right;">${c.count}</td></tr>`)
+    .map(c => `<tr><td><strong>${escapeHtml(c.country || 'unknown')}</strong></td><td style="text-align: right;">${c.count}</td></tr>`)
     .join('');
 
   const html = `<!DOCTYPE html>
@@ -333,6 +457,7 @@ async function renderDashboardHtml(env: Env): Promise<Response> {
       --accent: #38bdf8;
       --accent-green: #34d399;
       --accent-purple: #a78bfa;
+      --accent-amber: #fbbf24;
     }
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
@@ -342,7 +467,7 @@ async function renderDashboardHtml(env: Env): Promise<Response> {
       padding: 2rem;
       min-height: 100vh;
     }
-    .container { max-width: 1100px; margin: 0 auto; }
+    .container { max-width: 1180px; margin: 0 auto; }
     header {
       display: flex;
       justify-content: space-between;
@@ -367,7 +492,7 @@ async function renderDashboardHtml(env: Env): Promise<Response> {
     }
     .metrics-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
       gap: 1.25rem;
       margin-bottom: 2rem;
     }
@@ -386,10 +511,17 @@ async function renderDashboardHtml(env: Env): Promise<Response> {
       gap: 1.5rem;
       margin-bottom: 2rem;
     }
+    .tables-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(380px, 1fr));
+      gap: 1.5rem;
+      margin-bottom: 2rem;
+    }
     .chart-container { position: relative; height: 260px; margin-top: 1rem; }
     table { width: 100%; border-collapse: collapse; margin-top: 0.75rem; font-size: 0.875rem; }
     th, td { padding: 0.6rem 0.75rem; border-bottom: 1px solid var(--border); text-align: left; }
     th { color: var(--text-muted); font-size: 0.75rem; text-transform: uppercase; }
+    code { color: var(--accent); font-size: 0.8rem; }
     footer { text-align: center; color: var(--text-muted); font-size: 0.75rem; margin-top: 3rem; }
   </style>
 </head>
@@ -398,7 +530,7 @@ async function renderDashboardHtml(env: Env): Promise<Response> {
     <header>
       <div>
         <h1>PriceStalker Telemetry</h1>
-        <div class="subtitle">Cloudflare D1 Edge Analytics & Fleet Insights</div>
+        <div class="subtitle">Cloudflare D1 Edge Analytics &amp; Fleet Insights</div>
       </div>
       <div class="badge">
         <span>Cloudflare Protected</span>
@@ -409,7 +541,12 @@ async function renderDashboardHtml(env: Env): Promise<Response> {
       <div class="card">
         <div class="card-title">Total Registered</div>
         <div class="card-value">${stats.total_instances}</div>
-        <div class="card-desc">Lifetime distinct installations</div>
+        <div class="card-desc">${stats.returning_instances} returning &middot; ${stats.single_ping_instances} single-ping</div>
+      </div>
+      <div class="card">
+        <div class="card-title">Active (24 Hours)</div>
+        <div class="card-value" style="color: var(--accent-green);">${stats.active_24h}</div>
+        <div class="card-desc">Seen in the past 24 hours</div>
       </div>
       <div class="card">
         <div class="card-title">Active (7 Days)</div>
@@ -422,9 +559,14 @@ async function renderDashboardHtml(env: Env): Promise<Response> {
         <div class="card-desc">Seen in the past 30 days</div>
       </div>
       <div class="card">
+        <div class="card-title">Stickiness</div>
+        <div class="card-value" style="color: var(--accent-amber);">${stats.returning_ratio}%</div>
+        <div class="card-desc">Instances with &gt;1 ping</div>
+      </div>
+      <div class="card">
         <div class="card-title">Containerized</div>
         <div class="card-value" style="color: var(--accent-purple);">${stats.docker_ratio}%</div>
-        <div class="card-desc">Docker deployments</div>
+        <div class="card-desc">Docker deployments (30d)</div>
       </div>
     </div>
 
@@ -437,23 +579,65 @@ async function renderDashboardHtml(env: Env): Promise<Response> {
       </div>
 
       <div class="card">
-        <div class="card-title">Platform & Architecture (30d)</div>
+        <div class="card-title">Platform &amp; Architecture (30d)</div>
         <div class="chart-container">
           <canvas id="platformChart"></canvas>
         </div>
       </div>
+
+      <div class="card">
+        <div class="card-title">New Installs / Day (30d)</div>
+        <div class="chart-container">
+          <canvas id="installsChart"></canvas>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">Tracked Items Scale (30d)</div>
+        <div class="chart-container">
+          <canvas id="scaleChart"></canvas>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">Feature Adoption (30d, % of ${stats.features.reported_count})</div>
+        <div class="chart-container">
+          <canvas id="featuresChart"></canvas>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">Node.js Runtime (30d)</div>
+        <div class="chart-container">
+          <canvas id="nodeChart"></canvas>
+        </div>
+      </div>
     </div>
 
-    <div class="card">
-      <div class="card-title">Geographic Distribution (Country Codes - 30d)</div>
-      <table>
-        <thead>
-          <tr><th>Country</th><th style="text-align: right;">Active Instances</th></tr>
-        </thead>
-        <tbody>
-          ${countryRows || '<tr><td colspan="2" style="text-align: center; color: var(--text-muted);">No country records yet</td></tr>'}
-        </tbody>
-      </table>
+    <div class="tables-grid">
+      <div class="card">
+        <div class="card-title">Version &amp; Build Commit (30d)</div>
+        <table>
+          <thead>
+            <tr><th>Version</th><th>Build Commit</th><th style="text-align: right;">Instances</th></tr>
+          </thead>
+          <tbody>
+            ${versionBuildRows || '<tr><td colspan="3" style="text-align: center; color: var(--text-muted);">No records yet</td></tr>'}
+          </tbody>
+        </table>
+      </div>
+
+      <div class="card">
+        <div class="card-title">Geographic Distribution (Country Codes - 30d)</div>
+        <table>
+          <thead>
+            <tr><th>Country</th><th style="text-align: right;">Active Instances</th></tr>
+          </thead>
+          <tbody>
+            ${countryRows || '<tr><td colspan="2" style="text-align: center; color: var(--text-muted);">No country records yet</td></tr>'}
+          </tbody>
+        </table>
+      </div>
     </div>
 
     <footer>
@@ -468,6 +652,11 @@ async function renderDashboardHtml(env: Env): Promise<Response> {
       plugins: {
         legend: { labels: { color: '#94a3b8' } }
       }
+    };
+
+    const barScales = {
+      x: { ticks: { color: '#94a3b8' }, grid: { display: false } },
+      y: { ticks: { color: '#94a3b8', precision: 0 }, grid: { color: '#334155' } }
     };
 
     new Chart(document.getElementById('versionChart'), {
@@ -493,13 +682,72 @@ async function renderDashboardHtml(env: Env): Promise<Response> {
           borderRadius: 6
         }]
       },
+      options: { ...chartOptions, scales: barScales }
+    });
+
+    new Chart(document.getElementById('installsChart'), {
+      type: 'line',
+      data: {
+        labels: ${installLabels},
+        datasets: [{
+          label: 'New Installs',
+          data: ${installCounts},
+          borderColor: '#34d399',
+          backgroundColor: 'rgba(52, 211, 153, 0.15)',
+          fill: true,
+          tension: 0.3
+        }]
+      },
+      options: { ...chartOptions, scales: barScales }
+    });
+
+    new Chart(document.getElementById('scaleChart'), {
+      type: 'bar',
+      data: {
+        labels: ${itemBucketLabels},
+        datasets: [{
+          label: 'Instances',
+          data: ${itemBucketCounts},
+          backgroundColor: '#a78bfa',
+          borderRadius: 6
+        }]
+      },
+      options: { ...chartOptions, scales: barScales }
+    });
+
+    new Chart(document.getElementById('featuresChart'), {
+      type: 'bar',
+      data: {
+        labels: ['Remote Scraper', 'AI Extraction', 'SearXNG', 'SSO'],
+        datasets: [{
+          label: '% Enabled',
+          data: ${featurePcts},
+          backgroundColor: ['#38bdf8', '#a78bfa', '#34d399', '#fbbf24'],
+          borderRadius: 6
+        }]
+      },
       options: {
         ...chartOptions,
+        indexAxis: 'y',
         scales: {
-          x: { ticks: { color: '#94a3b8' }, grid: { display: false } },
-          y: { ticks: { color: '#94a3b8', precision: 0 }, grid: { color: '#334155' } }
+          x: { min: 0, max: 100, ticks: { color: '#94a3b8' }, grid: { color: '#334155' } },
+          y: { ticks: { color: '#94a3b8' }, grid: { display: false } }
         }
       }
+    });
+
+    new Chart(document.getElementById('nodeChart'), {
+      type: 'bar',
+      data: {
+        labels: ${nodeLabels},
+        datasets: [{
+          label: 'Instances',
+          data: ${nodeCounts},
+          backgroundColor: '#fbbf24',
+          borderRadius: 6
+        }]
+      },
+      options: { ...chartOptions, scales: barScales }
     });
   </script>
 </body>
