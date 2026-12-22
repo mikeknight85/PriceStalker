@@ -49,6 +49,7 @@ Used to customize the database connection and volume persistence.
 | `DISABLE_TELEMETRY` | Disables the daily anonymous heartbeat ping. Accepts `true`, `1` or `yes` (case-insensitive). Can also be toggled in Admin -> System Settings. `make dev` writes `true` into a local `.env` so development instances are not counted as deployments; set it to `false` there if you are testing telemetry itself. | `false` (`true` for `make dev`) |
 | `DO_NOT_TRACK` | Standard web privacy flag. Disables anonymous telemetry. Accepts `true`, `1` or `yes` (case-insensitive). | `0` |
 | `TELEMETRY_ENABLED` | Set to `false` to disable anonymous telemetry. A third spelling of the opt-out, accepted for symmetry with the Admin setting; any of the three is sufficient on its own. | unset |
+| `DISABLE_PRICE_CHECK_SCHEDULER` | Stops the every-minute scheduled price sweep. Accepts `true`, `1` or `yes` (case-insensitive). Manual adds and rescans from the UI are unaffected, and the other scheduled jobs (cleanup, exchange rates, AI model refresh, telemetry) keep running. `make dev` writes `true` into a local `.env`, because a local database is often a restored production backup and the sweep would scrape the whole catalogue alongside your live instance; set it to `false` there if you are working on the scheduler itself. | `false` (`true` for `make dev`) |
 
 ---
 

@@ -66,6 +66,16 @@ export function configureLocalEnvironment({
     // ping keeps it: this adds the key when it is absent, and never overwrites
     // an answer that is already there.
     ['DISABLE_TELEMETRY', valueFor('DISABLE_TELEMETRY', 'true')],
+    // The price-check sweep runs every minute against every due product, and a
+    // local database is frequently a restored production backup -- so `make dev`
+    // scraped the user's entire real catalogue alongside their live instance
+    // (issue #392). That doubles the request rate a retailer sees from one IP,
+    // which is how a working domain starts returning 403, and it buries the one
+    // URL being debugged in several hundred background scrapes.
+    //
+    // Same `valueFor` treatment as `DISABLE_TELEMETRY` above: added when
+    // absent, never overwriting a deliberate `false` set to test the scheduler.
+    ['DISABLE_PRICE_CHECK_SCHEDULER', valueFor('DISABLE_PRICE_CHECK_SCHEDULER', 'true')],
   ]);
   const entriesToReplace = [...valuesToConfigure].filter(([key]) => existingValues.has(key) && !valueFor(key, ''));
   const missingEntries = [...valuesToConfigure].filter(([key]) => !existingValues.has(key));
