@@ -1,11 +1,71 @@
 import { Command } from 'commander';
 import { PriceStalkerApiClient } from '../client/api.js';
+import { PriceStalkerClientConfig } from '../client/types.js';
 import { runStdioServer } from '../server.js';
 import { scrubSensitiveData } from '../utils/scrubber.js';
 
 export interface CliOptions {
   url?: string;
   token?: string;
+}
+
+export function buildClientHeaders(env: NodeJS.ProcessEnv = process.env): Record<string, string> {
+  const headers: Record<string, string> = {};
+
+  const rawExtraHeaders = env.PRICESTALKER_HEADERS?.trim();
+  if (rawExtraHeaders) {
+    try {
+      const parsed: unknown = JSON.parse(rawExtraHeaders);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        for (const [key, value] of Object.entries(parsed)) {
+          const trimmedKey = key.trim();
+          const lower = trimmedKey.toLowerCase();
+          if (!trimmedKey || lower === 'content-type' || lower === 'authorization') {
+            continue;
+          }
+          if (typeof value !== 'string') {
+            console.error(`Warning: Ignoring non-string header value for "${trimmedKey}" in PRICESTALKER_HEADERS.`);
+            continue;
+          }
+          const trimmedValue = value.trim();
+          if (trimmedValue) {
+            headers[trimmedKey] = trimmedValue;
+          }
+        }
+      } else {
+        console.error('Warning: PRICESTALKER_HEADERS must be a JSON object of header key/value strings; ignoring.');
+      }
+    } catch {
+      console.error('Warning: Failed to parse PRICESTALKER_HEADERS as JSON; ignoring.');
+    }
+  }
+
+  const cfClientId = env.PRICESTALKER_CF_ACCESS_CLIENT_ID?.trim() || '';
+  const cfClientSecret = env.PRICESTALKER_CF_ACCESS_CLIENT_SECRET?.trim() || '';
+
+  if (cfClientId && cfClientSecret) {
+    headers['CF-Access-Client-Id'] = cfClientId;
+    headers['CF-Access-Client-Secret'] = cfClientSecret;
+  } else if (cfClientId || cfClientSecret) {
+    console.error(
+      'Warning: Both PRICESTALKER_CF_ACCESS_CLIENT_ID and PRICESTALKER_CF_ACCESS_CLIENT_SECRET must be set to attach Cloudflare Access Service Token headers; skipping both.'
+    );
+  }
+
+  return headers;
+}
+
+export function buildClientConfig(
+  options: CliOptions,
+  env: NodeJS.ProcessEnv = process.env
+): PriceStalkerClientConfig {
+  const baseUrl = options.url || env.PRICESTALKER_URL || 'http://localhost:3000';
+  const apiToken = options.token || env.PRICESTALKER_TOKEN || '';
+  const headers = buildClientHeaders(env);
+
+  return Object.keys(headers).length > 0
+    ? { baseUrl, apiToken, headers }
+    : { baseUrl, apiToken };
 }
 
 export function createCli(clientFactory: (options: CliOptions) => PriceStalkerApiClient): Command {
