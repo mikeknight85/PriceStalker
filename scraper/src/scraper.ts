@@ -1,6 +1,6 @@
 import express from 'express';
 import { log } from './utils/logger.js';
-import { startWatchdog, cleanupStaleProfiles, shutdownAllSessions } from './core/SessionManager.js';
+import { startWatchdog, cleanupStaleProfiles, shutdownAllSessions, BROWSER_HEADLESS } from './core/SessionManager.js';
 import router from './api/routes.js';
 import { errorMessage } from './types.js';
 import { invalidTimezone } from './utils/timestamp.js';
@@ -39,4 +39,8 @@ app.listen(PORT, '0.0.0.0', () => {
     log(`TZ="${badTz}" is not a timezone this runtime recognises. Log timestamps will use UTC.`, 'WARN');
   }
   log(`Scraper API listening at http://0.0.0.0:${PORT}`, 'INFO');
+  log(`Browser mode: ${BROWSER_HEADLESS ? 'headless' : `headful (DISPLAY=${process.env.DISPLAY || 'unset'})`}`, 'INFO');
+  if (!BROWSER_HEADLESS && !process.env.DISPLAY) {
+    log('BROWSER_HEADLESS=false requires an X server (e.g. Xvfb), but DISPLAY is unset; Chromium launch will fail.', 'WARN');
+  }
 });

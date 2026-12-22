@@ -92,16 +92,16 @@ describe('the size guard, which is what stops false positives', () => {
       .toBe('Generic Bot Challenge');
   });
 
-  it('enforces the exact 15,000-byte boundary on generic body and Akamai sensor pixel checks', () => {
+  it('enforces the exact 25,000-byte boundary on generic body and Akamai sensor pixel checks', () => {
     const prefix = '<html><head><title>Product</title></head><body><p>unusual traffic</p>';
     const suffix = '</body></html>';
-    const at14999 = `${prefix}${'x'.repeat(14999 - prefix.length - suffix.length)}${suffix}`;
-    const at15000 = `${prefix}${'x'.repeat(15000 - prefix.length - suffix.length)}${suffix}`;
+    const at24999 = `${prefix}${'x'.repeat(24999 - prefix.length - suffix.length)}${suffix}`;
+    const at25000 = `${prefix}${'x'.repeat(25000 - prefix.length - suffix.length)}${suffix}`;
 
-    expect(at14999.length).toBe(14999);
-    expect(at15000.length).toBe(15000);
-    expect(detect(at14999)).toBe('Generic Bot Challenge');
-    expect(detect(at15000)).toBeNull();
+    expect(at24999.length).toBe(24999);
+    expect(at25000.length).toBe(25000);
+    expect(detect(at24999)).toBe('Generic Bot Challenge');
+    expect(detect(at25000)).toBeNull();
   });
 
   it('still reads the title on a large page, which the guard used to cover', () => {
@@ -235,5 +235,41 @@ describe('real captures from this project', () => {
     const amazon = page('Server Busy', '<form action="/errors_page/validateCaptcha" method="get"></form>');
     expect(amazon.length).toBeLessThan(15000);
     expect(detect(amazon)).toBe('Amazon Bot Challenge');
+  });
+});
+
+const KASADA_INTERSTITIAL = `<!DOCTYPE html><html><body>
+<p>Just a moment… We're checking your browser. This page will load automatically.</p>
+<script src="/149e9513-01fa-4fb0-aad4-566afd725d1b/2d206a39-8ed7-437e-a3be-862e0f06eea3/ips.js?KP_UIDz=01Alj0&amp;x-kpsdk-im=AAJc14"></script>
+</body></html>`;
+
+describe('the Kasada interstitial', () => {
+  it('recognises an untitled Kmart-style Kasada HTTP 200 shell', () => {
+    expect(KASADA_INTERSTITIAL.length).toBeLessThan(15000);
+    expect(detect(KASADA_INTERSTITIAL)).toBe('Kasada Challenge');
+  });
+
+  it.each([
+    ['the Kasada SDK path', '<script src="/149e9513-01fa-4fb0-aad4-566afd725d1b/2d206a39-8ed7-437e-a3be-862e0f06eea3/ips.js"></script>'],
+    ['x-kpsdk-im param', '<script src="/ips.js?x-kpsdk-im=AAJc14"></script>'],
+    ['KP_UIDz param', '<script src="/ips.js?KP_UIDz=01Alj0"></script>'],
+  ])('matches on %s on a small page', (_label, marker) => {
+    expect(detect(`<html><body>${marker}</body></html>`)).toBe('Kasada Challenge');
+  });
+
+  it('does not flag a full-size product page that embeds the passive Kasada SDK', () => {
+    const real = page(
+      'Little Live Pets Ouchies Vet Kit | Kmart',
+      `<span class="price">$29.00</span>${bulk(40000)}<script src="/149e9513-01fa-4fb0-aad4-566afd725d1b/2d206a39-8ed7-437e-a3be-862e0f06eea3/ips.js?KP_UIDz=01Alj0&amp;x-kpsdk-im=AAJc14"></script>`
+    );
+    expect(real.length).toBeGreaterThan(25000);
+    expect(detect(real)).toBeNull();
+  });
+
+  it('recognises Kmart-style soft block page ("Sorry, we couldn\'t load this page right now") even with adblocker styles', () => {
+    const wall = `<!DOCTYPE html><html><head><title>Kmart</title><style>${'a{}'.repeat(8000)}</style></head><body><div class="ko-kp"><p><strong>Sorry, we couldn't load this page right now.</strong></p></div></body></html>`;
+    expect(wall.length).toBeGreaterThan(15000);
+    expect(wall.length).toBeLessThan(25000);
+    expect(detect(wall)).toBe('Generic Bot Challenge');
   });
 });

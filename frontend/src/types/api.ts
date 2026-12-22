@@ -220,10 +220,18 @@ export interface NotificationSettings {
   email_enabled: boolean;
   smtp_host: string | null;
   smtp_port: number;
+  smtp_user?: string | null;
+  smtp_pass?: string | null;
+  smtp_tls_mode?: 'auto' | 'tls' | 'starttls' | 'none' | null;
+  smtp_reject_unauthorized?: boolean | null;
   email_from: string | null;
   email_to: string | null;
   email_subject_template: string | null;
   email_body_template: string | null;
+  email_notify_price?: boolean;
+  email_notify_stock?: boolean;
+  email_notify_unavailable_paused?: boolean;
+  email_notify_unavailable_transient?: boolean;
 
   /*
    * Channel credentials are write-only (issue #272). The fields above are
@@ -244,6 +252,7 @@ export interface NotificationSettings {
   has_apprise_urls: boolean;
   has_webhook_url: boolean;
   has_webhook_headers: boolean;
+  has_smtp_pass?: boolean;
 
   /*
    * Derived from the withheld `webhook_headers`: whether they set a non-JSON
@@ -566,5 +575,44 @@ export interface TelemetryStatusResponse {
     runtime: { is_docker: boolean };
     features: Record<string, boolean>;
     usage: { items_bucket: string; stores_bucket: string; users_bucket: string };
+  };
+}
+
+export interface AdminAboutResponse {
+  backend: {
+    version: string;
+    channel: string;
+    commitSha: string | null;
+    buildDate: string | null;
+    nodeVersion: string;
+    platform: string;
+    arch: string;
+    timezone: string;
+    uptimeSeconds: number;
+  };
+  database: {
+    version: string | null;
+    latestMigration: string | null;
+  };
+  scraper: {
+    configured: boolean;
+    reachable: boolean;
+    version: string | null;
+    channel: string | null;
+    commitSha: string | null;
+    buildDate: string | null;
+    nodeVersion: string | null;
+    chromiumVersion: string | null;
+    pool: { active: number; max: number } | null;
+    error: string | null;
+  };
+  integrations: {
+    ssoEnabled: boolean;
+    aiConfigured: boolean;
+    aiProvider: string | null;
+    aiModel: string | null;
+    fallbackSmtpConfigured: boolean;
+    proxyConfigured: boolean;
+    searxngEnabled: boolean;
   };
 }

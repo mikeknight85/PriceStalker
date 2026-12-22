@@ -74,14 +74,26 @@ const INCAPSULA_BODY = /Incapsula incident ID|_Incapsula_Resource/i;
 const PERIMETERX_BODY = /perimeterx|px-captcha|block\.perimeterx\.net/i;
 
 /**
+ * Kasada interstitial markers (e.g. Kmart Australia).
+ *
+ * Like Akamai's behavioural interstitial, Kasada serves an HTTP 200 HTML
+ * shell (~1.3KB raw, ~9.4KB rendered) with no `<title>` element and a
+ * `/149e9513-01fa-4fb0-aad4-566afd725d1b/.../ips.js?KP_UIDz=...&x-kpsdk-im=...`
+ * script tag. Because Kasada-protected sites can also inject its passive
+ * SDK on full product pages, these markers are size-gated by
+ * `GENERIC_BODY_MAX_BYTES` just like `AKAMAI_SENSOR_PIXEL`.
+ */
+const KASADA_BODY = /149e9513-01fa-4fb0-aad4-566afd725d1b|x-kpsdk-im|KP_UIDz/i;
+
+/**
  * Generic last-resort markers, only ever applied to a small body.
  *
  * The size guard is what keeps the word "captcha" appearing somewhere in a
  * genuine 3MB product page from taking that product offline. A challenge page
  * is small by nature -- the ones measured on this project are 2.8KB and 8.3KB.
  */
-const GENERIC_BODY = /captcha|prove you are human|are you a robot|unusual traffic|automated access/i;
-const GENERIC_BODY_MAX_BYTES = 15000;
+const GENERIC_BODY = /captcha|prove you are human|are you a robot|unusual traffic|automated access|sorry,\s*we\s*couldn['’]?t\s*load\s*this\s*page\s*right\s*now/i;
+const GENERIC_BODY_MAX_BYTES = 25000;
 
 /** Titles are cheap to test and far more specific, so they are never size-gated. */
 const AKAMAI_TITLE = /access denied/i;
@@ -109,7 +121,9 @@ export function detectBotChallenge(html: string, $: CheerioAPI): string | null {
   // ourselves in a browser".
   if (
     AKAMAI_BEHAVIORAL_BODY.test(html) ||
-    (html.length < GENERIC_BODY_MAX_BYTES && AKAMAI_SENSOR_PIXEL.test(html))
+    (html.length < GENERIC_BODY_MAX_BYTES &&
+      AKAMAI_SENSOR_PIXEL.test(html) &&
+      !detectSiteMaintenance(html, $))
   ) {
     return 'Akamai Behavioural Challenge';
   }
@@ -137,6 +151,10 @@ export function detectBotChallenge(html: string, $: CheerioAPI): string | null {
     return 'PerimeterX Challenge';
   }
 
+  if (html.length < GENERIC_BODY_MAX_BYTES && KASADA_BODY.test(html)) {
+    return 'Kasada Challenge';
+  }
+
   // Amazon's CAPTCHA page: title "Server Busy", body linking
   // /errors_page/validateCaptcha. Named separately from the generic branch
   // because "no price found" on Amazon is a common enough report that the log
@@ -149,6 +167,86 @@ export function detectBotChallenge(html: string, $: CheerioAPI): string | null {
   // when the page is too small to be a real product page.
   if (GENERIC_TITLE.test(title) || (html.length < GENERIC_BODY_MAX_BYTES && GENERIC_BODY.test(html))) {
     return 'Generic Bot Challenge';
+  }
+
+  return null;
+}
+
+const MAINTENANCE_BODY_MAX_BYTES = 65000;
+
+const MAINTENANCE_TITLE =
+  /\b(?:scheduled|planned|site|website|system|under)\s+maintenance\b|\bdown\s+for\s+maintenance\b/i;
+
+const SITE_DOWN_TITLE =
+  /\b(?:website|web\s*site|site|store|storefront|online\s+services?|service)\s+(?:(?:is|are)\s+)?(?:currently\s+|temporarily\s+)?(?:down|unavailable|offline)\b|\b(?:503\s+service\s+(?:temporarily\s+)?unavailable|service\s+temporarily\s+unavailable)\b|\b(?:we['’]?ll\s+be\s+(?:right\s+)?back|be\s+back\s+soon)\b/i;
+
+const MAINTENANCE_BODY =
+  /\b(?:currently\s+|temporarily\s+)?(?:down\s+for|under|undergoing)\s+(?:scheduled\s+|planned\s+|routine\s+|emergency\s+|system\s+|site\s+|website\s+)?maintenance\b|\b(?:performing|carrying\s+out|experiencing)\s+(?:scheduled\s+|planned\s+|routine\s+|emergency\s+|unscheduled\s+)?maintenance\b|\bscheduled\s+(?:site|website|system)\s+maintenance\b/i;
+
+const SITE_DOWN_BODY =
+  /\b(?:our\s+|the\s+|this\s+)?(?:website|web\s*site|site|online\s+store|online\s+services?|web\s*shop|storefront|website\s+and\s+app|app\s+and\s+website|service|platform)\s+(?:is|are)\s+(?:currently\s+|temporarily\s+)?(?:down|unavailable|offline|experiencing\s+(?:an\s+outage|technical\s+difficulties|issues))\b|\btemporarily\s+(?:shut\s*down|closed|taken\s+offline)\s+(?:our\s+|the\s+)?(?:website|site|online\s+services?|online\s+store|storefront|platform)\b|\b(?:503\s+service\s+(?:temporarily\s+)?unavailable|service\s+temporarily\s+unavailable)\b|\b(?:we['’]?ll\s+be\s+(?:right\s+)?back(?:\s+soon|\s+shortly|\s+online)?|back\s+online\s+(?:soon|shortly))\b/i;
+
+/**
+ * Read-only check for product/price structured metadata so a live product page
+ * that happens to display a maintenance banner is never misclassified.
+ */
+function hasProductEvidence($: CheerioAPI): boolean {
+  if (
+    $(
+      'meta[itemprop="price"], meta[itemprop="lowPrice"], [itemprop="price"], [itemprop="lowPrice"], meta[property="product:price:amount"], meta[property="og:price:amount"]'
+    ).length > 0
+  ) {
+    return true;
+  }
+
+  let hasJsonLdProduct = false;
+  $('script').each((_, el) => {
+    if (hasJsonLdProduct) return;
+    const type = ($(el).attr('type') || '').trim().toLowerCase();
+    if (!type.startsWith('application/ld+json')) return;
+    const text = $(el).html();
+    if (
+      text &&
+      (text.includes('"Product"') ||
+        text.includes('"ProductGroup"') ||
+        text.includes('"Offer"') ||
+        text.includes('"price"'))
+    ) {
+      hasJsonLdProduct = true;
+    }
+  });
+
+  return hasJsonLdProduct;
+}
+
+/**
+ * Detects website-down or scheduled-maintenance splash pages (including HTTP 200
+ * outage notices) without mutating the provided Cheerio DOM.
+ */
+export function detectSiteMaintenance(html: string, $: CheerioAPI): string | null {
+  if (!html) return null;
+  if (hasProductEvidence($)) return null;
+
+  const title = $('title').text();
+  if (MAINTENANCE_TITLE.test(title)) {
+    return 'Site Maintenance Page';
+  }
+  if (SITE_DOWN_TITLE.test(title)) {
+    return 'Site Temporarily Unavailable';
+  }
+
+  if (html.length < MAINTENANCE_BODY_MAX_BYTES) {
+    const visibleText = html
+      .replace(/<(script|style|noscript)\b[^>]*>[\s\S]*?<\/\1>/gi, ' ')
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/\s+/g, ' ');
+
+    if (MAINTENANCE_BODY.test(visibleText)) {
+      return 'Site Maintenance Notice';
+    }
+    if (SITE_DOWN_BODY.test(visibleText)) {
+      return 'Site Down Notice';
+    }
   }
 
   return null;

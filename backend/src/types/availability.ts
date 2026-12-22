@@ -25,6 +25,7 @@ export type UnavailableReason =
   | 'connection_failure'
   | 'remote_scraper_failure'
   | 'bot_or_challenge'
+  | 'site_maintenance'
   | 'unknown_scrape_failure';
 
 const DEFINITIVE: ReadonlySet<UnavailableReason> = new Set<UnavailableReason>([
@@ -57,6 +58,7 @@ const DESCRIPTIONS: Record<UnavailableReason, string> = {
   connection_failure: 'The connection to the retailer failed',
   remote_scraper_failure: 'The browser scraper could not fetch the page',
   bot_or_challenge: 'The retailer served a bot check instead of the product page',
+  site_maintenance: "The retailer's website is temporarily down or under maintenance",
   unknown_scrape_failure: 'The page could not be read',
 };
 
@@ -73,12 +75,30 @@ export function describeUnavailableReason(reason: UnavailableReason | null | und
  * any one of them.
  */
 export function classifyTransportError(error: unknown): UnavailableReason {
-  const err = error as { code?: string; errno?: string; message?: string };
+  const err = error as {
+    name?: string;
+    code?: string;
+    errno?: string;
+    message?: string;
+    response?: { status?: number };
+  };
   const code = String(err?.code || err?.errno || '').toUpperCase();
   const message = String(err?.message || '').toLowerCase();
 
   if (message.includes('browser scraper') || message.includes('remote scraper')) {
     return 'remote_scraper_failure';
+  }
+  if (err?.name === 'SiteMaintenanceError') {
+    return 'site_maintenance';
+  }
+  const status = err?.response?.status;
+  if (
+    status === 502 ||
+    status === 503 ||
+    status === 504 ||
+    (typeof status === 'number' && status >= 520 && status <= 526)
+  ) {
+    return 'site_maintenance';
   }
   if (code === 'ENOTFOUND' || code === 'EAI_AGAIN' || message.includes('getaddrinfo')) {
     return 'dns_failure';
