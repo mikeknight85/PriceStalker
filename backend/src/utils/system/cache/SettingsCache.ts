@@ -244,7 +244,8 @@ export const CANONICAL_SELECTOR_ARRAYS: Record<string, string[]> = {
     'unusual activity',
     'access to this page has been denied',
     'press & hold',
-    'press and hold'
+    'press and hold',
+    "sorry, we couldn't load this page right now"
   ]
 };
 

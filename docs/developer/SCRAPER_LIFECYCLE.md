@@ -44,7 +44,7 @@ Phase 6: runVerificationPhase → Optional AI cross-verification of selected pri
 2. **Standard Axios fetch** — Run when the retailer is *not* configured for the browser scraper (or is, but no `Browser Scraper URL` is set), using configured headers, proxy routing (`use_proxy_http` or global `http_proxy_all`), and the Axios retry policy.
 3. **Challenge detection & Smart HTTP Proxy retry** — Detect known bot/challenge pages in returned HTML and selected HTTP errors. If plain HTTP direct was challenged and an instance proxy is configured, the scraper retries with HTTP Proxy before escalating to browser rendering; if this succeeds, it learns `use_proxy_http = true` and avoids spawning Chromium.
 4. **Conditional browser fallback** — If standard HTTP encounters a challenge and there is no existing retailer configuration, use the configured remote scraper or local browser fallback (retrying with `use_proxy_browser` if direct browser is challenged and a proxy is configured). A fallback that **succeeds** teaches the domain `use_browser_scraper` (and optionally `use_proxy_browser`) and `orchestration/maintenance.ts` persists a retailer config; a fallback that produces nothing teaches nothing, so a transient 403 still self-heals on the next scrape. Neither is written on an install with no `Browser Scraper URL`, where there is no browser path to learn.
-5. **Page-unavailable detection** — HTTP 404/410, error/root redirects, soft-404 titles, no-index pages without product evidence, and known error selectors raise `PageNotAvailableError`.
+5. **Page-unavailable & site-maintenance detection** — HTTP 404/410, error/root redirects, soft-404 titles, no-index pages without product evidence, and known error selectors raise `PageNotAvailableError`. HTTP 200 maintenance/outage splash pages (`detectSiteMaintenance` with product-evidence and size guards), maintenance redirects (`/maintenance`, `/site-maintenance`, `/under-maintenance`, `/downtime`, `/service-unavailable`), and HTTP 502/503/504/520–526 responses (after bot-challenge precedence) surface `site_maintenance` (`SiteMaintenanceError` or `maintenanceReason`) and bypass soft-404/auto-mapping.
 
 Generic acquisition errors are returned to the orchestration error path. They do not currently create a product-level exponential backoff counter; normal scheduling continues through `next_check_at` and `refresh_interval`.
 
@@ -117,9 +117,10 @@ JSON-LD is not part of this cascade: it is a structured-data source, always eval
 
 **Files:** `backend/src/services/scraper/orchestration/index.ts`, `backend/src/services/scraper/orchestration/maintenance.ts`
 
-- Checks the acquisition challenge result after extraction.
-- **Success-first logic:** If extraction produced price candidates despite a challenge, the challenge is ignored for that scrape.
-- Otherwise, flags the retailer configuration as blocked/under maintenance when a configured retailer is affected.
+- Checks the acquisition challenge and site-maintenance results after extraction.
+- **Success-first logic:** If extraction produced price candidates despite a challenge or maintenance signal, the signal is ignored for that scrape.
+- If a maintenance signal remains with no price candidates, metadata/stock extracted from the splash page is discarded (`stockStatus = 'unknown'`), retailer maintenance/auto-mapping/consensus/AI verification are skipped, and the scrape records transient `unavailableReason = 'site_maintenance'` (so monitoring is never paused).
+- Otherwise, if an unresolved bot challenge remains, extracted splash metadata/stock is discarded, Phases 4–6 are skipped, and the retailer configuration is flagged as `BLOCKED` when a configured retailer is affected.
 - A page-unavailable error is handled by the top-level orchestration and becomes `stockStatus = not_available`; it does not pass through retailer maintenance handling.
 
 ---

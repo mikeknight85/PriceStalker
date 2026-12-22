@@ -10,6 +10,7 @@ const notification = {
 
 const exchangeRateRepo = {
   getAll: vi.fn(),
+  getFreshness: vi.fn(),
 };
 
 const currencyConversion = {
@@ -57,8 +58,10 @@ vi.mock('../../src/services/domain/system/telemetry.service', () => ({
   telemetryService: telemetry,
 }));
 
+const loggerMock = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() };
+
 vi.mock('../../src/utils/system/logger', () => ({
-  logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
+  logger: loggerMock,
 }));
 
 describe('Scheduler Tasks', () => {
@@ -103,9 +106,9 @@ describe('Scheduler Tasks', () => {
     });
 
     it('checkInitialExchangeRates triggers initial fetch when rate table is empty', async () => {
-      exchangeRateRepo.getAll
-        .mockResolvedValueOnce([]) // initial check: empty
-        .mockResolvedValueOnce([{ from_currency: 'USD', to_currency: 'EUR', updated_at: new Date() }]); // after fetch: populated
+      exchangeRateRepo.getFreshness
+        .mockResolvedValueOnce({ total: 0, newestUpdatedAt: null, staleCount: 0 })
+        .mockResolvedValueOnce({ total: 1, newestUpdatedAt: new Date(), staleCount: 0 });
       currencyConversion.updateRates.mockResolvedValue(undefined);
 
       const { checkInitialExchangeRates } = await import(
@@ -117,10 +120,11 @@ describe('Scheduler Tasks', () => {
     });
 
     it('checkInitialExchangeRates detects fresh rates under 36 hours', async () => {
-      const now = new Date();
-      exchangeRateRepo.getAll.mockResolvedValue([
-        { from_currency: 'USD', to_currency: 'EUR', updated_at: now },
-      ]);
+      exchangeRateRepo.getFreshness.mockResolvedValue({
+        total: 1,
+        newestUpdatedAt: new Date(),
+        staleCount: 0,
+      });
 
       const { checkInitialExchangeRates } = await import(
         '../../src/services/scheduler/tasks/ExchangeRateTask'
@@ -128,13 +132,15 @@ describe('Scheduler Tasks', () => {
       await checkInitialExchangeRates();
 
       expect(currencyConversion.updateRates).not.toHaveBeenCalled();
+      expect(loggerMock.warn).not.toHaveBeenCalled();
     });
 
     it('checkInitialExchangeRates detects stale rates older than 36 hours', async () => {
-      const staleDate = new Date(Date.now() - 48 * 60 * 60 * 1000); // 48h ago
-      exchangeRateRepo.getAll.mockResolvedValue([
-        { from_currency: 'USD', to_currency: 'EUR', updated_at: staleDate },
-      ]);
+      exchangeRateRepo.getFreshness.mockResolvedValue({
+        total: 1,
+        newestUpdatedAt: new Date(Date.now() - 48 * 60 * 60 * 1000),
+        staleCount: 1,
+      });
 
       const { checkInitialExchangeRates } = await import(
         '../../src/services/scheduler/tasks/ExchangeRateTask'
@@ -142,6 +148,69 @@ describe('Scheduler Tasks', () => {
       await checkInitialExchangeRates();
 
       expect(currencyConversion.updateRates).not.toHaveBeenCalled();
+      expect(loggerMock.warn).toHaveBeenCalledWith(
+        expect.stringContaining('Exchange rates are stale'),
+        'Currency'
+      );
+    });
+
+    /**
+     * The #379 regression.
+     *
+     * `MRO` was retired in favour of `MRU` in 2018 and is no longer published,
+     * so the upstream feed never returns it and its row is never touched
+     * again. The check reduced to the *oldest* `updated_at`, so that one dead
+     * row pinned the result permanently in the past and produced
+     * `WARN Exchange rates are stale` on every single boot -- while every
+     * active currency was hours old.
+     *
+     * The old tests passed throughout, because all four only asserted whether
+     * `updateRates` was called and never looked at what was logged. That is
+     * what let this run in production for as long as it did, so the assertion
+     * here is on the log level.
+     */
+    it('does not warn when only defunct currencies are behind (#379)', async () => {
+      exchangeRateRepo.getFreshness.mockResolvedValue({
+        // The last sync was two hours ago and covered 167 of 168 rows; the
+        // odd one out is EUR -> MRO, last seen in 2018.
+        total: 168,
+        newestUpdatedAt: new Date(Date.now() - 2 * 60 * 60 * 1000),
+        staleCount: 1,
+      });
+
+      const { checkInitialExchangeRates } = await import(
+        '../../src/services/scheduler/tasks/ExchangeRateTask'
+      );
+      await checkInitialExchangeRates();
+
+      expect(loggerMock.warn).not.toHaveBeenCalled();
+
+      // The fact is not lost, only demoted: a currency that no longer exists
+      // cannot be refreshed, so it is reported rather than warned about.
+      expect(loggerMock.info).toHaveBeenCalledWith(
+        expect.stringContaining('1 of 168 rates were not included in recent syncs'),
+        'Scheduler'
+      );
+    });
+
+    it('warns when rows carry no update timestamp at all', async () => {
+      exchangeRateRepo.getFreshness.mockResolvedValue({
+        total: 3,
+        newestUpdatedAt: null,
+        staleCount: 0,
+      });
+
+      const { checkInitialExchangeRates } = await import(
+        '../../src/services/scheduler/tasks/ExchangeRateTask'
+      );
+      await checkInitialExchangeRates();
+
+      // Rows exist but nothing says when they were written, which means
+      // something wrote the table without going through `upsert`.
+      expect(loggerMock.warn).toHaveBeenCalledWith(
+        expect.stringContaining('no update timestamp'),
+        'Currency'
+      );
     });
   });
 
