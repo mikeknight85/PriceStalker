@@ -80,6 +80,24 @@ Configure your host with `PRICESTALKER_URL` and `PRICESTALKER_TOKEN`.
 }
 ```
 
+### 3. Instances Behind Cloudflare Access, Authentik, or Custom Reverse Proxies
+
+If your PriceStalker instance sits behind an access proxy:
+
+- **Cloudflare Access (Service Tokens)**: Set both `PRICESTALKER_CF_ACCESS_CLIENT_ID` and `PRICESTALKER_CF_ACCESS_CLIENT_SECRET`. Both must be non-empty; when set, `pricestalker-mcp` sends `CF-Access-Client-Id` and `CF-Access-Client-Secret` on every API request:
+
+```json
+"env": {
+  "PRICESTALKER_URL": "https://pricestalker.example.com",
+  "PRICESTALKER_TOKEN": "ps_your_token_here",
+  "PRICESTALKER_CF_ACCESS_CLIENT_ID": "your-client-id.access",
+  "PRICESTALKER_CF_ACCESS_CLIENT_SECRET": "your-client-secret"
+}
+```
+
+- **Authentik / Authelia / Reverse Proxies**: Exempt `/api/*` in your proxy provider (for example, Authentik's *Unauthenticated Paths*) since `/api/*` already enforces PriceStalker's scoped Bearer tokens, **or** pass a custom reverse-proxy bypass header via `PRICESTALKER_HEADERS` (a JSON object string, e.g. `'{"X-Proxy-Secret":"your-secret"}'`). `Content-Type` and `Authorization` are always preserved.
+- **Private / Self-Signed Homelab CAs**: Set Node's built-in `NODE_EXTRA_CA_CERTS=/path/to/ca.crt` in `env` if your reverse proxy uses a private Certificate Authority.
+
 ---
 
 ## Capabilities (v1 Scope)
