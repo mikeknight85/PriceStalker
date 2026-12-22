@@ -107,6 +107,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Kasada bot-challenge detection (`Kasada Challenge`) in backend challenge classification and browser scraper interstitial recognition, size-gated so passive Kasada SDK scripts on loaded product pages do not false-positive.
 
+- **Admin -> About** tab (`GET /api/admin/about`) displaying running versions, channels, commit SHAs, and build dates for Frontend, Backend, and Scraper (with version-mismatch alerts), runtime and PostgreSQL/migration metadata, active integration flags, and a one-click sanitized **Copy Diagnostic Summary** button for bug reports.
+- Accurate `APP_VERSION`, `APP_CHANNEL`, `GIT_SHA`, and `BUILD_DATE` build metadata injection across CI and Dockerfiles (`backend`, `frontend`, `scraper`), so `:beta` images report `<version>-beta+<sha>` while `:stable` release tags remain `<version>`.
+
 - Website-down and scheduled-maintenance detection (`site_maintenance`) across HTML acquisition and orchestration:
   - Detects HTTP 200 maintenance and outage splash pages (with product-evidence and page-size guards so live product pages and out-of-stock notices are unaffected), maintenance redirects (`/maintenance`, `/site-maintenance`, `/under-maintenance`, `/downtime`, `/service-unavailable`), and HTTP 502/503/504/520–526 server outage responses (preserving bot-challenge precedence on 503 WAF walls).
   - Classifies `site_maintenance` as a **transient** unavailable reason so scheduled refreshes count the failure without overwriting product stock status, triggering AI auto-mapping, or pausing monitoring, and product discovery surfaces an actionable maintenance message.

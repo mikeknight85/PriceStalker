@@ -116,7 +116,11 @@ export class TelemetryService {
       Boolean(process.env.DOCKER_CONTAINER)
     );
 
-    const buildCommit = process.env.BUILD_COMMIT?.slice(0, 8) || process.env.GIT_COMMIT?.slice(0, 8) || null;
+    const buildCommit =
+      process.env.GIT_SHA?.slice(0, 8) ||
+      process.env.BUILD_COMMIT?.slice(0, 8) ||
+      process.env.GIT_COMMIT?.slice(0, 8) ||
+      null;
 
     return {
       instance_id: instanceId,
