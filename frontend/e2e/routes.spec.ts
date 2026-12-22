@@ -106,7 +106,7 @@ test('shows a retryable dashboard error instead of the empty state', async ({ pa
   await expect(page.getByText('No products found')).not.toBeVisible();
 
   failRequests = false;
-  await page.getByRole('button', { name: 'Retry' }).click({ force: true });
+  await page.getByRole('button', { name: 'Retry' }).click();
   await expect(page.getByText('Acceptance Product')).toBeVisible();
 });
 
@@ -147,13 +147,13 @@ test('uses the preloaded detail cache while preserving state across nested secti
   const pauseTracking = page.getByLabel('Pause Tracking (Disable scheduled checks)');
   await expect(pauseTracking).toBeVisible();
   await expect(page.locator('.detail-section-tabs')).toHaveCSS('display', 'flex');
-  await pauseTracking.check({ force: true });
+  await pauseTracking.check();
 
-  await page.getByRole('button', { name: 'Price History' }).click({ force: true });
+  await page.getByRole('button', { name: 'Price History' }).click();
   await expect(page).toHaveURL(/\/products\/1\/history$/);
   await expect.poll(() => productRequests).toBe(1);
 
-  await page.getByRole('button', { name: 'Advanced Settings' }).click({ force: true });
+  await page.getByRole('button', { name: 'Advanced Settings' }).click();
   await expect(page).toHaveURL(/\/products\/1\/settings$/);
   await expect(pauseTracking).toBeChecked();
 });
@@ -259,15 +259,15 @@ test('renders combined product view and sub-routes', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Acceptance Canonical Item' })).toBeVisible();
   await expect(page.getByText('Current Lowest Price')).toBeVisible();
 
-  await page.getByRole('button', { name: 'Combined Price History' }).click({ force: true });
+  await page.getByRole('button', { name: 'Combined Price History' }).click();
   await expect(page).toHaveURL(/\/items\/42\/history$/);
   await expect(page.getByText('Price Movement by Store')).toBeVisible();
 
-  await page.getByRole('button', { name: 'Stock Availability' }).click({ force: true });
+  await page.getByRole('button', { name: 'Stock Availability' }).click();
   await expect(page).toHaveURL(/\/items\/42\/stock$/);
   await expect(page.getByText('Synchronized Availability Timeline')).toBeVisible();
 
-  await page.getByRole('button', { name: 'Alerts & Notifications' }).click({ force: true });
+  await page.getByRole('button', { name: 'Alerts & Notifications' }).click();
   await expect(page).toHaveURL(/\/items\/42\/notifications$/);
   await expect(page.getByText('Product Alerts & Notifications')).toBeVisible();
 });
@@ -475,9 +475,9 @@ test('lists notification history and marks every alert as read', async ({ page }
   });
 
   await page.goto('/notifications');
-  await page.getByRole('button', { name: 'Alert History' }).click({ force: true });
+  await page.getByRole('button', { name: 'Alert History' }).click();
   await expect(page.getByText('Price dropped')).toBeVisible();
-  await page.getByRole('button', { name: 'Mark all read' }).click({ force: true });
+  await page.getByRole('button', { name: 'Mark all read' }).click();
   await expect.poll(() => readAllRequests).toBe(1);
 });
 
@@ -493,8 +493,8 @@ test('removes a deleted detail product from the dashboard cache', async ({ page 
   });
   await page.route('**/api/products', async (route) => route.fulfill({ json: deleted ? [] : [product] }));
   await page.goto('/products/1');
-  await page.getByRole('button', { name: 'Stop Tracking' }).first().click({ force: true });
-  await page.getByRole('button', { name: 'Stop Tracking' }).last().click({ force: true });
+  await page.getByRole('button', { name: 'Stop Tracking' }).first().click();
+  await page.getByRole('button', { name: 'Stop Tracking' }).last().click();
   await expect(page).toHaveURL(/\/products$/);
   await expect(page.getByText('No tracked products yet')).toBeVisible();
 });

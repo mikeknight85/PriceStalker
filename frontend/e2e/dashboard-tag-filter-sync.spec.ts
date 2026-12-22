@@ -147,7 +147,7 @@ test('keeps the remembered tag on a route that names none, and says which', asyn
 
   // And it is one click to clear, from the pill row or the empty state's
   // Reset filters button (#292).
-  await pill(page, 'All').click({ force: true });
+  await pill(page, 'All').click();
   await expect(page.getByText('Office Lamp')).toBeVisible();
 });
 
@@ -158,8 +158,8 @@ test('recovers when the last product carrying the active tag is deleted', async 
   await page.goto('/products?tag=Kitchen');
   await expect(page.getByText('Kitchen Kettle')).toBeVisible();
 
-  await page.getByRole('button', { name: /delete|stop tracking/i }).first().click({ force: true });
-  await page.getByRole('button', { name: 'Stop Tracking' }).click({ force: true });
+  await page.getByRole('button', { name: /delete|stop tracking/i }).first().click();
+  await page.getByRole('button', { name: 'Stop Tracking' }).click();
 
   await expect(page.getByText('Office Lamp')).toBeVisible();
   await expect(pill(page, 'All')).toHaveAttribute('aria-pressed', 'true');
