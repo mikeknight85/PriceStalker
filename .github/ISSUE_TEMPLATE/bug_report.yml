@@ -47,7 +47,6 @@ body:
       label: Diagnostic Summary (Admin → About)
       description: In Admin → About, click "Copy Diagnostic Summary" and paste it here (contains no passwords, tokens, or URLs).
       render: text
-      placeholder: Paste diagnostic summary here (or note your PriceStalker version / Docker vs dev)...
     validations:
       required: false
 
