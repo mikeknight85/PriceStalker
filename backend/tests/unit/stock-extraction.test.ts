@@ -233,3 +233,204 @@ describe('checkCustomStockSelectors Unit Tests', () => {
     expect(candidates[0].value).toBe('out_of_stock');
   });
 });
+
+describe('issue #261: fulfillment-channel disambiguation & active buy CTA checks', () => {
+  const phrases = {
+    pre: ['preorder', 'pre-order'],
+    oos: ['out of stock', 'sold out', 'not available', 'currently unavailable', 'unavailable'],
+    is: ['add to cart', 'in stock', 'buy now', 'available']
+  };
+
+  it('extracts marketplace/online-only items with "Not available in store" and an active Add to Cart button as in_stock', async () => {
+    const { extractStock } = await import('../../src/services/scraper/extractors/stock');
+    const { CANONICAL_SELECTOR_ARRAYS } = await import('../../src/utils/system/cache/SettingsCache');
+
+    const html = `
+      <html><body><main>
+        <h1>Online Exclusive Kettle</h1>
+        <div class="store-availability">Not available in store</div>
+        <div class="pickup-status">Not available for pickup</div>
+        <div class="click-collect">Unavailable for click &amp; collect</div>
+        <div class="stock-note">Out of stock in-store</div>
+        <button class="btn-primary">Add to cart</button>
+      </main></body></html>
+    `;
+    const $ = cheerio.load(html);
+    const result = await extractStock(
+      $,
+      undefined,
+      { ...phrases, fulfillmentNegation: CANONICAL_SELECTOR_ARRAYS.generic_fulfillment_negation_phrases },
+      [],
+      CANONICAL_SELECTOR_ARRAYS.generic_stock_selectors,
+      html
+    );
+    expect(result.status).toBe('in_stock');
+  });
+
+  it('continues to extract genuine out-of-stock products as out_of_stock', () => {
+    const html1 = `<html><body><main><h1>Sold Out Item</h1><p>This item is currently not available</p></main></body></html>`;
+    const html2 = `<html><body><main><h1>Sold Out Item</h1><div>Out of stock</div></main></body></html>`;
+
+    expect(checkGenericStockPhrases(cheerio.load(html1), phrases)?.value).toBe('out_of_stock');
+    expect(checkGenericStockPhrases(cheerio.load(html2), phrases)?.value).toBe('out_of_stock');
+  });
+
+  it('does not treat disabled Add to Cart buttons as active buy CTAs', () => {
+    const disabledVariants = [
+      '<button disabled>Add to cart</button>',
+      '<button aria-disabled="true">Add to cart</button>',
+      '<button class="btn disabled">Add to cart</button>',
+    ];
+
+    for (const btn of disabledVariants) {
+      const html = `
+        <html><body><main>
+          <h1>Sold Out Item</h1>
+          <div class="status">Out of stock</div>
+          ${btn}
+        </main></body></html>
+      `;
+      const result = checkGenericStockPhrases(cheerio.load(html), phrases);
+      expect(result?.value).toBe('out_of_stock');
+    }
+  });
+
+  it('lets an active primary purchase CTA beat ambient OOS text, while yielding to schema.org/outofstock and pre_order', () => {
+    const activeHtml = `
+      <html><body><main>
+        <p>Out of stock at your nearest branch</p>
+        <button type="button">Add to Cart</button>
+      </main></body></html>
+    `;
+    expect(checkGenericStockPhrases(cheerio.load(activeHtml), phrases)?.value).toBe('in_stock');
+
+    const schemaOosHtml = `
+      <html><body><main>
+        <div>http://schema.org/outofstock</div>
+        <button type="button">Add to Cart</button>
+      </main></body></html>
+    `;
+    expect(checkGenericStockPhrases(cheerio.load(schemaOosHtml), phrases)?.value).toBe('out_of_stock');
+
+    const preOrderHtml = `
+      <html><body><main>
+        <div>Available for Pre-Order</div>
+        <button type="button">Add to Cart</button>
+      </main></body></html>
+    `;
+    expect(checkGenericStockPhrases(cheerio.load(preOrderHtml), phrases)?.value).toBe('pre_order');
+
+    const passiveButtonHtml = `
+      <html><body><main>
+        <div>Out of stock</div>
+        <button type="button">Notify me when available</button>
+        <a href="/clearance" class="btn">Shop Clearance</a>
+      </main></body></html>
+    `;
+    expect(checkGenericStockPhrases(cheerio.load(passiveButtonHtml), phrases)?.value).toBe('out_of_stock');
+  });
+
+  it('recognizes schema.org/onlineonly in generic token matching', () => {
+    const html = `
+      <html><body><main>
+        <div class="availability">https://schema.org/OnlineOnly</div>
+      </main></body></html>
+    `;
+    const result = checkGenericStockPhrases(cheerio.load(html), phrases);
+    expect(result?.value).toBe('in_stock');
+  });
+
+  it('supports custom regional fulfillment negation phrases', () => {
+    const frHtml = `
+      <html><body><main>
+        <div>Retrait magasin indisponible</div>
+        <button>Ajouter au panier</button>
+      </main></body></html>
+    `;
+    const deHtml = `
+      <html><body><main>
+        <div>Nicht im Markt verfügbar</div>
+        <button>In den Warenkorb</button>
+      </main></body></html>
+    `;
+    const regionalPhrases = {
+      pre: ['précommande', 'vorbestellen'],
+      oos: ['indisponible', 'nicht verfügbar', 'out of stock'],
+      is: ['ajouter au panier', 'in den warenkorb'],
+      fulfillmentNegation: ['retrait magasin indisponible', 'nicht im markt verfügbar'],
+    };
+
+    expect(checkGenericStockPhrases(cheerio.load(frHtml), regionalPhrases)?.value).toBe('in_stock');
+    expect(checkGenericStockPhrases(cheerio.load(deHtml), regionalPhrases)?.value).toBe('in_stock');
+  });
+});
+
+describe('issue #261: fulfillment signal extraction (Online Only / Marketplace)', () => {
+  it('detects isOnlineOnly via badges, schema.org/OnlineOnly, and isHomeDeliveryOnly script flags', async () => {
+    const { extractFulfillmentSignals } = await import('../../src/services/scraper/metadata/fulfillment');
+
+    const badgeHtml = `<html><body><main><span class="badge">Online Only</span></main></body></html>`;
+    expect(extractFulfillmentSignals(cheerio.load(badgeHtml), 'https://www.bigw.com.au/product/1').isOnlineOnly).toBe(true);
+
+    const deliveryHtml = `<html><body><main><div>Delivery Only</div></main></body></html>`;
+    expect(extractFulfillmentSignals(cheerio.load(deliveryHtml), 'https://www.bigw.com.au/product/1').isOnlineOnly).toBe(true);
+
+    const schemaHtml = `<html><body><main><link itemprop="availability" href="https://schema.org/OnlineOnly" /></main></body></html>`;
+    expect(extractFulfillmentSignals(cheerio.load(schemaHtml), 'https://www.bigw.com.au/product/1').isOnlineOnly).toBe(true);
+
+    const scriptHtml = `<html><body><script>window.__DATA__ = {"isHomeDeliveryOnly":true};</script><main><h1>Item</h1></main></body></html>`;
+    expect(extractFulfillmentSignals(cheerio.load(scriptHtml), 'https://www.bigw.com.au/product/1').isOnlineOnly).toBe(true);
+  });
+
+  it('detects isMarketplace for third-party sellers and marketplace badges, without false positives on 1P sellers or footers', async () => {
+    const { extractFulfillmentSignals } = await import('../../src/services/scraper/metadata/fulfillment');
+
+    const thirdPartyDom = `
+      <html><body><main>
+        <h1>Blender</h1>
+        <div>Sold by TechDirect</div>
+      </main></body></html>
+    `;
+    expect(extractFulfillmentSignals(cheerio.load(thirdPartyDom), 'https://www.bigw.com.au/p/123').isMarketplace).toBe(true);
+
+    const marketLabelDom = `
+      <html><body><main>
+        <div class="partner-banner">Big W Market</div>
+      </main></body></html>
+    `;
+    expect(extractFulfillmentSignals(cheerio.load(marketLabelDom), 'https://www.bigw.com.au/p/123').isMarketplace).toBe(true);
+
+    const jsonLdThirdParty = `
+      <html><head>
+        <script type="application/ld+json">
+          {"@type": "Product", "name": "Widget", "offers": {"@type": "Offer", "price": "49.99", "seller": {"@type": "Organization", "name": "Acme Electronics"}}}
+        </script>
+      </head><body><main><h1>Widget</h1></main></body></html>
+    `;
+    expect(extractFulfillmentSignals(cheerio.load(jsonLdThirdParty), 'https://www.walmart.com/ip/1').isMarketplace).toBe(true);
+
+    const firstPartyDom = `
+      <html><body><main>
+        <div>Sold by Walmart</div>
+      </main></body></html>
+    `;
+    expect(extractFulfillmentSignals(cheerio.load(firstPartyDom), 'https://www.walmart.com/ip/1').isMarketplace).toBe(false);
+
+    const firstPartyJsonLd = `
+      <html><head>
+        <script type="application/ld+json">
+          {"@type": "Product", "name": "Widget", "offers": {"@type": "Offer", "price": "49.99", "seller": {"@type": "Organization", "name": "BIG W"}}}
+        </script>
+      </head><body><main><h1>Widget</h1></main></body></html>
+    `;
+    expect(extractFulfillmentSignals(cheerio.load(firstPartyJsonLd), 'https://www.bigw.com.au/p/123').isMarketplace).toBe(false);
+
+    const footerMarketplace = `
+      <html><body>
+        <main><h1>Normal Item</h1><p>Great for your home marketplace setup.</p></main>
+        <footer><a href="/marketplace">Sell on our Marketplace</a></footer>
+      </body></html>
+    `;
+    expect(extractFulfillmentSignals(cheerio.load(footerMarketplace), 'https://www.example.com/p/1').isMarketplace).toBe(false);
+  });
+});

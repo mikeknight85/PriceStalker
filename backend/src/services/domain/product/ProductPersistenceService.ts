@@ -131,6 +131,13 @@ export class ProductPersistenceService {
       metadataUpdates.image_url = sanitizedImage;
     }
 
+    if (typeof scrapedData.isMarketplace === 'boolean' && scrapedData.isMarketplace !== Boolean(product.is_marketplace)) {
+      metadataUpdates.is_marketplace = scrapedData.isMarketplace;
+    }
+    if (typeof scrapedData.isOnlineOnly === 'boolean' && scrapedData.isOnlineOnly !== Boolean(product.is_online_only)) {
+      metadataUpdates.is_online_only = scrapedData.isOnlineOnly;
+    }
+
     if (Object.keys(metadataUpdates).length > 0) {
       await productRepository.update(productId, userId, metadataUpdates, client);
       logger.debug(`Product ${productId} | Metadata Updated | ${source}`, 'Products');

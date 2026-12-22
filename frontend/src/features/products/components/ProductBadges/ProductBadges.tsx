@@ -86,6 +86,18 @@ const ProductBadges: React.FC<ProductBadgesProps> = ({
         </Badge>
       )}
 
+      {/* Fulfillment Channel Badges */}
+      {product.is_online_only && (
+        <Badge variant="outline" size="small" icon={<Icon name="truck" />}>
+          Online Only
+        </Badge>
+      )}
+      {product.is_marketplace && (
+        <Badge variant="neutral" size="small" icon={<Icon name="shoppingBag" />}>
+          Marketplace
+        </Badge>
+      )}
+
       {/* Optional AI Status */}
       {showAiStatus && (
         <AIStatusBadge status={product.ai_status} size="small" />

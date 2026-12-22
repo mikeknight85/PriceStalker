@@ -4,7 +4,7 @@ import { RetailerConfig } from '../../../../models';
 import { checkPreOrderPriceSelectors } from './pre-order';
 import { checkCustomStockSelectors } from './custom';
 import { checkSchemaStock } from './schema';
-import { checkGenericStockPhrases } from './generic';
+import { checkGenericStockPhrases, type StockPhraseSet } from './generic';
 import { settingsCache } from '../../../../utils/cache';
 
 export interface StockCandidate extends ExtractionCandidate {
@@ -18,7 +18,7 @@ export interface StockCandidate extends ExtractionCandidate {
 export async function extractStock(
   $: CheerioAPI, 
   domainConfig?: Partial<RetailerConfig>,
-  phrases?: { pre: string[], oos: string[], is: string[] },
+  phrases?: StockPhraseSet,
   extractionSteps: string[] = [],
   globalStockSelectors?: string[],
   html: string = '',
