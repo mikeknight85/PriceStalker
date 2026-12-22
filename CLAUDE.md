@@ -190,6 +190,23 @@ skip, or cache-bust these flows when debugging extraction issues. If a scrape
 looks wrong, check the `retailer_configs` table in the database for the
 domain's selector config and `system_logs` for recent scrape trace history first.
 
+- **Do not treat adding `retailer_configs` selectors as the default fix.** When a
+  scrape fails or extracts the wrong price, diagnose which stage of the
+  seven-stage pipeline failed and why before recommending or adding
+  site-specific `price_selectors`. Check acquisition (bot wall, JS rendering,
+  remote stealth Puppeteer), denoiser pruning (`generic_exclusion_selectors` vs
+  preserved ancestors), structured data / generic heuristic extraction,
+  candidate arbitration / consensus weighting, out-of-stock nullification,
+  currency/number parsing, and Phase 4 AI auto-mapping. Adding a selector to
+  `retailer_configs` papers over pipeline bugs and should only be recommended
+  when the pipeline is working as designed and the retailer uses non-standard
+  DOM markup with no structured data (or needs site-specific
+  `exclusion_selectors`).
+- **Back every scraper fix with a minimal fixture test.** When fixing a
+  pipeline bug (denoiser pruning, structured-data precedence, OOS phrase false
+  positives, arbitration, or parsing), add a regression test in
+  `backend/tests/unit/` using a stripped-down HTML or JSON-LD snippet rather
+  than relying only on live URL checks.
 - **Global exclusions run unconditionally before DOM preservation.** Step 0 of
   the denoiser prunes `generic_exclusion_selectors` before
   `getPreservedElements()` compiles custom selector ancestors. Never put generic

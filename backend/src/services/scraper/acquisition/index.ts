@@ -7,6 +7,7 @@ import { RetailerConfig } from '../../../models';
 import { acquireRemoteHtml } from './remote';
 import { acquireStandardHtml, BotChallengeError } from './standard';
 import { handleAcquisitionFallback } from './fallback';
+import { isJsonLdScript } from '../extractors/jsonld-utils';
 
 export interface AcquisitionOptions {
   url: string;
@@ -222,10 +223,17 @@ function checkSoft404($: CheerioAPI, html: string, extractionSteps: string[]) {
     const hasPriceMeta = $('meta[itemprop="price"], meta[itemprop="lowPrice"], [itemprop="price"], [itemprop="lowPrice"], meta[property="product:price:amount"], meta[property="og:price:amount"]').length > 0;
     
     let hasJsonLdProduct = false;
-    $('script[type="application/ld+json"]').each((_, el) => {
+    $('script').each((_, el) => {
+      if (!isJsonLdScript($, el)) return;
       try {
         const text = $(el).html();
-        if (text && (text.includes('"Product"') || text.includes('"Offer"') || text.includes('"price"'))) {
+        if (
+          text &&
+          (text.includes('"Product"') ||
+            text.includes('"ProductGroup"') ||
+            text.includes('"Offer"') ||
+            text.includes('"price"'))
+        ) {
           hasJsonLdProduct = true;
         }
       } catch (e) {}

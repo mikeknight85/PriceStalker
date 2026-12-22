@@ -1,5 +1,5 @@
 import axios from 'axios';
-import { NotificationProvider, NotificationPayload } from '../types';
+import { NotificationProvider, NotificationPayload, NOTIFICATION_TIMEOUT_MS } from '../types';
 import { logger } from '../../../utils/system/logger';
 import { interpolateTemplate } from '../utils';
 import { describeEvent, eventBody } from '../events';
@@ -37,7 +37,7 @@ export class NtfyProvider implements NotificationProvider {
         headers['Authorization'] = `Bearer ${this.password.trim()}`;
       }
 
-      await axios.post(url, message, { headers });
+      await axios.post(url, message, { headers, timeout: NOTIFICATION_TIMEOUT_MS });
       logger.info(`Notify | ntfy | Sent to topic ${this.topic} on ${baseUrl}`, 'Notifications');
       return true;
     } catch (error) {
