@@ -45,6 +45,26 @@ export interface InterpolateOptions {
 }
 
 /**
+ * Builds the PriceStalker web UI URL for a product. Uses PUBLIC_URL (or
+ * FRONTEND_URL / APP_URL) when configured, falling back to localhost with
+ * FRONTEND_PORT (default 8080) so default emails always include a server link.
+ */
+export function getAppProductUrl(productId?: number): string {
+  const configured = (
+    process.env.PUBLIC_URL ||
+    process.env.FRONTEND_URL ||
+    process.env.APP_URL ||
+    ''
+  ).trim();
+  const rawPort = process.env.VITE_PORT || process.env.FRONTEND_PORT || '8080';
+  const port = parseInt(rawPort, 10) || 8080;
+  const base = (
+    configured || `http://localhost:${port}`
+  ).replace(/\/+$/, '');
+  return productId !== undefined ? `${base}/products/${productId}` : base;
+}
+
+/**
  * Simple template engine to replace {{variable}} with real data.
  */
 export function interpolateTemplate(
@@ -53,10 +73,26 @@ export function interpolateTemplate(
   options: InterpolateOptions = {}
 ): string {
   const currencySymbol = getCurrencySymbol(payload.currency);
-  
+  const event = describeEvent(payload);
+  const hasSavings =
+    payload.type === 'price_drop' &&
+    payload.oldPrice !== undefined &&
+    payload.oldPrice !== null &&
+    payload.newPrice !== undefined &&
+    payload.newPrice !== null &&
+    payload.oldPrice > payload.newPrice;
+  const savings = hasSavings
+    ? formatMoney(payload.oldPrice! - payload.newPrice!, payload.currency) ?? ''
+    : '';
+  const discountPercent =
+    hasSavings && payload.oldPrice! > 0
+      ? `${Math.round(((payload.oldPrice! - payload.newPrice!) / payload.oldPrice!) * 100)}%`
+      : '';
+
   const variables: Record<string, string> = {
     'product_name': payload.productName,
     'product_url': payload.productUrl,
+    'app_url': getAppProductUrl(payload.productId),
     'product_id': payload.productId ? String(payload.productId) : 'N/A',
     'current_price': payload.newPrice !== undefined && payload.newPrice !== null
       ? payload.newPrice.toFixed(2)
@@ -70,11 +106,16 @@ export function interpolateTemplate(
     'currency': payload.currency || '',
     'currency_symbol': currencySymbol,
     'type': payload.type.replace(/_/g, ' '),
+    'title': event.title,
+    'headline': event.headline,
+    'detail': event.detail ?? '',
     'old_stock_status': formatStockStatus(payload.oldStockStatus),
     'new_stock_status': formatStockStatus(payload.newStockStatus),
     // A price with its currency attached, so a template does not have to
     // assemble one and get the unknown-currency case wrong.
     'price': formatMoney(payload.newPrice, payload.currency) ?? 'unavailable',
+    'savings': savings,
+    'discount_percent': discountPercent,
     'reason': payload.reason || '',
     // Empty for a single-store product, so a template using it reads naturally
     // either way rather than rendering a stray label.
@@ -162,37 +203,153 @@ export function defaultEmailTemplate(type: NotificationPayload['type']): { subje
     case 'price_drop':
       return {
         subject: 'Price drop: {{product_name}}',
-        body: '{{product_name}} dropped from {{old_price}} to {{current_price}} {{currency}}.\n\n{{product_url}}',
+        body: '{{product_name}}\n{{headline}}\n\nView in PriceStalker: {{app_url}}\nView at retailer: {{product_url}}',
       };
     case 'target_price':
       return {
         subject: 'Target price reached: {{product_name}}',
-        body: '{{product_name}} is now {{current_price}} {{currency}}, at or below your target.\n\n{{product_url}}',
+        body: '{{product_name}}\n{{headline}}\n\nView in PriceStalker: {{app_url}}\nView at retailer: {{product_url}}',
       };
     case 'price_announced':
       return {
         subject: 'Price announced: {{product_name}}',
-        body: '{{product_name}} now has a price: {{current_price}} {{currency}}.\n\n{{product_url}}',
+        body: '{{product_name}}\n{{headline}}\n\nView in PriceStalker: {{app_url}}\nView at retailer: {{product_url}}',
       };
     case 'back_in_stock':
       return {
         subject: 'Back in stock: {{product_name}}',
-        body: '{{product_name}} is available again.\n\nCurrent price: {{price}}\n\n{{product_url}}',
+        body: '{{product_name}}\n{{headline}}\n\nView in PriceStalker: {{app_url}}\nView at retailer: {{product_url}}',
       };
     case 'not_available':
       return {
         subject: 'Unavailable: {{product_name}}',
-        body: '{{product_name}} could not be read.\n\n{{reason}}\n\n{{product_url}}',
+        body: '{{product_name}}\n{{headline}}\n{{detail}}\n\nView in PriceStalker: {{app_url}}\nView at retailer: {{product_url}}',
       };
     case 'product_restored':
       return {
         subject: 'Available again: {{product_name}}',
-        body: '{{product_name}} is reachable again and monitoring has resumed.\n\n{{product_url}}',
+        body: '{{product_name}}\n{{headline}}\n{{detail}}\n\nView in PriceStalker: {{app_url}}\nView at retailer: {{product_url}}',
       };
     default:
       return {
         subject: 'PriceStalker alert: {{product_name}}',
-        body: '{{product_name}}\n\n{{product_url}}',
+        body: '{{product_name}}\n\nView in PriceStalker: {{app_url}}\nView at retailer: {{product_url}}',
       };
   }
+}
+
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function sanitizeHref(url: string): string {
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      return parsed.toString();
+    }
+  } catch {
+    // Fall through
+  }
+  return '#';
+}
+
+/**
+ * Builds the subject, plain-text body, and optional HTML body for an email
+ * notification. Custom body templates render as plain text so user wording is
+ * never wrapped unexpectedly; default emails render both plain text and a
+ * clean, responsive HTML card driven by `describeEvent`.
+ */
+export function buildEmailContent(
+  payload: NotificationPayload,
+  subjectTemplate?: string | null,
+  bodyTemplate?: string | null
+): { subject: string; text: string; html?: string } {
+  const defaults = defaultEmailTemplate(payload.type);
+  const subject = interpolateTemplate(subjectTemplate || defaults.subject, payload);
+
+  if (bodyTemplate) {
+    return {
+      subject,
+      text: interpolateTemplate(bodyTemplate, payload),
+    };
+  }
+
+  const event = describeEvent(payload);
+  const appUrl = getAppProductUrl(payload.productId);
+  const lines = [
+    event.title,
+    '',
+    payload.storeName ? `${payload.productName} (${payload.storeName})` : payload.productName,
+    event.headline,
+    event.detail,
+    '',
+    appUrl ? `View in PriceStalker: ${appUrl}` : undefined,
+    `View at retailer: ${payload.productUrl}`,
+  ].filter((line): line is string => line !== undefined);
+
+  const accent = `#${event.color.toString(16).padStart(6, '0')}`;
+  const accentR = (event.color >> 16) & 0xff;
+  const accentG = (event.color >> 8) & 0xff;
+  const accentB = event.color & 0xff;
+  const accentTint = `rgba(${accentR}, ${accentG}, ${accentB}, 0.12)`;
+  const safeName = escapeHtml(payload.productName);
+  const safeStore = payload.storeName ? escapeHtml(payload.storeName) : '';
+  const safeTitle = escapeHtml(event.title);
+  const safeHeadline = escapeHtml(event.headline);
+  const safeDetail = event.detail ? escapeHtml(event.detail) : '';
+  const safeProductUrl = escapeHtml(sanitizeHref(payload.productUrl));
+  const safeAppUrl = appUrl ? escapeHtml(sanitizeHref(appUrl)) : '';
+
+  const fieldsHtml = event.fields
+    .map(
+      f =>
+        `<td style="padding:10px 14px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;">` +
+        `<div style="font-size:11px;text-transform:uppercase;letter-spacing:0.04em;color:#64748b;margin-bottom:4px;">${escapeHtml(f.name)}</div>` +
+        `<div style="font-size:15px;font-weight:600;color:#0f172a;">${escapeHtml(f.value)}</div>` +
+        `</td>`
+    )
+    .join('<td style="width:10px;"></td>');
+
+  const ctaHtml = [
+    safeAppUrl
+      ? `<a href="${safeAppUrl}" style="display:inline-block;padding:10px 18px;background:${accent};color:#ffffff;text-decoration:none;border-radius:6px;font-size:14px;font-weight:600;margin-right:10px;margin-bottom:8px;">View in PriceStalker</a>`
+      : '',
+    `<a href="${safeProductUrl}" style="display:inline-block;padding:10px 18px;background:#f1f5f9;color:#0f172a;text-decoration:none;border-radius:6px;font-size:14px;font-weight:600;border:1px solid #cbd5e1;margin-bottom:8px;">View at Retailer</a>`,
+  ]
+    .filter(Boolean)
+    .join('');
+
+  const html = `<!DOCTYPE html>
+<html>
+<body style="margin:0;padding:24px 16px;background:#f1f5f9;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#0f172a;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:560px;margin:0 auto;background:#ffffff;border-radius:10px;overflow:hidden;border:1px solid #e2e8f0;">
+    <tr>
+      <td style="height:5px;background:${accent};"></td>
+    </tr>
+    <tr>
+      <td style="padding:24px;">
+        <div style="display:inline-block;padding:4px 10px;border-radius:999px;background:${accentTint};color:${accent};font-size:12px;font-weight:700;letter-spacing:0.02em;margin-bottom:14px;">${safeTitle}</div>
+        <h1 style="margin:0 0 6px;font-size:20px;line-height:1.3;color:#0f172a;">${safeName}</h1>
+        ${safeStore ? `<div style="font-size:13px;color:#64748b;margin-bottom:14px;">Store: ${safeStore}</div>` : '<div style="margin-bottom:14px;"></div>'}
+        <p style="margin:0 0 8px;font-size:15px;line-height:1.5;color:#1e293b;">${safeHeadline}</p>
+        ${safeDetail ? `<p style="margin:0 0 16px;font-size:14px;line-height:1.5;color:#475569;">${safeDetail}</p>` : '<div style="margin-bottom:16px;"></div>'}
+        ${fieldsHtml ? `<table role="presentation" cellspacing="0" cellpadding="0" style="margin-bottom:20px;"><tr>${fieldsHtml}</tr></table>` : ''}
+        <div style="margin-top:8px;">${ctaHtml}</div>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
+
+  return {
+    subject,
+    text: lines.join('\n'),
+    html,
+  };
 }
