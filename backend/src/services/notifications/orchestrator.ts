@@ -40,10 +40,46 @@ export interface NotificationSettings {
   email_enabled?: boolean;
   smtp_host: string | null;
   smtp_port: number;
+  smtp_user?: string | null;
+  smtp_pass?: string | null;
+  smtp_tls_mode?: 'auto' | 'tls' | 'starttls' | 'none' | null;
+  smtp_reject_unauthorized?: boolean | null;
   email_from: string | null;
   email_to: string | null;
+  profile_email?: string | null;
   email_subject_template: string | null;
   email_body_template: string | null;
+  email_notify_price?: boolean;
+  email_notify_stock?: boolean;
+  email_notify_unavailable_paused?: boolean;
+  email_notify_unavailable_transient?: boolean;
+}
+
+/**
+ * Determines whether an email notification should be sent for the given event.
+ * Transient unavailable alerts ("Still retrying") default to false so bot-check
+ * retries stay in the in-app feed without spamming the user's inbox.
+ */
+export function shouldSendEmailForEvent(
+  settings: NotificationSettings,
+  payload: NotificationPayload
+): boolean {
+  switch (payload.type) {
+    case 'price_drop':
+    case 'target_price':
+    case 'price_announced':
+      return settings.email_notify_price !== false;
+    case 'back_in_stock':
+    case 'product_restored':
+      return settings.email_notify_stock !== false;
+    case 'not_available':
+      if (payload.paused === false) {
+        return settings.email_notify_unavailable_transient === true;
+      }
+      return settings.email_notify_unavailable_paused !== false;
+    default:
+      return true;
+  }
 }
 
 /**
@@ -57,6 +93,9 @@ export async function sendNotifications(
 
   // Initialize active providers from registry
   for (const [channel, initializer] of Object.entries(PROVIDER_REGISTRY)) {
+    if (channel === 'email' && !shouldSendEmailForEvent(settings, payload)) {
+      continue;
+    }
     const provider = initializer(settings);
     if (provider) {
       activeProviders.push({ channel, provider });
