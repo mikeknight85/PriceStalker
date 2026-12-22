@@ -35,11 +35,10 @@ export interface ProbeProcess {
   signalCode: NodeJS.Signals | null;
 }
 
-/** The part of a Puppeteer `Browser` this needs. */
+/** The part of a Patchright `BrowserContext` this needs. */
 export interface CdpProbeTarget {
-  readonly connected: boolean;
-  version(): Promise<string>;
-  process(): ProbeProcess | null;
+  browser(): { isConnected(): boolean } | null;
+  cookies(urls?: string | string[]): Promise<unknown[]>;
 }
 
 /** Whether the OS process behind a browser has already gone. */
@@ -49,21 +48,21 @@ export function isProcessGone(proc: ProbeProcess | null | undefined): boolean {
 }
 
 /**
- * Sends one CDP command and reports whether it was answered in time.
+ * Sends one IPC/CDP command and reports whether it was answered in time.
  *
  * Never throws and never leaves a timer behind. A rejected command counts as
- * dead: `Browser.getVersion` does not fail on a browser that is working.
+ * dead: `context.cookies([])` does not fail on a browser that is working.
  */
 export async function probeCdp(
   target: CdpProbeTarget,
   timeoutMs: number = CDP_PROBE_TIMEOUT_MS
 ): Promise<boolean> {
-  if (!target.connected) return false;
-  if (isProcessGone(target.process())) return false;
+  const browser = target.browser();
+  if (browser && !browser.isConnected()) return false;
 
   let timer: NodeJS.Timeout | undefined;
   try {
-    const answered = target.version().then(
+    const answered = target.cookies([]).then(
       () => true,
       () => false
     );
