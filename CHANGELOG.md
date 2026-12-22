@@ -9,6 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Products on pages without structured image data get an image again. Six
+  gallery and media fallbacks in `CANONICAL_SELECTOR_ARRAYS.generic_image_selectors`
+  were never seeded into `system_settings`, and a seeded key never consults the
+  TypeScript default, so they were dead on every install (#361, a regression
+  from #263). Repaired for both the extraction and the AI evidence list, which
+  has to stay at least as broad.
+
+- "Coming soon" is recognised as a pre-order again. #316 removed the phrase from
+  the generic out-of-stock list on the stated premise that the pre-order list
+  already carried it -- true of the TypeScript defaults, but it had never been
+  seeded, so the phrase matched neither list and a page whose only signal was
+  "Coming soon" resolved to unknown.
+
 - A retailer's own price rule now outranks the page's JSON-LD price (#308,
   finding 1). The weighted fallback is documented as "Custom CSS > JSON-LD >
   Generic" but scored `json-ld` above `custom-css`, and because a configured
