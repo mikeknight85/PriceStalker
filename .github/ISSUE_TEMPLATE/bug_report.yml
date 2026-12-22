@@ -1,0 +1,68 @@
+name: Bug Report
+description: Report a bug in PriceStalker
+title: '[BUG] '
+labels: ['bug', 'needs-triage']
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      description: Which part of PriceStalker is affected?
+      options:
+        - Scraper / Extraction
+        - UI / Frontend
+        - Backend / API
+        - Notifications
+        - Auth / SSO
+        - Docker / Deployment
+        - Database
+        - Other
+    validations:
+      required: false
+
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: A clear, concise description of the bug.
+      placeholder: Describe what happened...
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce & expected behavior
+      description: How to trigger it and what you expected to happen instead.
+      placeholder: |
+        1. Go to ...
+        2. Click ...
+        Expected: ...
+    validations:
+      required: false
+
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostic Summary (Admin → About)
+      description: In Admin → About, click "Copy Diagnostic Summary" and paste it here (contains no passwords, tokens, or URLs).
+      render: text
+    validations:
+      required: false
+
+  - type: input
+    id: url
+    attributes:
+      label: Product URL (if scraper-related)
+      description: Specific retailer/product URL if this is an extraction or bot-block issue.
+      placeholder: https://...
+    validations:
+      required: false
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs / Screenshots
+      description: Relevant container logs (Admin → Logs or docker logs) or screenshots.
+    validations:
+      required: false

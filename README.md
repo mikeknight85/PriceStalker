@@ -18,7 +18,7 @@
   &nbsp;
   <img src="assets/screenshots/ProductDetail-v2.png" alt="Product detail" width="48%">
   <br>
-  <sub>Note: Screenshots show the v2/beta interface. See the <a href="assets/screenshots/">screenshots directory</a> for more.</sub>
+  <sub>Note: Screenshots show the v2 interface. See the <a href="assets/screenshots/">screenshots directory</a> for more.</sub>
 </p>
 
 PriceStalker tracks prices and stock across retailers, with multi-currency
@@ -29,21 +29,9 @@ and optional stealth-browser scraping.
 
 ## About this fork
 
-PriceStalker is an actively developed v2 fork of
-[PriceGhost](https://github.com/clucraft/PriceGhost), retaining the upstream MIT
-licence and crediting the original project.
+PriceStalker is an actively developed fork of [PriceGhost](https://github.com/clucraft/PriceGhost) (MIT), rebuilt by [@stevene1919](https://github.com/stevene1919). It brings a rewritten scraping and consensus pipeline, multi-store product comparison, per-retailer selector rules, live currency conversion, OIDC/SSO, expanded notifications, and an optional stealth-browser scraper.
 
-The 2.0 rebuild was carried forward by
-[@stevene1919](https://github.com/stevene1919) on a heavily reworked branch. It
-introduces a rebuilt scraping pipeline, per-retailer configuration, consensus
-price selection, live currency conversion, optional stealth-browser scraping,
-expanded notifications, and OIDC/SSO support.
-
-PriceStalker remains compatible with the existing PriceGhost database format.
-If you are migrating from PriceGhost, see
-[Migrating from PriceGhost](#migrating-from-priceghost). Before upgrading to
-2.0, take a database backup because migrations are automatic and one-way. See
-[Upgrading to 2.0](#upgrading-to-20).
+Existing PriceGhost databases carry over cleanly via automatic one-way migrations — see [Upgrading & migrating from PriceGhost](#upgrading--migrating-from-priceghost) before switching.
 
 ---
 
@@ -62,9 +50,9 @@ For more detail, see [How price selection works](docs/user/README.md#5-price-con
 Self-hosted shouldn't mean resource-heavy. PriceStalker is engineered from the ground up for speed, minimal RAM usage, and homelab efficiency:
 
 - **Fast HTTP engine (the large majority of sites):** Standard checks run via a lightweight, non-blocking HTTP parser (`axios` + `cheerio`), typically completing in under a couple of seconds with virtually zero CPU overhead (versus 10+ seconds for a headless browser).
-- **On-demand stealth browser:** Full headless browser sessions (Puppeteer) are only invoked when a retailer strictly requires JavaScript execution or bot challenge bypass. No wasted browser cycles on standard pages.
+- **On-demand stealth browser:** Browser sessions (Patchright under headful Xvfb) are only invoked when a retailer strictly requires JavaScript execution or bot challenge bypass. No wasted browser cycles on standard pages.
 - **Instant React SPA:** Built with React 19 and Vite 8 for fast client-side navigation, instant filtering, and responsive interactions without server-side page re-renders.
-- **Lean resource baseline:** Runs comfortably on a Raspberry Pi, low-spec VPS, or small Docker container alongside other homelab services (~230 MB RAM baseline for the full stack including PostgreSQL and the browser scraper, or ~65–120 MB for the backend alone).
+- **Lean resource baseline:** Runs comfortably on a Raspberry Pi, low-spec VPS, or small Docker container alongside other homelab services (~270 MB RAM idle for the core stack of backend, frontend, and PostgreSQL, or ~500 MB+ idle with the optional browser scraper enabled — tunable via `MAX_BROWSERS` for 1–2 GB VPSes).
 - **Modern storage with PostgreSQL:** Connection pooling, indexed lookups on the hot paths (scheduler queue, price history, log queries), and JSONB for selector configuration without a schema migration per field.
 
 ---
@@ -73,25 +61,23 @@ Self-hosted shouldn't mean resource-heavy. PriceStalker is engineered from the g
 
 | Version | Highlights |
 |---------|-----------|
-| **2.1.x (beta)** | **Unavailable product lifecycle & reasons** — track why a page could not be reached, resume monitoring, and retry on demand (#133, #134). **Server-side notification event filtering** across six distinct event types (#135). **Notification resilience & delivery fixes** — history recorded regardless of channel outcome, event-aware shared descriptions (#136, #140, #142). **Scraper identity parity** — matching User-Agent and client hints across HTTP and browser scraper (#141). **Bounded scheduler jitter** (#139). |
+| **2.2.x (beta)** | **Self-hosted anti-bot upgrade** — migrated remote scraper to `patchright-core` + `@ghostery/adblocker-playwright`, headful Xvfb default, cold-origin warm-up, `cf_clearance` caching, and Kasada/Imperva challenge handling (#313, #345). **Built-in MCP server** (`pricestalker-mcp`) for AI agent diagnostics (#163). **Configurable URL canonicalization** (#289), **decoupled HTTP/browser proxy routing** (#284), and **configurable SearXNG engines** (#287). |
+| **2.2.0** | **Multi-store product comparison** — track one product across multiple stores with combined price history, tag sync, and shared alerts (#304), plus currency/number parser fixes and expanded test coverage. |
+| **2.1.x** | **Unavailable product lifecycle & reasons** — track why a page could not be reached, resume monitoring, and retry on demand (#133, #134). **Server-side notification event filtering** across six distinct event types (#135). **Notification resilience & delivery fixes** — history recorded regardless of channel outcome, event-aware shared descriptions (#136, #140, #142). **Scraper identity parity** — matching User-Agent and client hints across HTTP and browser scraper (#141). **Bounded scheduler jitter** (#139). |
 | **2.0.0 (stable)** | **Rebuilt scraping engine** — acquisition/transport/extraction split with consensus arbitration and DOM denoising. **Per-retailer configuration UI** — tune selectors, stock phrases, user-agent and engine per domain, with a visual selector picker. **Optional remote scraper** — stealth browser in its own container for sites that block ordinary scraping. **Live currency conversion** with daily FX rates and per-user preferred currency. **Product categories**, dashboard tabs, pagination and filtering. **Email/SMTP notifications** and per-channel message templates. **Product search** via SearXNG. **Persisted system logs** with an admin viewer, and **system API tokens** for machine access. Schema migrations now run automatically at startup. |
-| **1.4.x** | **Edit a watcher's price selection** after creation — re-pick the price/selector without losing price history (#21). Relative product image URLs now resolved to absolute so images stop breaking (#22). |
-| **1.3.x** | **Custom Webhook** notification provider (any HTTP endpoint). **`:beta` Docker channel** + BETA pill in Settings. Shopify-aware extraction (`/products/<handle>.js`). Per-product currency override + "Detected via …" hint. Any-price-change alert (#5). Self-healing product images. In-app update notification. Themed textareas + UI polish. |
-| **1.1.2** | New logo (ghost with binoculars). `/version.json` caching hardened. |
-| **1.1.1** | Fix version display stuck at 1.0.6 post-release. |
-| **1.1.0** | Rebrand to PriceStalker. **Groq** and **OpenRouter** AI providers. Multi-currency parser fixes (BRL, Swiss apostrophe, EUR thousands-only). Base image bumped to Node 22 LTS. Default insecure port mappings removed. Migration path from upstream PriceGhost. |
 
-Full history in [CHANGELOG.md](CHANGELOG.md).
+Full history (including 1.x releases) in [CHANGELOG.md](CHANGELOG.md).
 
 ---
 
 ## Features
 
 ### Multi-strategy price extraction
-- Four independent extractors vote on the correct price
-- Price Selection Modal with candidates, confidence scores, and context
-- Puppeteer + stealth plugin for JavaScript-heavy sites (Best Buy, Target, Walmart)
-- AI arbitration when methods disagree
+- **Seven-stage extraction & consensus** — multiple extractors (Custom CSS, JSON-LD, Microdata, OpenGraph, Shopify JSON, generic heuristics, and AI) vote on the correct price (`Custom CSS > JSON-LD > Generic` + AI arbitration)
+- **DOM denoising before extraction** — prunes recommendation carousels, hidden modals, and `header`/`nav`/`footer` noise so unrelated prices don't hijack your product
+- **Automatic transport escalation & learning** — probes Axios → proxy fallback → stealth browser automatically and persists the winning configuration per domain
+- **Self-hosted anti-bot resilience** (no paid scraping APIs required) — `patchright-core` + Ghostery adblocker under headful Xvfb, cold-origin warm-up, `cf_clearance` caching, and Kasada/Imperva/Turnstile challenge handling
+- Price Selection Modal with candidates, confidence scores, and context when extractors disagree
 
 ### Price tracking
 - Universal scraping across any e-commerce site (with AI fallback)
@@ -121,14 +107,14 @@ Automatic out-of-stock detection, visual badges, stock-change history timeline p
 ### User experience
 PWA installable on mobile · dark/light/auto theme · responsive design · toast notifications · real-time countdowns · manual refresh · per-product pause.
 
-### Organising your watchers (2.0)
-Tags with a filter bar · dashboard tabs · pagination and sorting · multiple price types per product (standard, deal, member, pre-order) · product search by name via SearXNG.
+### Organising your watchers (2.0+)
+Compare **one product across multiple stores** in a unified view with combined price history, shared alerts, and tag sync · tags with a filter bar · dashboard tabs · pagination and sorting · multiple price types per product (standard, deal, member, pre-order) · product search by name via configurable SearXNG engines · URL canonicalization rules that strip tracking params while preserving variant parameters.
 
-### Retailer configuration (2.0)
-Per-domain scraping control in **Admin → Retailers**: selector sets for price, name, image and stock; in-stock / out-of-stock / pre-order phrase lists; JSON-LD key mapping; custom user-agent and referrer; proxy, browser or remote-scraper engine choice; and a visual selector picker that runs against the live page. Retailer status and history are tracked so you can see what is failing.
+### Retailer configuration (2.0+)
+Per-domain scraping control in **Admin → Retailers**: selector sets for price, name, image and stock; in-stock / out-of-stock / pre-order phrase lists; JSON-LD key mapping; custom user-agent and referrer; **decoupled HTTP vs. browser proxy routing**; browser or remote-scraper engine choice; and a visual selector picker that runs against the live page. Retailer status and history are tracked so you can see what is failing.
 
-### Operations (2.0)
-Persisted system logs with an admin viewer and search · system API tokens for machine/CLI access · database health monitoring with optional SMTP alerting · disable a user without deleting them.
+### Operations (2.0+)
+Persisted system logs with an admin viewer and search · system API tokens for machine/CLI access · **built-in MCP server (`pricestalker-mcp`)** for AI-agent live URL debugging · database health monitoring with optional SMTP alerting · disable a user without deleting them.
 
 ### User management
 Multi-user with per-user products and settings · admin panel · registration toggle · profile / password changes · **OIDC/SSO** with just-in-time provisioning, account linking by email, and a configurable sign-in policy (**Admin → Authentication**).
@@ -137,22 +123,9 @@ Multi-user with per-user products and settings · admin panel · registration to
 
 ## AI providers
 
-Multiple providers supported, from cloud APIs to local models. AI extraction kicks in when standard scrapers fail; AI verification catches bad extractions; AI arbitration breaks ties.
+Multiple providers are supported centrally under **Admin → AI Engine**: **Anthropic (Claude)**, **OpenAI**, **Google Gemini**, **Google Vertex AI**, **Groq** (free tier), **OpenRouter**, **DeepSeek**, **Mistral**, **Ollama** (local), and any **OpenAI-Compatible** server (LocalAI, vLLM, LM Studio).
 
-| Provider | Get a key | Recommended model | Cost |
-|----------|-----------|-------------------|------|
-| **Anthropic (Claude)** | [console.anthropic.com](https://console.anthropic.com) | Claude Haiku 4.5 | ~$0.001 / check |
-| **OpenAI (GPT)** | [platform.openai.com](https://platform.openai.com/api-keys) | GPT-4.1 Nano | ~$0.001 / check |
-| **Google Gemini** | [aistudio.google.com](https://aistudio.google.com/apikey) | Gemini 2.5 Flash Lite | Free tier available |
-| **Google Vertex AI** | [console.cloud.google.com](https://console.cloud.google.com) | Gemini via Vertex | GCP billing |
-| **Groq** | [console.groq.com](https://console.groq.com/keys) | Llama 3.3 70B Versatile | **Free tier** |
-| **OpenRouter** | [openrouter.ai](https://openrouter.ai/keys) | Any compatible model | Usage-based |
-| **DeepSeek** | [platform.deepseek.com](https://platform.deepseek.com) | `deepseek-chat` | Low cost |
-| **Mistral** | [console.mistral.ai](https://console.mistral.ai) | `mistral-large-latest` | Paid |
-| **Ollama (local)** | [ollama.ai](https://ollama.ai) | `ollama pull qwen3` | **Free**, local compute |
-| **OpenAI-Compatible** | Self-hosted | LocalAI, vLLM, LM Studio | **Free**, local compute |
-
-Configured in **Admin → AI Engine**. For detailed step-by-step registration guides and model setup instructions for every provider, see the **[AI Features & Setup Guide](docs/admin/ai_features.md)**. Start with AI Verification: it's the highest-leverage single setting and catches the most embarrassing extraction errors.
+AI extraction kicks in when standard scrapers fail, AI verification catches bad extractions (like `$189 off` scraped as `$189`), and AI arbitration breaks ties. For step-by-step setup and model recommendations, see the **[AI Features & Setup Guide](docs/admin/ai_features.md)**.
 
 ---
 
@@ -164,6 +137,7 @@ PriceStalker features comprehensive user and administrator guides:
 * **[Administration Guide](docs/admin/README.md)**: Configure retailers, selectors, AI, notifications, system settings, and API access.
 * **[Developer & System Administration Portal](docs/README.md)**: The technical documentation index covering database schemas, backups, developer watch-outs, OIDC Single Sign-On (SSO) setups, and advanced configuration.
 * **[Environment Configuration Guide](docs/developer/ENVIRONMENT_VARIABLES.md)**: Details on required and optional environment variables and settings overrides.
+* **[Contributing & Local Development](CONTRIBUTING.md)**: Local setup (`make dev`), prerequisites, container workflows, and testing (also see the **[Developer Guide](docs/developer/DEVELOPER_GUIDE.md)**).
 
 
 ---
@@ -196,76 +170,17 @@ default:
 docker compose --profile scraper up -d
 ```
 
-### Native application development
-
-For hot reload without building application images, run:
-
-```bash
-make dev
-```
-
-This runs PostgreSQL in Docker on `127.0.0.1:5432` and starts the backend and
-frontend with pnpm. It automatically preserves existing configured values and
-fills missing local-development values in `.env`. See the [Developer Guide](docs/developer/DEVELOPER_GUIDE.md#native-hot-reload-workflow)
-for setup details and database commands.
-
 ### Browser scraper
 
-Some retailers block ordinary scraping, require heavy JavaScript/CSS execution to render prices, or sit behind CDN/bot protection (such as Cloudflare or Imperva). 2.0 can offload those pages to a separate container running a stealth browser with a pooled, recycled Chromium instance. The backend scrapes in-process without it, so it is entirely optional.
+Some retailers block ordinary scraping, require heavy JavaScript/CSS execution to render prices, or sit behind CDN/bot protection (such as Cloudflare, Imperva, or Kasada). PriceStalker can offload those pages to a separate container running a stealth browser with a pooled, recycled Chromium instance. The backend scrapes in-process without it, so it is entirely optional.
 
 Once running, set the URL in **Admin → System → Network & Integration** to
 `http://scraper:5100/scrape`, then enable it per domain in
-**Admin → Retailers**.
+**Admin → Retailers**. See the **[Browser Scraper Guide](docs/admin/browser_scraper.md)** for setup, sizing, and tuning, and the **[Scraper Lifecycle Guide](docs/developer/SCRAPER_LIFECYCLE.md)** for pipeline internals.
 
-### Upgrading to 2.0
+### Upgrading & migrating from PriceGhost
 
-**Take a database backup first. The upgrade is one-way.**
-
-```bash
-docker compose exec postgres \
-  pg_dump -U postgres --no-owner --no-privileges priceghost | gzip > backup.sql.gz
-```
-
-Then pull the new images and start. Schema migrations run automatically when
-the backend boots — it waits for the database, applies what is pending, and
-only then starts serving. A first boot on a large database takes longer than
-usual for that reason.
-
-What the migration does to your data:
-
-- Products, price history and stock history carry over unchanged.
-- `notification_history` is converted into the new in-app notification model
-  and then **dropped**. Anything you had already cleared arrives read; the rest
-  arrives unread. The original payloads are preserved in each notification's
-  `data` column.
-- Each user's preferred currency is derived from the currency they have most
-  often recorded, rather than defaulting everyone to one value.
-- Per-user AI credentials are **not** migrated — 2.0 manages AI centrally, so
-  an admin re-enters the key once under **Admin → AI Engine**.
-- SSO users keep their linked identity; `password_hash` becomes nullable to
-  allow accounts that have no password.
-
-**Log out and back in afterwards.** The frontend caches your user object at
-sign-in, so a session that spans the upgrade keeps the one 1.x issued — which
-shows up as a missing Admin entry in the user dropdown.
-
-There is no down migration. Rolling back means restoring the backup.
-
-### Migrating from PriceGhost
-
-If you're running [clucraft/PriceGhost](https://github.com/clucraft/PriceGhost)
-and want to switch without losing data, set these in `.env`:
-
-```env
-POSTGRES_DB=priceghost
-POSTGRES_VOLUME_NAME=priceghost_postgres_data
-```
-
-Then swap your image references from `ghcr.io/clucraft/priceghost-*` to
-`ghcr.io/mikeknight85/pricestalker-*`. Missing columns are added automatically
-on first boot. The same backup advice applies.
-
-See [.env.example](.env.example) for all available overrides.
+**Take a database backup before major upgrades — schema migrations run automatically at boot and are one-way.** If migrating from [clucraft/PriceGhost](https://github.com/clucraft/PriceGhost) or 1.x, set `POSTGRES_DB=priceghost` and `POSTGRES_VOLUME_NAME=priceghost_postgres_data` in `.env`, swap to `ghcr.io/mikeknight85/pricestalker-*`, and log out and back in after the first boot. See the **[Administration Guide](docs/admin/README.md)** and [.env.example](.env.example) for details.
 
 ### Image channels
 
@@ -274,22 +189,15 @@ Rolling and versioned tags are published to GHCR, in order of stability:
 | Tag | When it updates | Use for |
 |-----|-----------------|---------|
 | `:latest` / `:stable` | Every final release (`vX.Y.Z`) | Current stable release (2.0.0+). Recommended for production. |
-| `:2.0` | Minor release line | Production tracking patch updates within the 2.0.x line. |
+| `:2.2` | Minor release line (`X.Y`) | Production tracking patch updates within the `2.2.x` line. |
 | `:beta` | Every merge to `main` | Pre-release staging tracking active development. |
 
 Pin to an immutable version for absolute stability (note: published GHCR image tags omit the leading `v`):
 
 ```yaml
-image: ghcr.io/mikeknight85/pricestalker-backend:2.1.0-beta.8
-image: ghcr.io/mikeknight85/pricestalker-frontend:2.1.0-beta.8
+image: ghcr.io/mikeknight85/pricestalker-backend:2.2.0
+image: ghcr.io/mikeknight85/pricestalker-frontend:2.2.0
 ```
-
----
-
-## Development
-
-For local setup, prerequisites, container workflows, and testing — see
-**[CONTRIBUTING.md](CONTRIBUTING.md)** and **[docs/developer/DEVELOPER_GUIDE.md](docs/developer/DEVELOPER_GUIDE.md)**.
 
 ---
 
@@ -300,30 +208,17 @@ For local setup, prerequisites, container workflows, and testing — see
 | Frontend | React 19, TypeScript, Vite, Recharts |
 | Backend | Node.js 24, Express, TypeScript, umzug migrations |
 | Database | PostgreSQL 16 |
-| Scraping | Cheerio, Puppeteer (stealth + adblock), optional remote scraper service |
-| AI | Anthropic, OpenAI, Gemini, Vertex, Groq, DeepSeek, Mistral, Ollama |
+| Scraping | Cheerio, Patchright (headful Xvfb + Ghostery adblocker), optional remote scraper service |
+| AI & Agents | Anthropic, OpenAI, Gemini, Vertex, Groq, DeepSeek, Mistral, Ollama, `pricestalker-mcp` (MCP) |
 | Auth | JWT + bcrypt, optional OIDC/SSO |
 | Scheduling | node-cron |
 | Deploy | Docker Compose / Docker Swarm |
 
 ---
 
-## Project structure
+## Privacy & telemetry
 
-For a full breakdown of the directory layout and key source paths, see
-**[docs/developer/DEVELOPER_GUIDE.md](docs/developer/DEVELOPER_GUIDE.md)**.
-
----
-
-## Update check & privacy
-
-**No telemetry, no analytics, no phone-home.** PriceStalker transmits nothing
-about your deployment, users, or products.
-
-1.x checked GitHub once a day for a newer release and showed a dismissible
-banner. **That check is not present in 2.0** — watch
-[Releases](https://github.com/mikeknight85/PriceStalker/releases) instead. It
-may return in a later 2.x; `DISABLE_UPDATE_CHECK` currently does nothing.
+PriceStalker includes **optional, privacy-focused telemetry**: a daily anonymous heartbeat reporting only an anonymous instance UUID and version/build info — never your users, products, URLs, or prices. You can inspect the exact payload and toggle it in **Admin → System Settings**, or disable it via `DISABLE_TELEMETRY=true`, `TELEMETRY_ENABLED=false`, or `DO_NOT_TRACK=1` (see [Environment Variables](docs/developer/ENVIRONMENT_VARIABLES.md)).
 
 ---
 

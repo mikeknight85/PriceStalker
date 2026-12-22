@@ -27,7 +27,7 @@ PriceStalker V2 utilizes a monorepo workspace managed with pnpm, separating comp
 │   │   ├── features/       # Feature-sliced aggregates (admin, products, auth)
 │   │   │   └── <feature>/  # Each feature folder bundles its pages, hooks, & services
 │   │   └── utils/          # Null-safe locale and date formatters
-├── scraper/                # Optional stealth Chromium container (Puppeteer) for JS-heavy sites
+├── scraper/                # Optional stealth Chromium container (Patchright) for JS-heavy sites
 │                           #   or retailers behind CDN/bot protection (e.g. Cloudflare, Imperva).
 │                           #   Enabled per-retailer via the Admin UI. Requires `Browser Scraper URL`
 │                           #   to be configured in Admin > System.
@@ -142,7 +142,7 @@ If you need to manually compile Docker container images locally to verify builds
 * **`make build`**: Builds local container images for both the frontend and backend services.
 * **`make build-backend`**: Builds only the local backend image using multi-stage compilations (`pricestalker-backend:local`).
 * **`make build-frontend`**: Compiles the Vite build and packages the Nginx frontend image (`pricestalker-frontend:local`).
-* **`make build-scraper`**: Builds the optional Puppeteer/Chromium remote browser scraper service image (`pricestalker-scraper:local`).
+* **`make build-scraper`**: Builds the optional Patchright/Chromium remote browser scraper service image (`pricestalker-scraper:local`).
 
 ---
 
