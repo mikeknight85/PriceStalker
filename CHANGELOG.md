@@ -13,6 +13,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Product refreshes no longer block waiting for notification delivery,
+  preventing the product page action buttons from hanging when an SMTP server
+  or external notification channel is slow or unreachable. Email and HTTP
+  notification providers (including the system mailer) now also enforce bounded
+  connection and request timeouts instead of relying on multi-minute defaults.
+
 - Scrape failures during product discovery (`bot_challenge`, `page_unavailable`,
   `auto_map_rejected`, `browser_scraper_failed`, `no_price_found`) now return
   HTTP `400` with their actionable error message instead of falling through to

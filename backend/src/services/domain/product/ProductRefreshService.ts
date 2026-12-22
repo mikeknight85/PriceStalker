@@ -49,6 +49,18 @@ export function isBackInStockFrom(previous: StockStatus | null): boolean {
 
 export class ProductRefreshService {
   /**
+   * Dispatches a notification without blocking the refresh caller (manual HTTP
+   * refresh or scheduler). Delivery errors are already caught inside
+   * `ProductNotificationOrchestrator.deliver`; this guard prevents unhandled
+   * rejections from any unexpected failure before delivery starts.
+   */
+  private dispatchNotification(promise: Promise<void>): void {
+    promise.catch((err) => {
+      logger.error('Product | Notify | Unexpected dispatch error', 'Products', { error: err });
+    });
+  }
+
+  /**
    * Refreshes a product by scraping its URL and updating its state.
    * Orchestrates notifications for price drops and stock changes.
    */
@@ -117,7 +129,7 @@ export class ProductRefreshService {
       );
       if (failures === SITE_FAILURE_NOTIFY_THRESHOLD) {
         // Once, on crossing the threshold -- not every scrape thereafter.
-        await productNotificationService.notifyNotAvailable(product, reason!, false, failures);
+        this.dispatchNotification(productNotificationService.notifyNotAvailable(product, reason!, false, failures));
       }
     } else if (isDefinitive && product.stock_status !== 'not_available') {
       const streak = (product.page_gone_streak || 0) + 1;
@@ -152,7 +164,7 @@ export class ProductRefreshService {
       product.checking_paused = false;
       // Close the loop. Without this the lifecycle only ever reports bad news:
       // the user was told monitoring stopped and never told it started again.
-      await productNotificationService.notifyProductRestored(product);
+      this.dispatchNotification(productNotificationService.notifyProductRestored(product));
     }
 
     // 3. Handle Notifications (Side-effects of change)
@@ -160,9 +172,9 @@ export class ProductRefreshService {
       if (transition.to === 'not_available') {
         logger.warn(`Product ${productId} | Status | ${describeUnavailableReason(reason)}. Pausing further checks.`, 'Products', { product_id: productId });
         await productRepository.setPaused(productId, true, false);
-        await productNotificationService.notifyNotAvailable(product, reason, true, (product.page_gone_streak || 0) + 1);
+        this.dispatchNotification(productNotificationService.notifyNotAvailable(product, reason, true, (product.page_gone_streak || 0) + 1));
       } else if (transition.to === 'in_stock' && isBackInStockFrom(transition.from) && product.notify_back_in_stock) {
-        await productNotificationService.notifyBackInStock(product, scrapedData, transition.from);
+        this.dispatchNotification(productNotificationService.notifyBackInStock(product, scrapedData, transition.from));
       }
     }
 
@@ -170,15 +182,15 @@ export class ProductRefreshService {
       // Check if this was a pre-order product with no prior recorded price
       const isPreOrderNoPrice = product.stock_status === 'pre_order' && (!preScrapePrice || !preScrapePrice.price);
       if (isPreOrderNoPrice) {
-        await productNotificationService.notifyPriceAnnounced(product, scrapedData.price);
+        this.dispatchNotification(productNotificationService.notifyPriceAnnounced(product, scrapedData.price));
       }
 
       if (!preScrapePrice || preScrapePrice.price !== scrapedData.price.price) {
         if (preScrapePrice && product.price_drop_threshold) {
-          await productNotificationService.notifyPriceDrop(product, preScrapePrice.price, scrapedData.price);
+          this.dispatchNotification(productNotificationService.notifyPriceDrop(product, preScrapePrice.price, scrapedData.price));
         }
         if (product.target_price) {
-          await productNotificationService.notifyTargetHit(product, preScrapePrice?.price || null, scrapedData.price);
+          this.dispatchNotification(productNotificationService.notifyTargetHit(product, preScrapePrice?.price || null, scrapedData.price));
         }
         
         let statusLabel = scrapedData.aiStatus === 'confirmed' ? ' (System confirmed)' : (scrapedData.aiStatus ? ` (AI: ${scrapedData.aiStatus})` : '');

@@ -187,6 +187,56 @@ describe('email notification improvements', () => {
         tls: { rejectUnauthorized: true },
       });
     });
+
+    /**
+     * #365 bounded every notification transport with a timeout, and #339
+     * replaced the hand-built nodemailer options with
+     * `buildSmtpTransportOptions`. Merged naively, the second erases the first:
+     * the builder had no timeout fields, so every SMTP send went back to
+     * nodemailer's default of waiting forever on a socket that never answers.
+     *
+     * The timeouts now live in the builder, so they cannot be dropped by a
+     * caller. This asserts they survive the whole path -- settings in,
+     * transport options out -- rather than unit-testing the builder directly,
+     * because the regression was in the wiring and not in the builder.
+     */
+    it('bounds every SMTP transport with connection, greeting and socket timeouts (#365)', async () => {
+      const result = await sendNotifications(
+        {
+          ...baseSettings,
+          smtp_host: 'mail.example.com',
+          smtp_port: 587,
+        },
+        priceDropPayload
+      );
+
+      expect(result.channelsNotified).toEqual(['email']);
+      expect(createdTransports).toHaveLength(1);
+      expect(createdTransports[0]).toMatchObject({
+        connectionTimeout: 10_000,
+        greetingTimeout: 10_000,
+        socketTimeout: 15_000,
+      });
+    });
+
+    it('bounds the system mailer transport too, not just notifications (#365)', async () => {
+      process.env.SMTP_FALLBACK_HOST = 'smtp.mailgun.org';
+      process.env.SMTP_FALLBACK_PORT = '587';
+      process.env.EMAIL_FROM = 'noreply@example.com';
+
+      const { sendSystemEmail } = await import('../../src/utils/system/mailer');
+      const outcome = await sendSystemEmail('user@example.com', 'Reset your password', 'token');
+
+      expect(outcome.success).toBe(true);
+      // The password-reset and verification mails run through `mailer.ts`, a
+      // different call site that #365 patched separately and that a
+      // builder-only fix has to cover as well.
+      expect(createdTransports.at(-1)).toMatchObject({
+        connectionTimeout: 10_000,
+        greetingTimeout: 10_000,
+        socketTimeout: 15_000,
+      });
+    });
   });
 
   describe('event filtering', () => {
