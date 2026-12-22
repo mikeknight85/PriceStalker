@@ -110,6 +110,43 @@ export default function PriceChart({
     }
   });
 
+  /**
+   * What the chart plots. Identical to `groupedData` except when there is a
+   * single recording, which is spanned across the selected window.
+   *
+   * `recordPrices` only writes a row when the price changes, so a product
+   * whose price has held steady since it was added has exactly one recording
+   * -- and with one point Recharts has nothing to draw a line between, so the
+   * History tab showed a lone dot floating in an empty chart rather than the
+   * flat price it actually represents (issue #373). `Sparkline.tsx` already
+   * spans its single point across the 7-day window for the same reason; this
+   * is the same treatment at the selected range.
+   *
+   * Derived rather than pushed into `groupedData`, so the statistics and the
+   * recordings count below keep counting real recordings. The duplicate is a
+   * drawing instruction, not a data point.
+   */
+  const chartData = (() => {
+    if (groupedData.length !== 1) return groupedData;
+
+    const point = groupedData[0];
+    const now = Date.now();
+    // All time has no window to span, so fall back to the point's own age.
+    const windowStart = selectedRange
+      ? now - selectedRange * 24 * 60 * 60 * 1000
+      : point.date;
+
+    // `max` so a recording newer than the window start -- a product added
+    // today -- is spanned from where it actually begins, rather than the chart
+    // claiming a price for weeks that were never observed. An older recording
+    // is spanned from the window edge, because the price did already hold
+    // then; that is what the prior anchor means.
+    return [
+      { ...point, date: Math.max(windowStart, point.date) },
+      { ...point, date: now },
+    ];
+  })();
+
   // Calculate statistics using standard price values only
   const standardPrices = prices
     .filter((p) => !p.price_type || p.price_type === 'standard' || p.price_type === 'deal-price')
@@ -265,7 +302,7 @@ export default function PriceChart({
 
       <div className="price-chart-container">
         <ResponsiveContainer width="100%" height="100%">
-          <LineChart data={groupedData}>
+          <LineChart data={chartData}>
             <CartesianGrid strokeDasharray="3 3" stroke={themeColors.grid} />
             <XAxis
               dataKey="date"
