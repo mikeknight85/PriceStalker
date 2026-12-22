@@ -13,6 +13,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Scrape failures during product discovery (`bot_challenge`, `page_unavailable`,
+  `auto_map_rejected`, `browser_scraper_failed`, `no_price_found`) now return
+  HTTP `400` with their actionable error message instead of falling through to
+  `500 Failed to add product` with a full stack trace, and the backend container
+  enables `--enable-source-maps` so unexpected error stack traces map back to
+  TypeScript source locations.
+
 - Active Add to Cart / Buy Now buttons in generic stock phrase detection now
   take precedence over stray body-text out-of-stock phrases (such as
   `"discontinued"` in press quotes), while ignoring disabled, sold-out, or
