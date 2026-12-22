@@ -39,6 +39,7 @@ export interface ScrapedProduct {
 export type ScrapeFailureReason =
   | 'bot_challenge'
   | 'page_unavailable'
+  | 'site_maintenance'
   | 'auto_map_rejected'
   | 'browser_scraper_failed'
   | 'no_price_found';

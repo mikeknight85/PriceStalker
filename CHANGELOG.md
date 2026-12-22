@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Migrated the remote browser scraper from `puppeteer` + `puppeteer-extra-plugin-stealth` to `patchright-core` + `@ghostery/adblocker-playwright`, defaulted `BROWSER_HEADLESS` to `false` (Xvfb), and stopped sending a spoofed system-default `User-Agent` override when no retailer-specific `user_agent` is configured so Chromium uses its native identity.
+- Added automatic per-session cold-origin warm-up in the browser scraper when a challenge or soft-block wall is encountered.
+
+### Fixed
+
+- Recognised soft-block challenge pages (`"sorry, we couldn't load this page right now"`) in challenge/block detection (migration `037_seed_soft_block_challenge_phrase`) and raised the challenge body size guard from `15000` to `25000` bytes to account for adblocker `<style>` injection.
+- Stripped `header`, `footer`, and `nav` elements in `checkGenericStockPhrases` so navigation links (such as `"Pre-Order"` category links) do not falsely mark in-stock products as `pre_order`.
+
+
+- False-positive bot challenge detection on full-size loaded product pages that embed Imperva/Incapsula resource scripts (`_Incapsula_Resource`) or Product/Offer JSON-LD structured data (#345). Size-gating `_Incapsula_Resource` and skipping challenge waits when Product/Offer JSON-LD is already present avoids ~24s of wasted auto-resolve retries and misleading `Unresolved challenge wall returned` warnings.
+
 ### Added
 
 - Documentation highlighting PriceStalker's architecture, lightweight HTTP extraction engine, on-demand browser offloading, and low-resource homelab footprint in `README.md` and user guides.
@@ -22,6 +35,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   one product. JSON-LD gained the same treatment for pages that use
   `priceType: "Member Price"` or `TierBenefitLoyaltyPrice` without a
   `validForMemberTier`.
+
+- Unresolved bot-challenge pages now discard misleading stock/metadata extracted from the block page (preventing `"unavailable"` text on a challenge interstitial from saving as `out_of_stock`) and skip consensus/AI verification phases.
 
 - Hardened Schema.org and JSON-LD extraction across price, stock, title, image, retailer name, and soft-404 checks:
   - Tolerate `<script type="application/ld+json; charset=utf-8">`, mixed-case type attributes, UTF-8 BOMs, CDATA wrappers, and trailing commas across extraction and DOM denoising.
@@ -97,6 +112,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   in-stock availability across available product options.
 
 ### Added
+
+- Scraper-wide headful Chromium under Xvfb, controlled via `BROWSER_HEADLESS` (`SCRAPER_BROWSER_HEADLESS` in Compose/Swarm; defaults to `true`, set to `false` to run genuine headful Chromium against an internal `Xvfb` virtual display to bypass headless-detecting bot walls) (#313).
+
+- Kasada bot-challenge detection (`Kasada Challenge`) in backend challenge classification and browser scraper interstitial recognition, size-gated so passive Kasada SDK scripts on loaded product pages do not false-positive.
+
+- **Admin -> About** tab (`GET /api/admin/about`) displaying running versions, channels, commit SHAs, and build dates for Frontend, Backend, and Scraper (with version-mismatch alerts), runtime and PostgreSQL/migration metadata, active integration flags, and a one-click sanitized **Copy Diagnostic Summary** button for bug reports.
+- Accurate `APP_VERSION`, `APP_CHANNEL`, `GIT_SHA`, and `BUILD_DATE` build metadata injection across CI and Dockerfiles (`backend`, `frontend`, `scraper`), so `:beta` images report `<version>-beta+<sha>` while `:stable` release tags remain `<version>`.
+
+- Website-down and scheduled-maintenance detection (`site_maintenance`) across HTML acquisition and orchestration:
+  - Detects HTTP 200 maintenance and outage splash pages (with product-evidence and page-size guards so live product pages and out-of-stock notices are unaffected), maintenance redirects (`/maintenance`, `/site-maintenance`, `/under-maintenance`, `/downtime`, `/service-unavailable`), and HTTP 502/503/504/520–526 server outage responses (preserving bot-challenge precedence on 503 WAF walls).
+  - Classifies `site_maintenance` as a **transient** unavailable reason so scheduled refreshes count the failure without overwriting product stock status, triggering AI auto-mapping, or pausing monitoring, and product discovery surfaces an actionable maintenance message.
 
 - Event-aware HTML + plain-text email notifications with new template variables
   (`{{app_url}}`, `{{title}}`, `{{headline}}`, `{{detail}}`, `{{savings}}`,

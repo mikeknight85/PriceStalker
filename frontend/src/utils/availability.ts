@@ -19,6 +19,7 @@ const DESCRIPTIONS: Record<string, string> = {
   connection_failure: 'The connection to the retailer failed',
   remote_scraper_failure: 'The browser scraper could not fetch the page',
   bot_or_challenge: 'The retailer served a bot check instead of the product page',
+  site_maintenance: "The retailer's website is temporarily down or under maintenance",
   unknown_scrape_failure: 'The page could not be read',
 };
 

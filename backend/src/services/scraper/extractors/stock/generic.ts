@@ -70,10 +70,14 @@ export function checkGenericStockPhrases(
 
   if (targetedArea.length === 0) return null;
 
-  // Clone and prune noise for phrase matching to prevent reading from script/style/json-ld blocks
-  // and closed/hidden modals or templates.
+  // Clone and prune noise for phrase matching to prevent reading from
+  // script/style/json-ld blocks, page chrome, and closed or hidden modals and
+  // templates. Scoped to the phrase-matching clone only -- `targetedArea`
+  // itself is untouched, so this prunes nothing the extractors read.
   const prunedArea = targetedArea.clone();
-  prunedArea.find('script, style, noscript, template, dialog:not([open]), [hidden]').remove();
+  prunedArea
+    .find('script, style, noscript, header, footer, nav, template, dialog:not([open]), [hidden]')
+    .remove();
   prunedArea.find('.d-none').each((_, el) => {
     const classAttr = $(el).attr('class') || '';
     if (!RESPONSIVE_VISIBLE_D_NONE_PATTERN.test(classAttr)) {

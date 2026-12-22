@@ -29,6 +29,15 @@ RUN --mount=type=cache,id=pnpm-store-${BUILDPLATFORM},target=/pnpm/store \
 
 COPY frontend/ ./frontend/
 
+ARG APP_VERSION=
+ARG CHANNEL=
+ARG GIT_SHA=
+ARG BUILD_DATE=
+ENV APP_VERSION=${APP_VERSION} \
+    APP_CHANNEL=${CHANNEL} \
+    GIT_SHA=${GIT_SHA} \
+    BUILD_DATE=${BUILD_DATE}
+
 RUN pnpm --filter pricestalker-frontend run build
 
 # --- runtime stage ---------------------------------------------------------
