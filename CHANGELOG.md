@@ -14,6 +14,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Lazy-load placeholder images are no longer stored as the product image
+  (#389). Salesforce Commerce Cloud / Demandware serves `images/empty.gif`
+  as the `src` until its script swaps it, and `isPlaceholderImageUrl` did not
+  recognise it, so extraction stopped at the placeholder instead of falling
+  through to the next candidate. `empty`, `shim`, `clear`, `gray` and the
+  remaining format variants are now matched as whole filenames rather than as
+  substrings of the path -- a substring test would have rejected real product
+  shots such as `sofa-3-seater-grey.png`, which was already the case for
+  `grey.gif`.
+
 - The log scrubber now redacts every notification credential, not just the ones
   whose field name happens to contain `password`, `token` or `secret`. It
   matched key names by substring, so `smtp_pass`, `pushover_user_key`,
