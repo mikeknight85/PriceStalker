@@ -49,6 +49,10 @@ Used to customize the database connection and volume persistence.
 | `DISABLE_TELEMETRY` | Disables the daily anonymous heartbeat ping. Accepts `true`, `1` or `yes` (case-insensitive). Can also be toggled in Admin -> System Settings. `make dev` writes `true` into a local `.env` so development instances are not counted as deployments; set it to `false` there if you are testing telemetry itself. | `false` (`true` for `make dev`) |
 | `DO_NOT_TRACK` | Standard web privacy flag. Disables anonymous telemetry. Accepts `true`, `1` or `yes` (case-insensitive). | `0` |
 | `TELEMETRY_ENABLED` | Set to `false` to disable anonymous telemetry. A third spelling of the opt-out, accepted for symmetry with the Admin setting; any of the three is sufficient on its own. | unset |
+| `APP_VERSION` | Optional version override reported in **Admin → About** and telemetry pings (defaults to `package.json`). | `package.json` |
+| `APP_CHANNEL` | Optional release channel override (`stable`, `beta`, `dev`) for **Admin → About** (inferred from `APP_VERSION` when unset). | inferred |
+| `GIT_SHA` | Git commit SHA injected at Docker build time and surfaced in **Admin → About** and telemetry `build_commit`. | unset |
+| `BUILD_DATE` | ISO build timestamp injected at Docker build time and surfaced in **Admin → About**. | unset |
 
 ---
 

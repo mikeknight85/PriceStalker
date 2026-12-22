@@ -376,7 +376,7 @@ PriceStalker's scrape engine and monitoring pipeline evolved across several majo
   - **Restored Notifications**: Product restoration announced when an auto-paused product comes back online.
 
 * **[v2.1.0](../../CHANGELOG.md#210-beta1---2026-08-31)**:
-  - **Stealth Remote Browser**: Remote Puppeteer container (`use_browser_scraper`) added for JS-heavy sites and bot-protected retailers.
+  - **Stealth Remote Browser**: Remote Patchright container (`use_browser_scraper`, headful Xvfb by default) added for JS-heavy sites and bot-protected retailers.
   - **Voting Modal & Human Review**: Ambiguous or uncorroborated prices surface in the frontend `PriceSelectionModal` (`needsReview = true`).
   - **Automated Selector Learning**: `runAutoRetailerConfig()` promotes winning selectors to index 0 with staleness scoring and eviction.
   - **AI Auto-Mapping**: Phase 4 generates retailer selector configurations from DOM evidence for shell domains.
