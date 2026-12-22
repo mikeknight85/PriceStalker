@@ -14,6 +14,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The log scrubber now redacts every notification credential, not just the ones
+  whose field name happens to contain `password`, `token` or `secret`. It
+  matched key names by substring, so `smtp_pass`, `pushover_user_key`,
+  `apprise_config_key`, `apprise_urls`, `webhook_url`, `discord_webhook_url` and
+  `webhook_headers` were written verbatim -- six of the ten fields the API
+  already refuses to return. A test now fails if a field is added to
+  `NOTIFICATION_CREDENTIALS` and not to the scrubber.
+
+- Products on pages without structured image data get an image again. Six
+  gallery and media fallbacks in `CANONICAL_SELECTOR_ARRAYS.generic_image_selectors`
+  were never seeded into `system_settings`, and a seeded key never consults the
+  TypeScript default, so they were dead on every install (#361, a regression
+  from #263). Repaired for both the extraction and the AI evidence list, which
+  has to stay at least as broad.
+
+- "Coming soon" is recognised as a pre-order again. #316 removed the phrase from
+  the generic out-of-stock list on the stated premise that the pre-order list
+  already carried it -- true of the TypeScript defaults, but it had never been
+  seeded, so the phrase matched neither list and a page whose only signal was
+  "Coming soon" resolved to unknown.
+
 - Recognised soft-block challenge pages (`"sorry, we couldn't load this page right now"`) in challenge/block detection (migration `037_seed_soft_block_challenge_phrase`) and raised the challenge body size guard from `15000` to `25000` bytes to account for adblocker `<style>` injection.
 - Stripped `header`, `footer`, and `nav` elements in `checkGenericStockPhrases` so navigation links (such as `"Pre-Order"` category links) do not falsely mark in-stock products as `pre_order`.
 
@@ -35,6 +56,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   one product. JSON-LD gained the same treatment for pages that use
   `priceType: "Member Price"` or `TierBenefitLoyaltyPrice` without a
   `validForMemberTier`.
+
+- Products whose price has never changed show their price history again (#373).
+  A price is only recorded when it changes, so a steadily priced product has a
+  single recording -- and the history query filtered it out as soon as it fell
+  outside the selected window, leaving the History tab reporting "No price
+  history available yet" and "0 recordings" for a product that was being
+  scraped successfully. The query now carries a prior anchor, as the dashboard
+  sparkline already did, which also restores the opening price of any window
+  whose only change happened inside it. A single-point history is drawn as a
+  flat line across the window rather than a lone dot, and a store with one
+  recorded price is no longer invisible on the multi-store chart.
+
+- Visiting the login or register page with SSO disabled no longer logs a
+  `WARN HTTP GET /api/auth/oidc/config/public 404` or a browser console error
+  (#378). The capability-discovery endpoint sat behind the SSO feature-flag
+  gate, so the default local-auth configuration produced a 404 on every
+  unauthenticated page load; it now answers `200` with a disabled view, while
+  the SSO flow routes still return `404`. The register page no longer requests
+  it at all, since only the login screen renders anything from it.
+
+- `make dev` no longer reports local development instances to the production
+  telemetry collector (#374). The scheduler sends a boot ping 120 seconds after
+  startup and a daily ping thereafter, and nothing at runtime tells a dev
+  session apart from a real install, so every local workspace was counted as a
+  deployment. `make dev-env` now writes `DISABLE_TELEMETRY=true` into `.env`,
+  and leaves an existing value alone.
+
+- The startup exchange-rate check no longer warns on every boot because of a
+  currency that no longer exists (#379). It judged freshness by the *oldest*
+  stored rate, and a sync only writes the currencies the upstream feed
+  returns -- so `MRO`, retired in favour of `MRU` in 2018 and no longer
+  published, pinned the result permanently in the past and logged
+  `Exchange rates are stale` however healthy the sync was. Freshness is now
+  the time of the last successful sync; rows the feed has stopped returning
+  are reported at INFO instead, since a defunct currency cannot be refreshed.
 
 - Unresolved bot-challenge pages now discard misleading stock/metadata extracted from the block page (preventing `"unavailable"` text on a challenge interstitial from saving as `out_of_stock`) and skip consensus/AI verification phases.
 
