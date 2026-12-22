@@ -47,6 +47,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Member and struck-through prices published as HTML microdata are classified
+  instead of competing with the real price (#377). The microdata extractor
+  walked from `[itemprop="price"]` straight to the enclosing offer without
+  reading the `priceSpecification` in between, so a loyalty price and an RRP
+  were both emitted as standard-price candidates -- on a page advertising
+  "$179.99, $89.99 for members" three standard candidates entered consensus for
+  one product. JSON-LD gained the same treatment for pages that use
+  `priceType: "Member Price"` or `TierBenefitLoyaltyPrice` without a
+  `validForMemberTier`.
+
 - Products whose price has never changed show their price history again (#373).
   A price is only recorded when it changes, so a steadily priced product has a
   single recording -- and the history query filtered it out as soon as it fell
