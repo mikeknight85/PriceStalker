@@ -36,6 +36,7 @@ describe('Unavailable reasons', () => {
       'connection_failure',
       'remote_scraper_failure',
       'bot_or_challenge',
+      'site_maintenance',
       'unknown_scrape_failure',
     ];
 
@@ -69,6 +70,11 @@ describe('Unavailable reasons', () => {
       [{ code: 'EHOSTUNREACH' }, 'connection_failure'],
       [{ message: 'Browser Scraper failed (500): Navigation timeout of 45000ms exceeded' }, 'remote_scraper_failure'],
       [{ message: 'remote scraper request failed' }, 'remote_scraper_failure'],
+      [{ name: 'SiteMaintenanceError', message: 'Site Down Notice' }, 'site_maintenance'],
+      [{ response: { status: 502 } }, 'site_maintenance'],
+      [{ response: { status: 503 } }, 'site_maintenance'],
+      [{ response: { status: 504 } }, 'site_maintenance'],
+      [{ response: { status: 522 } }, 'site_maintenance'],
     ])('%o -> %s', (error, expected) => {
       expect(classifyTransportError(error)).toBe(expected);
     });
@@ -93,7 +99,7 @@ describe('Unavailable reasons', () => {
         'http_404', 'http_410', 'redirected_to_error_page', 'soft_404_title',
         'soft_404_noindex', 'soft_404_element', 'site_timeout', 'dns_failure',
         'connection_failure', 'remote_scraper_failure', 'bot_or_challenge',
-        'unknown_scrape_failure',
+        'site_maintenance', 'unknown_scrape_failure',
       ];
       for (const r of reasons) {
         const text = describeUnavailableReason(r);

@@ -25,6 +25,9 @@ describe('describeUnavailableReason', () => {
     expect(describeUnavailableReason('bot_or_challenge')).toBe(
       'The retailer served a bot check instead of the product page'
     );
+    expect(describeUnavailableReason('site_maintenance')).toBe(
+      "The retailer's website is temporarily down or under maintenance"
+    );
   });
 
   it('falls back to default description for unknown reason', () => {
@@ -53,6 +56,7 @@ describe('isDefinitiveUnavailable', () => {
     expect(isDefinitiveUnavailable('dns_failure')).toBe(false);
     expect(isDefinitiveUnavailable('connection_failure')).toBe(false);
     expect(isDefinitiveUnavailable('bot_or_challenge')).toBe(false);
+    expect(isDefinitiveUnavailable('site_maintenance')).toBe(false);
     expect(isDefinitiveUnavailable('unknown_scrape_failure')).toBe(false);
   });
 });

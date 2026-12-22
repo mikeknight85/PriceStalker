@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Unresolved bot-challenge pages now discard misleading stock/metadata extracted from the block page (preventing `"unavailable"` text on a challenge interstitial from saving as `out_of_stock`) and skip consensus/AI verification phases.
+
 - Hardened Schema.org and JSON-LD extraction across price, stock, title, image, retailer name, and soft-404 checks:
   - Tolerate `<script type="application/ld+json; charset=utf-8">`, mixed-case type attributes, UTF-8 BOMs, CDATA wrappers, and trailing commas across extraction and DOM denoising.
   - Ignore non-product Schema.org containers (`isRelatedTo`, `isSimilarTo`, `isAccessoryOrSparePartFor`, `addOn`, `ItemList`, `BreadcrumbList`, `Review`, `shippingDetails`, `hasMerchantReturnPolicy`) so carousel or accessory offers do not leak into product prices or stock.
@@ -87,6 +89,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   in-stock availability across available product options.
 
 ### Added
+
+- Website-down and scheduled-maintenance detection (`site_maintenance`) across HTML acquisition and orchestration:
+  - Detects HTTP 200 maintenance and outage splash pages (with product-evidence and page-size guards so live product pages and out-of-stock notices are unaffected), maintenance redirects (`/maintenance`, `/site-maintenance`, `/under-maintenance`, `/downtime`, `/service-unavailable`), and HTTP 502/503/504/520–526 server outage responses (preserving bot-challenge precedence on 503 WAF walls).
+  - Classifies `site_maintenance` as a **transient** unavailable reason so scheduled refreshes count the failure without overwriting product stock status, triggering AI auto-mapping, or pausing monitoring, and product discovery surfaces an actionable maintenance message.
 
 - Event-aware HTML + plain-text email notifications with new template variables
   (`{{app_url}}`, `{{title}}`, `{{headline}}`, `{{detail}}`, `{{savings}}`,
