@@ -47,6 +47,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `make dev` no longer reports local development instances to the production
+  telemetry collector (#374). The scheduler sends a boot ping 120 seconds after
+  startup and a daily ping thereafter, and nothing at runtime tells a dev
+  session apart from a real install, so every local workspace was counted as a
+  deployment. `make dev-env` now writes `DISABLE_TELEMETRY=true` into `.env`,
+  and leaves an existing value alone.
+
 - The startup exchange-rate check no longer warns on every boot because of a
   currency that no longer exists (#379). It judged freshness by the *oldest*
   stored rate, and a sync only writes the currencies the upstream feed
