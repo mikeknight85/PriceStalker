@@ -187,7 +187,7 @@ test('renders each canonical application destination for an authenticated user',
   await expect(page.getByText('Tracking Overview')).toBeVisible();
 
   await page.goto('/notifications');
-  await expect(page.getByRole('button', { name: 'Session Activity' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Alert History' })).toBeVisible();
 });
 
 test('exposes product creation from the products dashboard', async ({ page }) => {
@@ -492,7 +492,7 @@ test('lists notification history and marks every alert as read', async ({ page }
   });
 
   await page.goto('/notifications');
-  await page.getByRole('button', { name: 'Alert History' }).click();
+  await expect(page.getByRole('heading', { name: 'Alert History' })).toBeVisible();
   await expect(page.getByText('Price dropped')).toBeVisible();
   await page.getByRole('button', { name: 'Mark all read' }).click();
   await expect.poll(() => readAllRequests).toBe(1);

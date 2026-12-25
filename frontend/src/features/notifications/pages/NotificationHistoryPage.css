@@ -72,9 +72,6 @@
   transition: background 0.2s;
 }
 
-.activity-grid {
-  grid-template-columns: 180px 100px 1fr 100px !important;
-}
 
 .notification-row.unread {
   background: rgba(99, 102, 241, 0.03);
@@ -151,7 +148,6 @@
 }
 
 .notification-product-icon.notification-icon-target_price,
-.notification-product-icon.notification-icon-session_activity,
 .notification-product-icon.notification-icon-system_info {
   background: rgba(99, 102, 241, 0.08);
   border-color: rgba(99, 102, 241, 0.2);
