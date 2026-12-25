@@ -14,6 +14,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Routine expired-session and unauthenticated HTTP `401` responses no longer
+  flood `error.log` or the Admin System Event Log with `WARN` entries (#380).
+  `requestLogger` now logs `401`s at `DEBUG` on polling routes and `INFO` on
+  other routes (while keeping failed `POST /api/auth/login` attempts and
+  `403`/`404`/`5xx` at `WARN`), and the frontend API client short-circuits
+  queued non-auth requests once a `401` initiates the redirect to `/login`.
+
 - The log scrubber now redacts every notification credential, not just the ones
   whose field name happens to contain `password`, `token` or `secret`. It
   matched key names by substring, so `smtp_pass`, `pushover_user_key`,
