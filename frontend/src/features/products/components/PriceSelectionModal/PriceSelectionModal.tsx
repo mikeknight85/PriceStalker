@@ -36,8 +36,11 @@ interface PriceSelectionModalProps {
 }
 
 const METHOD_LABELS: Record<string, string> = {
-  'json-ld': 'Structured Data',
-  'schema-microdata': 'Schema Microdata',
+  'json-ld': 'JSON-LD (Schema.org)',
+  'schema-microdata': 'Microdata (Schema.org)',
+  'custom-css': 'Retailer Rule',
+  'custom-regex': 'Pattern Match',
+  'standard-css': 'CSS Selector',
   'site-specific': 'Site Scraper',
   'generic-css': 'CSS Selector',
   'ai': 'AI Extraction',
@@ -48,8 +51,11 @@ const METHOD_LABELS: Record<string, string> = {
 };
 
 const METHOD_DESCRIPTIONS: Record<string, string> = {
-  'json-ld': 'Found in page metadata (schema.org)',
-  'schema-microdata': 'Found in HTML microdata (schema.org)',
+  'json-ld': 'Found in JSON-LD page metadata (schema.org)',
+  'schema-microdata': 'Found in HTML microdata attributes (schema.org)',
+  'custom-css': 'Matched configured retailer selector',
+  'custom-regex': 'Matched configured pattern rule',
+  'standard-css': 'Found using standard CSS selectors',
   'site-specific': 'Extracted using site-specific rules',
   'generic-css': 'Found using general price selectors',
   'ai': 'Detected by AI analysis',
@@ -82,16 +88,6 @@ const REVIEW_REASON_COPY: Record<string, string> = {
   first_scan: 'This is the first scan for this product. Please select the correct price to track.',
 };
 
-type PriceTypeFilter = 'all' | 'standard' | 'deal' | 'member' | 'rrp';
-
-const FILTER_METHODS: Record<PriceTypeFilter, string[]> = {
-  all: [],
-  standard: ['custom-css', 'json-ld', 'schema-microdata', 'standard-css', 'generic-css', 'ai', 'site-specific'],
-  deal: ['deal-price'],
-  member: ['member-price'],
-  rrp: ['original-price', 'pre-order-price'],
-};
-
 const PriceSelectionModal: React.FC<PriceSelectionModalProps> = ({
   isOpen,
   onClose,
@@ -105,7 +101,6 @@ const PriceSelectionModal: React.FC<PriceSelectionModalProps> = ({
 }) => {
   const { user } = useAuth();
 
-  const [activeFilter, setActiveFilter] = useState<PriceTypeFilter>('all');
   const [showManualEntry, setShowManualEntry] = useState(false);
   const [manualPrice, setManualPrice] = useState('');
   const [manualCurrency, setManualCurrency] = useState('');
@@ -140,7 +135,7 @@ const PriceSelectionModal: React.FC<PriceSelectionModalProps> = ({
 
   // Zone A: Price Context summary extraction
   const priceContext = useMemo(() => {
-    const types = ['deal-price', 'member-price', 'original-price'];
+    const types = ['deal-price', 'member-price', 'pre-order-price', 'original-price'];
     return types.reduce((acc, method) => {
       const match = candidates.find(c => c.method === method);
       if (match) acc[method] = match;
@@ -148,21 +143,26 @@ const PriceSelectionModal: React.FC<PriceSelectionModalProps> = ({
     }, {} as Record<string, PriceCandidate>);
   }, [candidates]);
 
-  // Filter candidates list dynamically by pill-tabs
-  const filteredCandidates = useMemo(() => {
-    if (activeFilter === 'all') return uniqueCandidates;
-    const allowed = FILTER_METHODS[activeFilter];
-    return uniqueCandidates.filter(c => allowed.includes(c.method));
-  }, [uniqueCandidates, activeFilter]);
+  const getCandidateContextText = (candidate: PriceCandidate): string => {
+    const raw = candidate.context?.trim();
+    if (raw) {
+      // Ignore context strings that just repeat the formatted price (e.g. "$249.00", "AUD 249.00")
+      const normalized = raw.replace(/[^0-9.,]/g, '');
+      const formattedDigits = formatPrice(candidate.price, candidate.currency, user?.locale).replace(/[^0-9.,]/g, '');
+      const isPriceOnly = normalized.length > 0 && (normalized === formattedDigits || parseFloat(normalized.replace(/,/g, '')) === candidate.price) && raw.replace(/[0-9.,\s$€£¥A-Z]/gi, '').length === 0;
+      if (!isPriceOnly) return raw;
+    }
+    return METHOD_DESCRIPTIONS[candidate.method] || 'No additional context';
+  };
 
-  // Track selection index in the active filtered list
+  // Track selection index in the candidates list
   const [selectedIndex, setSelectedIndex] = useState<number | null>(0);
 
   // Handle selected candidate state syncing
   React.useEffect(() => {
-    setSelectedIndex(filteredCandidates.length > 0 ? 0 : null);
+    setSelectedIndex(uniqueCandidates.length > 0 ? 0 : null);
     setWarningMessage(null);
-  }, [filteredCandidates]);
+  }, [uniqueCandidates]);
 
   if (!isOpen) return null;
 
@@ -190,7 +190,7 @@ const PriceSelectionModal: React.FC<PriceSelectionModalProps> = ({
     }
 
     if (selectedIndex === null || selectedIndex < 0 || isSubmitting) return;
-    const selected = filteredCandidates[selectedIndex];
+    const selected = uniqueCandidates[selectedIndex];
 
     if (!selected.currency) {
       setManualPrice(String(selected.price));
@@ -227,13 +227,6 @@ const PriceSelectionModal: React.FC<PriceSelectionModalProps> = ({
     return '#6b7280';
   };
 
-  // Determine if specific tabs should be displayed
-  const availableTabs = (['all', 'standard', 'deal', 'member', 'rrp'] as PriceTypeFilter[]).filter(tab => {
-    if (tab === 'all') return true;
-    const allowed = FILTER_METHODS[tab];
-    return uniqueCandidates.some(c => allowed.includes(c.method));
-  });
-
   return (
     <div className="price-modal-overlay">
       <div className="price-modal">
@@ -269,6 +262,14 @@ const PriceSelectionModal: React.FC<PriceSelectionModalProps> = ({
                 </span>
               </div>
             )}
+            {priceContext['pre-order-price'] && (
+              <div className="price-context-item preorder">
+                <span className="price-context-item-label">Pre-order</span>
+                <span className="price-context-item-price">
+                  {formatPrice(priceContext['pre-order-price'].price, priceContext['pre-order-price'].currency, user?.locale)}
+                </span>
+              </div>
+            )}
             {priceContext['original-price'] && (
               <div className="price-context-item rrp">
                 <span className="price-context-item-label">Original RRP</span>
@@ -294,21 +295,6 @@ const PriceSelectionModal: React.FC<PriceSelectionModalProps> = ({
         {warningMessage && (
           <div className="warning-banner">
             <Icon name="alertTriangle" /> {warningMessage}
-          </div>
-        )}
-
-        {/* Zone B: Type Filter Tab Pills */}
-        {!showManualEntry && availableTabs.length > 1 && (
-          <div className="price-filter-tabs">
-            {availableTabs.map(tab => (
-              <button
-                key={tab}
-                className={`price-filter-tab ${activeFilter === tab ? 'active' : ''}`}
-                onClick={() => setActiveFilter(tab)}
-              >
-                {tab.toUpperCase()}
-              </button>
-            ))}
           </div>
         )}
 
@@ -356,12 +342,12 @@ const PriceSelectionModal: React.FC<PriceSelectionModalProps> = ({
             </div>
           ) : (
             <div className="price-candidates-list">
-              {filteredCandidates.length === 0 ? (
+              {uniqueCandidates.length === 0 ? (
                 <div style={{ textAlign: 'center', padding: '2rem 0', color: 'var(--text-muted)', fontSize: '0.875rem' }}>
-                  No candidates found for this price type filter.
+                  No price candidates found.
                 </div>
               ) : (
-                filteredCandidates.map((candidate, index) => (
+                uniqueCandidates.map((candidate, index) => (
                   <div
                     key={index}
                     className={`price-candidate ${selectedIndex === index ? 'selected' : ''}`}
@@ -390,7 +376,7 @@ const PriceSelectionModal: React.FC<PriceSelectionModalProps> = ({
                       {METHOD_LABELS[candidate.method] || candidate.method}
                     </div>
                     <div className="price-candidate-context">
-                      {candidate.context || METHOD_DESCRIPTIONS[candidate.method] || 'No additional context'}
+                      {getCandidateContextText(candidate)}
                     </div>
                     {candidate.selector && (
                       <div className="candidate-selector-wrapper">

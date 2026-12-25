@@ -174,10 +174,20 @@ function findScopedCurrency(
  * Returns `null` both for a plain price and for a price outside any
  * specification; the caller treats those the same way.
  */
-function classifyEnclosingPriceSpecification(
+function formatMicrodataToken(raw?: string): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const hashIdx = trimmed.lastIndexOf('#');
+  const slashIdx = trimmed.lastIndexOf('/');
+  const idx = Math.max(hashIdx, slashIdx);
+  return idx >= 0 ? trimmed.slice(idx + 1) : trimmed;
+}
+
+function inspectEnclosingPriceSpecification(
   $: CheerioAPI,
   el: CheerioElement
-): SchemaPriceClass {
+): { priceClass: SchemaPriceClass; priceTypeLabel: string | null; inSpec: boolean } {
   const scope = $(el)
     .parents('[itemprop]')
     .filter((_, parent) => {
@@ -187,7 +197,7 @@ function classifyEnclosingPriceSpecification(
     })
     .first();
 
-  if (scope.length === 0) return null;
+  if (scope.length === 0) return { priceClass: null, priceTypeLabel: null, inSpec: false };
 
   // Read only this specification's own properties. A nested specification
   // would otherwise borrow its parent's `priceType`.
@@ -203,10 +213,50 @@ function classifyEnclosingPriceSpecification(
     return (match.attr('content') || match.attr('href') || match.text() || '').trim() || undefined;
   };
 
-  return classifySchemaPriceType({
-    priceType: ownProp('priceType'),
-    hasMemberTier: ownProp('validForMemberTier') !== undefined,
+  const rawPriceType = ownProp('priceType');
+  const hasMemberTier = ownProp('validForMemberTier') !== undefined;
+  const priceClass = classifySchemaPriceType({
+    priceType: rawPriceType,
+    hasMemberTier,
   });
+  const priceTypeLabel = formatMicrodataToken(rawPriceType) ?? (hasMemberTier ? 'MemberTier' : null);
+
+  return { priceClass, priceTypeLabel, inSpec: true };
+}
+
+function buildMicrodataContext(
+  $: CheerioAPI,
+  scope: ReturnType<CheerioAPI>,
+  specInfo: { priceClass: SchemaPriceClass; priceTypeLabel: string | null }
+): string | undefined {
+  const scopeType = formatMicrodataToken(scope.attr('itemtype')) || 'Product';
+  const parts: string[] = [];
+
+  let offerName = '';
+  if (scopeType === 'Offer' || scopeType === 'AggregateOffer') {
+    const nameEl = scope.find('[itemprop="name"]').first();
+    offerName = (nameEl.attr('content') || nameEl.text() || '').trim();
+  }
+  if (offerName) {
+    parts.push(offerName.length > 50 ? `${offerName.slice(0, 47)}...` : offerName);
+  } else {
+    const skuEl = scope.find('[itemprop="sku"]').first();
+    const sku = (skuEl.attr('content') || skuEl.text() || '').trim();
+    if (sku) parts.push(`SKU: ${sku}`);
+  }
+
+  if (specInfo.priceTypeLabel) parts.push(specInfo.priceTypeLabel);
+
+  const availEl = scope.find('[itemprop="availability"]').first();
+  const avail = formatMicrodataToken(availEl.attr('href') || availEl.attr('content') || availEl.text());
+  if (avail) parts.push(avail);
+
+  const isReclassified = specInfo.priceClass !== null;
+  if (parts.length === 0) {
+    return isReclassified ? 'Microdata (schema.org)' : undefined;
+  }
+  const summary = parts.join(' · ');
+  return isReclassified ? `${summary} (Microdata)` : summary;
 }
 
 export function extractMicrodataPriceCandidates(
@@ -236,11 +286,12 @@ export function extractMicrodataPriceCandidates(
       // in consensus. It would then compete against the price the user would
       // actually pay, and on a page advertising "$179.99, $89.99 for members"
       // the tracked price became a question of which way the weights fell.
-      const priceClass = classifyEnclosingPriceSpecification($, el);
+      const specInfo = inspectEnclosingPriceSpecification($, el);
       candidates.push({
         price: parsed.price,
         currency: resolvedCurrency,
-        method: priceClass ?? 'schema-microdata',
+        method: specInfo.priceClass ?? 'schema-microdata',
+        context: buildMicrodataContext($, scope, specInfo),
         confidence: 0.90,
       });
     }

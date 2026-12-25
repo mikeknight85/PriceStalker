@@ -129,7 +129,7 @@ describe('Schema.org easy wins', () => {
       const $ = cheerio.load(html);
       const prices = extractJsonLdCandidates($);
       expect(prices).toEqual([
-        { price: 1299, currency: 'USD', method: 'json-ld', confidence: 0.95 },
+        { price: 1299, currency: 'USD', method: 'json-ld', context: 'OutOfStock', confidence: 0.95 },
       ]);
 
       const stock = checkSchemaStock($);
@@ -208,9 +208,9 @@ describe('Schema.org easy wins', () => {
       const candidates = extractJsonLdCandidates($);
       expect(candidates).toEqual([
         { price: 199, currency: 'USD', method: 'json-ld', confidence: 0.95 },
-        { price: 249, currency: 'USD', method: 'original-price', confidence: 0.95 },
-        { price: 259, currency: 'USD', method: 'original-price', confidence: 0.95 },
-        { price: 229, currency: 'USD', method: 'original-price', confidence: 0.95 },
+        { price: 249, currency: 'USD', method: 'original-price', context: 'SRP (JSON-LD)', confidence: 0.95 },
+        { price: 259, currency: 'USD', method: 'original-price', context: 'MSRP (JSON-LD)', confidence: 0.95 },
+        { price: 229, currency: 'USD', method: 'original-price', context: 'StrikethroughPrice (JSON-LD)', confidence: 0.95 },
       ]);
     });
   });
@@ -450,7 +450,7 @@ describe('Schema.org easy wins', () => {
 
       const prices = extractJsonLdCandidates($);
       expect(prices).toEqual([
-        { price: 899, currency: 'USD', method: 'json-ld', confidence: 0.95 },
+        { price: 899, currency: 'USD', method: 'json-ld', context: 'OutOfStock', confidence: 0.95 },
       ]);
 
       const stock = checkSchemaStock($);
@@ -486,7 +486,7 @@ describe('Schema.org easy wins', () => {
       `;
       const $ = cheerio.load(html);
       expect(extractJsonLdCandidates($)).toEqual([
-        { price: 49, currency: 'USD', method: 'json-ld', confidence: 0.95 },
+        { price: 49, currency: 'USD', method: 'json-ld', context: 'InStock', confidence: 0.95 },
       ]);
       expect(checkSchemaStock($)[0].value).toBe('in_stock');
     });
@@ -518,8 +518,8 @@ describe('Schema.org easy wins', () => {
       const $ = cheerio.load(html);
       const candidates = extractJsonLdCandidates($);
       expect(candidates).toEqual([
-        { price: 149.99, currency: 'USD', method: 'json-ld', confidence: 0.95 },
-        { price: 199.99, currency: 'USD', method: 'original-price', confidence: 0.95 },
+        { price: 149.99, currency: 'USD', method: 'json-ld', context: 'SalePrice', confidence: 0.95 },
+        { price: 199.99, currency: 'USD', method: 'original-price', context: 'JSON-LD (schema.org)', confidence: 0.95 },
       ]);
     });
 
@@ -588,8 +588,8 @@ describe('Schema.org easy wins', () => {
       const $ = cheerio.load(html);
       const candidates = extractJsonLdCandidates($);
       expect(candidates).toEqual([
-        { price: 95, currency: 'USD', method: 'json-ld', confidence: 0.95 },
-        { price: 120, currency: 'USD', method: 'original-price', confidence: 0.95 },
+        { price: 95, currency: 'USD', method: 'json-ld', context: 'SalePrice', confidence: 0.95 },
+        { price: 120, currency: 'USD', method: 'original-price', context: 'JSON-LD (schema.org)', confidence: 0.95 },
       ]);
     });
   });
@@ -627,7 +627,7 @@ describe('Schema.org easy wins', () => {
       const $ = cheerio.load(html);
       const matched = extractJsonLdCandidates($, undefined, 'price', undefined, 'https://shop.example.com/shoe?variant=wht');
       expect(matched).toEqual([
-        { price: 135, currency: 'USD', method: 'json-ld', confidence: 0.95 },
+        { price: 135, currency: 'USD', method: 'json-ld', context: 'SKU: SHOE-WHT', confidence: 0.95 },
       ]);
 
       const unmatched = extractJsonLdCandidates($, undefined, 'price', undefined, 'https://shop.example.com/shoe');
@@ -691,7 +691,7 @@ describe('Schema.org easy wins', () => {
 
       const microdata = extractMicrodataPriceCandidates($, 'USD', 'de-DE');
       expect(microdata).toEqual([
-        { price: 249.5, currency: 'EUR', method: 'schema-microdata', confidence: 0.9 },
+        { price: 249.5, currency: 'EUR', method: 'schema-microdata', context: 'OutOfStock', confidence: 0.9 },
       ]);
 
       const stock = checkSchemaStock($);
