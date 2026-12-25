@@ -2,8 +2,9 @@ import { useState, useCallback } from 'react';
 import { apiErrorMessage } from '../api/error';
 import { useToast } from '../context/ToastContext';
 
-interface UseAsyncActionOptions<T = any> {
+interface UseAsyncActionOptions<T = unknown> {
   onSuccessMessage?: string | ((result: T) => string);
+  onSuccessDetails?: string | ((result: T) => unknown);
   onErrorMessage?: string;
   onErrorFallback?: string;
   throwError?: boolean;
@@ -27,20 +28,25 @@ export function useAsyncAction(initialLoadingState = false) {
           ? options.onSuccessMessage(result)
           : options.onSuccessMessage;
         if (msg) {
-          showToast(msg, 'success');
+          const details = typeof options.onSuccessDetails === 'function'
+            ? options.onSuccessDetails(result)
+            : options.onSuccessDetails;
+          if (details !== undefined) {
+            showToast(msg, 'success', details);
+          } else {
+            showToast(msg, 'success');
+          }
         }
       }
       return result;
-    } catch (err: any) {
+    } catch (err: unknown) {
       const errorStr = apiErrorMessage(err);
-      const msg = options?.onErrorMessage 
-        ? `${options.onErrorMessage}: ${errorStr}`
-        : (options?.onErrorFallback || 'An error occurred');
-      
-      setError(msg);
+      const msg = options?.onErrorMessage || options?.onErrorFallback || 'An error occurred';
+
+      setError(options?.onErrorMessage ? `${options.onErrorMessage}: ${errorStr}` : msg);
 
       if (options?.onErrorMessage || options?.onErrorFallback) {
-        showToast(msg, 'error');
+        showToast(msg, 'error', errorStr);
       }
 
       if (options?.throwError) {

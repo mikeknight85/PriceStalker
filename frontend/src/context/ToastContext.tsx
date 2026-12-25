@@ -1,29 +1,25 @@
 import { createContext, useContext, useState, useCallback, ReactNode, useRef, useEffect } from 'react';
 
+const AUTO_DISMISS_MS = 6000;
+const TIMER_TICK_MS = 100;
+const MAX_VISIBLE_TOASTS = 3;
+const MAX_QUEUED_TOASTS = 10;
+
 interface ToastAction {
   label: string;
   onClick: () => void;
-}
-
-export interface ActivityLogEntry {
-  id: number;
-  message: string;
-  type: 'success' | 'error' | 'info';
-  timestamp: Date;
-  details?: any;
 }
 
 interface Toast {
   id: number;
   message: string;
   type: 'success' | 'error' | 'info';
+  details?: unknown;
   action?: ToastAction;
 }
 
 interface ToastContextType {
-  showToast: (message: string, type?: 'success' | 'error' | 'info', details?: any, action?: ToastAction) => void;
-  activityLog: ActivityLogEntry[];
-  clearActivityLog: () => void;
+  showToast: (message: string, type?: 'success' | 'error' | 'info', details?: unknown, action?: ToastAction) => void;
   isDrawerOpen: boolean;
   setDrawerOpen: (open: boolean) => void;
 }
@@ -38,58 +34,205 @@ export function useToast() {
   return context;
 }
 
+export function formatToastDetails(details: unknown): string | null {
+  if (details === null || details === undefined || details === '') {
+    return null;
+  }
+  if (typeof details === 'string') {
+    return details;
+  }
+  try {
+    return JSON.stringify(details, null, 2);
+  } catch {
+    return String(details);
+  }
+}
+
+export function truncateToastLabel(text: string, maxLength = 40): string {
+  if (text.length <= maxLength) {
+    return text;
+  }
+  return `${text.substring(0, maxLength - 3)}...`;
+}
+
 interface ToastProviderProps {
   children: ReactNode;
 }
 
 export function ToastProvider({ children }: ToastProviderProps) {
   const [toasts, setToasts] = useState<Toast[]>([]);
-  const [activityLog, setActivityLog] = useState<ActivityLogEntry[]>([]);
   const [isDrawerOpen, setDrawerOpen] = useState(false);
-  const toastsRef = useRef<Toast[]>([]);
+  const nextIdRef = useRef(0);
 
-  // Keep ref in sync for stacking limit logic
-  useEffect(() => {
-    toastsRef.current = toasts;
-  }, [toasts]);
+  const showToast = useCallback((message: string, type: 'success' | 'error' | 'info' = 'success', details?: unknown, action?: ToastAction) => {
+    nextIdRef.current += 1;
+    const id = Date.now() * 1000 + (nextIdRef.current % 1000);
 
-  const showToast = useCallback((message: string, type: 'success' | 'error' | 'info' = 'success', details?: any, action?: ToastAction) => {
-    const id = Date.now();
-    
-    // Add to activity log (persistent for session, not DB)
-    setActivityLog((prev) => [
-      { id, message, type, timestamp: new Date(), details },
-      ...prev.slice(0, 49), // Keep last 50
-    ]);
-
-    // Enforce stacking limit (Max 3)
+    // Queue up to MAX_QUEUED_TOASTS; ToastContainer displays MAX_VISIBLE_TOASTS
+    // at a time so background bursts aren't lost before the user returns.
     setToasts((prev) => {
-      const next = [...prev, { id, message, type, action }];
-      if (next.length > 3) {
-        return next.slice(next.length - 3);
+      const next = [...prev, { id, message, type, details, action }];
+      if (next.length <= MAX_QUEUED_TOASTS) {
+        return next;
       }
-      return next;
+      const nonErrorIdx = next.findIndex((t) => t.type !== 'error');
+      const dropIdx = nonErrorIdx !== -1 ? nonErrorIdx : 0;
+      return next.filter((_, idx) => idx !== dropIdx);
     });
-
-    // Auto-dismiss toast after 6 seconds
-    setTimeout(() => {
-      setToasts((prev) => prev.filter((toast) => toast.id !== id));
-    }, 6000);
-  }, []);
-
-  const clearActivityLog = useCallback(() => {
-    setActivityLog([]);
   }, []);
 
   const removeToast = useCallback((id: number) => {
     setToasts((prev) => prev.filter((toast) => toast.id !== id));
   }, []);
 
+  const visibleToasts = toasts.slice(0, MAX_VISIBLE_TOASTS);
+
+  useEffect(() => {
+    if (visibleToasts.length === 0 || isDrawerOpen || typeof window === 'undefined') return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        const newestVisible = visibleToasts[visibleToasts.length - 1];
+        if (newestVisible) {
+          removeToast(newestVisible.id);
+        }
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [visibleToasts, isDrawerOpen, removeToast]);
+
   return (
-    <ToastContext.Provider value={{ showToast, activityLog, clearActivityLog, isDrawerOpen, setDrawerOpen }}>
+    <ToastContext.Provider value={{ showToast, isDrawerOpen, setDrawerOpen }}>
       {children}
-      <ToastContainer toasts={toasts} onRemove={removeToast} />
+      <ToastContainer toasts={visibleToasts} onRemove={removeToast} />
     </ToastContext.Provider>
+  );
+}
+
+interface ToastItemProps {
+  toast: Toast;
+  onRemove: (id: number) => void;
+}
+
+function ToastItem({ toast, onRemove }: ToastItemProps) {
+  const [isHovered, setIsHovered] = useState(false);
+  const [isExpanded, setIsExpanded] = useState(false);
+  const [isTabVisible, setIsTabVisible] = useState(() =>
+    typeof document === 'undefined' ? true : document.visibilityState === 'visible'
+  );
+  const [isWindowFocused, setIsWindowFocused] = useState(() =>
+    typeof document === 'undefined' ? true : document.hasFocus()
+  );
+  const [remainingMs, setRemainingMs] = useState(AUTO_DISMISS_MS);
+
+  const isSticky = toast.type === 'error';
+  const formattedDetails = formatToastDetails(toast.details);
+
+  useEffect(() => {
+    if (typeof document === 'undefined' || typeof window === 'undefined') return;
+    const handleVisibilityChange = () => {
+      setIsTabVisible(document.visibilityState === 'visible');
+    };
+    const handleFocus = () => setIsWindowFocused(true);
+    const handleBlur = () => setIsWindowFocused(false);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('focus', handleFocus);
+    window.addEventListener('blur', handleBlur);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('focus', handleFocus);
+      window.removeEventListener('blur', handleBlur);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!isSticky && remainingMs <= 0) {
+      onRemove(toast.id);
+    }
+  }, [isSticky, remainingMs, onRemove, toast.id]);
+
+  // Pause auto-dismiss while the tab is hidden, window is unfocused, hovered, or
+  // expanded so backgrounded scrapes aren't missed before returning.
+  useEffect(() => {
+    if (isSticky || isHovered || isExpanded || !isTabVisible || !isWindowFocused || remainingMs <= 0) {
+      return;
+    }
+    const interval = setInterval(() => {
+      setRemainingMs((prev) => Math.max(0, prev - TIMER_TICK_MS));
+    }, TIMER_TICK_MS);
+    return () => clearInterval(interval);
+  }, [isSticky, isHovered, isExpanded, isTabVisible, isWindowFocused, remainingMs]);
+
+  const progressPercent = Math.max(0, Math.min(100, (remainingMs / AUTO_DISMISS_MS) * 100));
+
+  return (
+    <div
+      className={`toast toast-${toast.type}`}
+      role={toast.type === 'error' ? 'alert' : 'status'}
+      onMouseEnter={() => setIsHovered(true)}
+      onMouseLeave={() => setIsHovered(false)}
+    >
+      <div className="toast-main">
+        <div className="toast-icon">
+          {toast.type === 'success' && (
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+              <polyline points="20 6 9 17 4 12" />
+            </svg>
+          )}
+          {toast.type === 'error' && (
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+              <line x1="18" y1="6" x2="6" y2="18" />
+              <line x1="6" y1="6" x2="18" y2="18" />
+            </svg>
+          )}
+          {toast.type === 'info' && (
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+              <circle cx="12" cy="12" r="10" />
+              <line x1="12" y1="16" x2="12" y2="12" />
+              <line x1="12" y1="8" x2="12.01" y2="8" />
+            </svg>
+          )}
+        </div>
+        <span className="toast-message">{toast.message}</span>
+        {formattedDetails && (
+          <button
+            type="button"
+            className="toast-details-btn"
+            onClick={() => setIsExpanded((prev) => !prev)}
+            aria-expanded={isExpanded}
+          >
+            {isExpanded ? 'Hide' : 'Details'}
+          </button>
+        )}
+        {toast.action && (
+          <button
+            type="button"
+            className="toast-action-btn"
+            onClick={() => {
+              toast.action?.onClick();
+              onRemove(toast.id);
+            }}
+          >
+            {toast.action.label}
+          </button>
+        )}
+        <button type="button" className="toast-close" onClick={() => onRemove(toast.id)} aria-label="Close">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+            <line x1="18" y1="6" x2="6" y2="18" />
+            <line x1="6" y1="6" x2="18" y2="18" />
+          </svg>
+        </button>
+      </div>
+      {isExpanded && formattedDetails && (
+        <pre className="toast-details">{formattedDetails}</pre>
+      )}
+      {!isSticky && (
+        <div
+          className="toast-progress"
+          style={{ width: `${progressPercent}%` }}
+        />
+      )}
+    </div>
   );
 }
 
@@ -117,9 +260,8 @@ function ToastContainer({ toasts, onRemove }: ToastContainerProps) {
 
         .toast {
           display: flex;
-          align-items: center;
-          gap: 0.875rem;
-          padding: 1rem 1.25rem 1rem 1.5rem;
+          flex-direction: column;
+          padding: 0.875rem 1.125rem 0.875rem 1.375rem;
           border-radius: 0.75rem;
           box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.1), 0 8px 10px -6px rgba(0, 0, 0, 0.1);
           font-size: 0.9375rem;
@@ -134,6 +276,12 @@ function ToastContainer({ toasts, onRemove }: ToastContainerProps) {
           overflow: hidden;
           backdrop-filter: blur(8px);
           -webkit-backdrop-filter: blur(8px);
+        }
+
+        .toast-main {
+          display: flex;
+          align-items: center;
+          gap: 0.75rem;
         }
 
         .toast::before {
@@ -196,6 +344,57 @@ function ToastContainer({ toasts, onRemove }: ToastContainerProps) {
         .toast-message {
           flex: 1;
           line-height: 1.4;
+          word-break: break-word;
+        }
+
+        .toast-details-btn {
+          background: transparent;
+          color: var(--text-muted);
+          border: 1px solid var(--border);
+          padding: 0.25rem 0.5rem;
+          border-radius: 0.375rem;
+          font-size: 0.75rem;
+          font-weight: 600;
+          cursor: pointer;
+          transition: background 0.2s, color 0.2s;
+          white-space: nowrap;
+        }
+
+        .toast-details-btn:hover {
+          background: var(--background);
+          color: var(--text);
+        }
+
+        .toast-details {
+          margin: 0.625rem 0 0;
+          padding: 0.5rem 0.625rem;
+          background: var(--background);
+          border: 1px solid var(--border);
+          border-radius: 0.375rem;
+          font-size: 0.75rem;
+          line-height: 1.4;
+          color: var(--text-muted);
+          max-height: 150px;
+          overflow: auto;
+          white-space: pre-wrap;
+          word-break: break-word;
+        }
+
+        .toast-progress {
+          position: absolute;
+          left: 4px;
+          bottom: 0;
+          height: 2px;
+          transition: width 100ms linear;
+          opacity: 0.65;
+        }
+
+        .toast-success .toast-progress {
+          background: var(--secondary);
+        }
+
+        .toast-info .toast-progress {
+          background: var(--primary);
         }
 
         .toast-action-btn {
@@ -208,7 +407,6 @@ function ToastContainer({ toasts, onRemove }: ToastContainerProps) {
           font-weight: 600;
           cursor: pointer;
           transition: background 0.2s;
-          margin-left: 0.5rem;
           white-space: nowrap;
         }
 
@@ -230,7 +428,6 @@ function ToastContainer({ toasts, onRemove }: ToastContainerProps) {
           border-radius: 0.375rem;
           flex-shrink: 0;
           transition: background 0.2s, color 0.2s;
-          margin-left: 0.5rem;
         }
 
         .toast-close:hover {
@@ -250,48 +447,9 @@ function ToastContainer({ toasts, onRemove }: ToastContainerProps) {
           }
         }
       `}</style>
-      <div className="toast-container">
+      <div className="toast-container" aria-live="polite">
         {toasts.map((toast) => (
-          <div key={toast.id} className={`toast toast-${toast.type}`}>
-            <div className="toast-icon">
-              {toast.type === 'success' && (
-                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                  <polyline points="20 6 9 17 4 12" />
-                </svg>
-              )}
-              {toast.type === 'error' && (
-                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                  <line x1="18" y1="6" x2="6" y2="18" />
-                  <line x1="6" y1="6" x2="18" y2="18" />
-                </svg>
-              )}
-              {toast.type === 'info' && (
-                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                  <circle cx="12" cy="12" r="10" />
-                  <line x1="12" y1="16" x2="12" y2="12" />
-                  <line x1="12" y1="8" x2="12.01" y2="8" />
-                </svg>
-              )}
-            </div>
-            <span className="toast-message">{toast.message}</span>
-            {toast.action && (
-              <button 
-                className="toast-action-btn" 
-                onClick={() => {
-                  toast.action?.onClick();
-                  onRemove(toast.id);
-                }}
-              >
-                {toast.action.label}
-              </button>
-            )}
-            <button className="toast-close" onClick={() => onRemove(toast.id)} aria-label="Close">
-              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                <line x1="18" y1="6" x2="6" y2="18" />
-                <line x1="6" y1="6" x2="18" y2="18" />
-              </svg>
-            </button>
-          </div>
+          <ToastItem key={toast.id} toast={toast} onRemove={onRemove} />
         ))}
       </div>
     </>

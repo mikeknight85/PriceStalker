@@ -58,8 +58,8 @@ export default function ResultDisplay({ state, actions }: ResultDisplayProps) {
             <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
               <button 
                 className="btn btn-secondary btn-sm" 
-                onClick={() => showToast('Full result payload sent to session activity', 'info', result)}
-                title="View technical details in activity drawer"
+                onClick={() => showToast('Result payload ready', 'info', result)}
+                title="View full result payload in toast details"
               >
                 <Icon name="clipboard" /> LOG
               </button>

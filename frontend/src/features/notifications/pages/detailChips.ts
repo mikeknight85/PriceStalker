@@ -18,7 +18,7 @@ export interface DetailChip {
 
 const humanise = (value: string) => value.replace(/_/g, ' ');
 
-export function buildDetailChips(data: unknown): DetailChip[] {
+export function buildDetailChips(data: unknown, message?: string): DetailChip[] {
   if (!data || typeof data !== 'object') return [];
   const d = data as Record<string, unknown>;
 
@@ -35,10 +35,18 @@ export function buildDetailChips(data: unknown): DetailChip[] {
     chips.push({ label: 'Stock', value: humanise(newStatus) });
   }
 
-  if (typeof d.reason === 'string' && d.reason) {
+  const lowerMessage = message?.toLowerCase();
+  const isReasonRepeated = typeof d.reason === 'string' && lowerMessage
+    ? lowerMessage.includes(d.reason.toLowerCase())
+    : false;
+  const isActionRepeated = typeof d.action === 'string' && lowerMessage
+    ? lowerMessage.includes(d.action.toLowerCase())
+    : false;
+
+  if (typeof d.reason === 'string' && d.reason && !isReasonRepeated) {
     chips.push({ label: 'Reason', value: d.reason });
   }
-  if (typeof d.action === 'string' && d.action) {
+  if (typeof d.action === 'string' && d.action && !isActionRepeated) {
     chips.push({ label: 'Action', value: d.action });
   }
 

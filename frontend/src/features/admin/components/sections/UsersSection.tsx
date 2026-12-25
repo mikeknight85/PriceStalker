@@ -98,11 +98,11 @@ export default function UsersSection({ globalCurrencies }: UsersSectionProps) {
     if (!newUserEmail || !newUserPassword) { showToast('Email and password required', 'error'); return; }
     try {
       await UserAdminService.createUser(newUserEmail, newUserPassword, newUserIsAdmin, newUserCurrency || undefined, newUserLocale || undefined, newUserName || undefined);
-      showToast('User created', 'success');
+      showToast(`User created: ${newUserEmail}`, 'success');
       setIsAddingUser(false);
       setNewUserEmail(''); setNewUserName(''); setNewUserPassword('');
       fetchUsers();
-    } catch (err) { showToast(apiErrorMessage(err, 'Failed to create user')); }
+    } catch (err) { showToast('Failed to create user', 'error', apiErrorMessage(err)); }
   };
 
   const handleUpdateUser = async () => {
@@ -112,18 +112,19 @@ export default function UsersSection({ globalCurrencies }: UsersSectionProps) {
         name: editingUser.name, email: editingUser.email, currency: editingUser.currency || null, locale: editingUser.locale || null,
         is_admin: editingUser.is_admin, disabled: editingUser.disabled, password: editUserPassword || undefined 
       });
-      showToast('User updated', 'success');
+      showToast(`User updated: ${editingUser.email}`, 'success');
       setEditingUser(null);
       fetchUsers();
-    } catch { showToast('Update failed', 'error'); }
+    } catch (err) { showToast('Failed to update user', 'error', apiErrorMessage(err)); }
   };
 
   const handleDeleteUser = async (id: number) => {
+    const targetEmail = users.find(u => u.id === id)?.email;
     try {
       await UserAdminService.deleteUser(id);
-      showToast('User deleted', 'success');
+      showToast(targetEmail ? `User deleted: ${targetEmail}` : 'User deleted', 'success');
       fetchUsers();
-    } catch { showToast('Delete failed', 'error'); }
+    } catch (err) { showToast('Failed to delete user', 'error', apiErrorMessage(err)); }
   };
 
   return (

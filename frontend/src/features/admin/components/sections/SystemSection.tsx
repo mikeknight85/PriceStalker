@@ -62,8 +62,8 @@ export default function SystemSection() {
       const hasOverride = Boolean(res?.remote_scraper_proxy);
       setShowBrowserProxyOverride(hasOverride);
       if (res?.remote_scraper_proxy) cachedBrowserProxyRef.current = res.remote_scraper_proxy;
-    } catch {
-      showToast('Failed to load system settings', 'error');
+    } catch (err) {
+      showToast('Failed to load system settings', 'error', apiErrorMessage(err));
     } finally {
       setIsLoading(false);
     }
@@ -115,7 +115,7 @@ export default function SystemSection() {
       setShowBrowserProxyOverride(hasOverride);
       if (res?.remote_scraper_proxy) cachedBrowserProxyRef.current = res.remote_scraper_proxy;
       showToast('Admin settings saved', 'success');
-    } catch { showToast('Save failed', 'error'); } finally { setIsSavingAdmin(false); }
+    } catch (err) { showToast('Failed to save admin settings', 'error', apiErrorMessage(err)); } finally { setIsSavingAdmin(false); }
   };
 
   const handleResetSystemDefaults = async () => {
@@ -425,8 +425,8 @@ export default function SystemSection() {
                 const tel = await AdminSystemService.getTelemetryStatus();
                 setTelemetryStatus(tel);
                 setShowPayloadPreview(prev => !prev);
-              } catch {
-                showToast('Failed to load telemetry preview', 'error');
+              } catch (err) {
+                showToast('Failed to load telemetry preview', 'error', apiErrorMessage(err));
               }
             }}
           >
@@ -445,10 +445,10 @@ export default function SystemSection() {
                   const tel = await AdminSystemService.getTelemetryStatus();
                   setTelemetryStatus(tel);
                 } else {
-                  showToast(res.error || 'Test ping failed', 'error');
+                  showToast('Test ping failed', 'error', res.error || undefined);
                 }
-              } catch {
-                showToast('Failed to send test ping', 'error');
+              } catch (err) {
+                showToast('Failed to send test ping', 'error', apiErrorMessage(err));
               } finally {
                 setIsSendingTestPing(false);
               }
@@ -488,8 +488,8 @@ export default function SystemSection() {
               try {
                 await AdminSystemService.executeCommand('clear-settings-cache');
                 showToast('System cache refreshed successfully', 'success');
-              } catch {
-                showToast('Failed to refresh system cache', 'error');
+              } catch (err) {
+                showToast('Failed to refresh system cache', 'error', apiErrorMessage(err));
               }
             }}
           >

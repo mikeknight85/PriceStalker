@@ -115,8 +115,8 @@ export default function Debug() {
                   try {
                     await AdminSystemService.executeCommand('clear-settings-cache');
                     showToast('System cache refreshed successfully', 'success');
-                  } catch {
-                    showToast('Failed to refresh system cache', 'error');
+                  } catch (err) {
+                    showToast('Failed to refresh system cache', 'error', apiErrorMessage(err));
                   }
                 }}
               >

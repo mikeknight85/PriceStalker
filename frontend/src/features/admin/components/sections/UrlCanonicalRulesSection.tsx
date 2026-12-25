@@ -5,6 +5,7 @@ import { FieldHelp } from '../../components';
 import { UrlCanonicalRule } from '../../../../types/api';
 import { AdminSystemService } from '../../services/AdminSystemService';
 import { useToast } from '../../../../context/ToastContext';
+import { apiErrorMessage } from '../../../../api/error';
 
 interface UrlCanonicalRulesSectionProps {
   rules: UrlCanonicalRule[];
@@ -143,8 +144,8 @@ export default function UrlCanonicalRulesSection({
         matched: res.matched,
         rule: res.rule,
       });
-    } catch {
-      showToast('Failed to test URL canonicalization', 'error');
+    } catch (err) {
+      showToast('Failed to test URL canonicalization', 'error', apiErrorMessage(err));
     } finally {
       setIsTesting(false);
     }

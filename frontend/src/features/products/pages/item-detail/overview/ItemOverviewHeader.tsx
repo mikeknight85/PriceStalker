@@ -27,6 +27,8 @@ export const ItemOverviewHeader: React.FC<ItemOverviewHeaderProps> = ({
     try {
       await onSaveName(nameInput.trim());
       setIsEditingName(false);
+    } catch {
+      // Error toast is handled by ItemDetailContext; keep the editor open.
     } finally {
       setIsSavingName(false);
     }

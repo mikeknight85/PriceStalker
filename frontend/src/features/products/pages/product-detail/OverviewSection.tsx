@@ -10,6 +10,7 @@ import { itemListQuery, queryKeys } from '../../../../api/queries';
 import { ProductService } from '../../services/ProductService';
 import { queryClient } from '../../../../api/queryClient';
 import { useToast } from '../../../../context/ToastContext';
+import { apiErrorMessage } from '../../../../api/error';
 
 interface OverviewSectionProps {
   product: any;
@@ -55,12 +56,13 @@ const OverviewSection: React.FC<OverviewSectionProps> = ({
       const lost = result?.discardedAlertSettings;
       showToast(
         lost
-          ? 'Linked. The alert settings this store had on its own were replaced by the ones on the product you chose.'
+          ? 'Linked. Store alert settings were replaced by product settings.'
           : 'Linked. These stores are now compared together.',
-        'success'
+        'success',
+        lost ? 'The alert settings this store had on its own were replaced by the ones on the product you chose.' : undefined
       );
-    } catch (err: any) {
-      showToast(err?.response?.data?.error || 'Could not link these products.', 'error');
+    } catch (err: unknown) {
+      showToast('Could not link these products.', 'error', apiErrorMessage(err));
     }
   };
 
@@ -69,8 +71,8 @@ const OverviewSection: React.FC<OverviewSectionProps> = ({
       await ProductService.detachFromItem(product.id);
       refreshEverything();
       showToast('Separated. This store is tracked on its own again.', 'success');
-    } catch (err: any) {
-      showToast(err?.response?.data?.error || 'Could not separate this store.', 'error');
+    } catch (err: unknown) {
+      showToast('Could not separate this store.', 'error', apiErrorMessage(err));
     }
   };
 

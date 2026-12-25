@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { AdminSystemService } from '../../services/AdminSystemService';
 import { useToast } from '../../../../context/ToastContext';
+import { apiErrorMessage } from '../../../../api/error';
 import LoadingSpinner from '../../../../components/LoadingSpinner';
 import CollapsibleCard from '../../../../components/CollapsibleCard';
 import ToggleSwitch from '../../../../components/ToggleSwitch';
@@ -152,8 +153,8 @@ export default function GlobalSelectorsSection() {
 
       applySelectors(data);
       setSavedData(data);
-    } catch {
-      showToast('Failed to load global selectors', 'error');
+    } catch (err) {
+      showToast('Failed to load global selectors', 'error', apiErrorMessage(err));
     } finally {
       setIsLoading(false);
     }
@@ -208,8 +209,8 @@ export default function GlobalSelectorsSection() {
       queryClient.setQueryData(queryKeys.adminSystemSettings, updated);
       setSavedData(currentData);
       showToast('Extraction rules saved', 'success');
-    } catch {
-      showToast('Failed to save extraction rules', 'error');
+    } catch (err) {
+      showToast('Failed to save extraction rules', 'error', apiErrorMessage(err));
     } finally {
       setIsSaving(false);
     }

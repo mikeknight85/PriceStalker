@@ -27,10 +27,16 @@ export default function NotificationBell() {
 
   useEffect(() => {
     if (recentCount > lastCountRef.current && lastCountRef.current !== 0) {
-      showToast('New notification detected!', 'info', null, {
-        label: 'VIEW',
-        onClick: () => setDrawerOpen(true),
-      });
+      const added = recentCount - lastCountRef.current;
+      showToast(
+        added > 1 ? `${added} new notifications` : 'New notification detected!',
+        'info',
+        null,
+        {
+          label: 'VIEW',
+          onClick: () => setDrawerOpen(true),
+        }
+      );
     }
     lastCountRef.current = recentCount;
   }, [recentCount, setDrawerOpen, showToast]);
@@ -40,7 +46,7 @@ export default function NotificationBell() {
       <button 
         className="notification-bell-button" 
         onClick={() => setDrawerOpen(true)}
-        title="Notifications & Activity"
+        title="Notifications"
       >
         <Icon name="bell" />
         {recentCount > 0 && (

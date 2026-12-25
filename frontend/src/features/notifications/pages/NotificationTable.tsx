@@ -19,8 +19,8 @@ interface NotificationTableProps {
 }
 
 /** Renders the structured fields the backend records alongside an alert. */
-const DetailChips: React.FC<{ data: unknown }> = ({ data }) => {
-  const chips = buildDetailChips(data);
+const DetailChips: React.FC<{ data: unknown; message?: string }> = ({ data, message }) => {
+  const chips = buildDetailChips(data, message);
   if (chips.length === 0) return null;
 
   return (
@@ -129,7 +129,7 @@ const NotificationTable: React.FC<NotificationTableProps> = ({ notifications, lo
                     : JSON.stringify(notification.data.details)}
                 </div>
               )}
-              <DetailChips data={notification.data} />
+              <DetailChips data={notification.data} message={notification.message} />
             </div>
 
             <div className="notification-price">
@@ -178,7 +178,7 @@ const NotificationTable: React.FC<NotificationTableProps> = ({ notifications, lo
                 </span>
               ))}
               {channelsNotified.length === 0 && channelsFailed.length === 0 && (
-                <span className="text-muted" style={{ fontSize: '0.75rem' }}>Internal Only</span>
+                <span className="text-muted" style={{ fontSize: '0.8125rem' }}>Internal Only</span>
               )}
             </div>
 

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { ProductService } from '../services/ProductService';
-import { useToast } from '../../../context/ToastContext';
+import { useToast, truncateToastLabel } from '../../../context/ToastContext';
 import { useAsyncAction } from '../../../hooks/useAsyncAction';
 import { apiErrorMessage } from '../../../api/error';
 import { queryClient } from '../../../api/queryClient';
@@ -34,9 +34,13 @@ export function useProductActions({ onProductDeleted, onProductDeleteFailed, onP
   }, {
     onSuccessMessage: (res) => {
       const name = res?.name || fallbackName;
-      return name ? `${name} price refreshed` : `Product #${id} price refreshed`;
+      return name ? `${truncateToastLabel(name)} price refreshed` : `Product #${id} price refreshed`;
     },
-    onErrorFallback: 'Failed to refresh price'
+    onSuccessDetails: (res) => {
+      const name = res?.name || fallbackName;
+      return name && name.length > 40 ? name : undefined;
+    },
+    onErrorFallback: fallbackName ? `Failed to refresh ${truncateToastLabel(fallbackName)}` : 'Failed to refresh price'
   });
 
   const handleRescan = (id: number) => runAction(async () => {
@@ -55,8 +59,9 @@ export function useProductActions({ onProductDeleted, onProductDeleteFailed, onP
       );
       if (onProductDeleted) onProductDeleted(id);
     }, {
-      onSuccessMessage: fallbackName ? `${fallbackName} deleted` : `Product #${id} deleted`,
-      onErrorFallback: 'Failed to delete product',
+      onSuccessMessage: fallbackName ? `${truncateToastLabel(fallbackName)} deleted` : `Product #${id} deleted`,
+      onSuccessDetails: fallbackName && fallbackName.length > 40 ? fallbackName : undefined,
+      onErrorFallback: fallbackName ? `Failed to delete ${truncateToastLabel(fallbackName)}` : 'Failed to delete product',
       throwError: true
     }).catch((err) => {
       if (onProductDeleteFailed) onProductDeleteFailed(id);
@@ -73,11 +78,16 @@ export function useProductActions({ onProductDeleted, onProductDeleteFailed, onP
     onSuccessMessage: (res) => {
       const name = res?.name || fallbackName;
       if (name) {
-        return targetPaused ? `${name} tracking paused` : `${name} tracking resumed`;
+        const shortName = truncateToastLabel(name);
+        return targetPaused ? `${shortName} tracking paused` : `${shortName} tracking resumed`;
       }
       return targetPaused ? `Product #${id} tracking paused` : `Product #${id} tracking resumed`;
     },
-    onErrorFallback: 'Failed to toggle pause state'
+    onSuccessDetails: (res) => {
+      const name = res?.name || fallbackName;
+      return name && name.length > 40 ? name : undefined;
+    },
+    onErrorFallback: fallbackName ? `Failed to update ${truncateToastLabel(fallbackName)}` : 'Failed to toggle pause state'
   });
 
   const handlePriceSelected = async (selectedPrice: number, selectedMethod: string, selectedCurrency: string, _category: string | null, selector?: string) => {
@@ -103,10 +113,10 @@ export function useProductActions({ onProductDeleted, onProductDeleteFailed, onP
       setPriceReviewData(null);
       const updatedName = res?.name || priceReviewData.name;
       const successMsg = updatedName
-        ? `${updatedName} updated via re-scan`
+        ? `${truncateToastLabel(updatedName)} updated via re-scan`
         : `Product #${activeProductId} updated via re-scan`;
       setActiveProductId(null);
-      showToast(successMsg, 'success');
+      showToast(successMsg, 'success', updatedName && updatedName.length > 40 ? updatedName : undefined);
     } catch (err: any) {
       showToast('Failed to confirm selection', 'error', apiErrorMessage(err));
     }
