@@ -42,6 +42,7 @@ export type ScrapeFailureReason =
   | 'site_maintenance'
   | 'auto_map_rejected'
   | 'browser_scraper_failed'
+  | 'proxy_failed'
   | 'no_price_found';
 
 export type ReviewReason = 'no_consensus' | 'ai_correction' | 'oos_guardrail' | 'manual_rescan' | 'first_scan' | 'missing_currency';

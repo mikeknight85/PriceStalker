@@ -11,4 +11,4 @@
  * URL, and `http://user:pass@host:port` is the normal shape of it.
  */
 export const scrubUrlCredentials = (value: string): string =>
-  value.replace(/(https?:\/\/)([^:]+):([^@]+)(@[^\s/?#]+)/gi, '$1[REDACTED]:[REDACTED]$4');
+  value.replace(/((?:https?|socks[45]h?):\/\/)([^:]+):([^@]+)(@[^\s/?#]+)/gi, '$1[REDACTED]:[REDACTED]$4');

@@ -178,6 +178,15 @@ export class SystemSettingsService {
     if (key === DEFAULT_REFRESH_INTERVAL_SETTING_KEY) {
       return String(normaliseDefaultRefreshInterval(value) ?? FALLBACK_REFRESH_INTERVAL_SECONDS);
     }
+    if (
+      key === 'remote_scraper_url' ||
+      key === 'scraper_proxy' ||
+      key === 'remote_scraper_proxy' ||
+      key === 'searxng_url'
+    ) {
+      if (value === null || value === undefined) return '';
+      return String(value).trim();
+    }
     if (key === 'searxng_engines') {
       if (value === null || value === undefined) return '';
       return String(value)

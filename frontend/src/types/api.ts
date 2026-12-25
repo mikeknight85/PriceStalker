@@ -374,6 +374,25 @@ export interface UrlCanonicalRule {
   description?: string;
 }
 
+export interface TestProxyResponse {
+  ok: boolean;
+  stage: 'config' | 'tcp' | 'connect' | 'auth' | 'remote';
+  latencyMs: number;
+  statusCode?: number;
+  code?: string;
+  error?: string;
+}
+
+export interface TestRemoteScraperResponse {
+  ok: boolean;
+  latencyMs: number;
+  pool?: {
+    activeSessions: number;
+    maxSessions?: number;
+  };
+  error?: string;
+}
+
 export interface TestCanonicalRuleResponse {
   originalUrl: string;
   canonicalUrl: string;

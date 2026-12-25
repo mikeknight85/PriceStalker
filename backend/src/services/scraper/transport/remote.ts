@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import axios from 'axios';
 import { logger } from '../../../utils/system/logger';
-import { PageNotAvailableError } from './errors';
+import { PageNotAvailableError, ProxyError } from './errors';
+import { recordProxyFailure, recordProxySuccess } from './proxyCircuitBreaker';
 
 /**
  * Budget assumed when a caller sends no `timeout`.
@@ -69,7 +70,8 @@ export async function fetchRemoteHtml(url: string, remoteScraperUrl: string, opt
         logger.debug(`${logPrefix} | Requesting | ${url} (via ${remoteScraperUrl})`, 'Scraper');
       }
 
-      const endpoint = remoteScraperUrl.endsWith('/scrape') ? remoteScraperUrl : `${remoteScraperUrl}/scrape`;
+      const normalizedBase = remoteScraperUrl.trim().replace(/\/+$/, '');
+      const endpoint = normalizedBase.endsWith('/scrape') ? normalizedBase : `${normalizedBase}/scrape`;
       
       const payload = {
         url,
@@ -97,6 +99,10 @@ export async function fetchRemoteHtml(url: string, remoteScraperUrl: string, opt
         latency
       });
 
+      if (options.useProxy && options.proxyUrl) {
+        recordProxySuccess(options.proxyUrl);
+      }
+
       return response.data.html || '';
 
     } catch (error: any) {
@@ -106,7 +112,15 @@ export async function fetchRemoteHtml(url: string, remoteScraperUrl: string, opt
       }
 
       const status = error.response?.status;
+      const errorCode = error.response?.data?.code;
       const msg = error.response?.data?.error || error.message;
+
+      if (typeof errorCode === 'string' && errorCode.startsWith('PROXY_')) {
+        if (options.useProxy && options.proxyUrl) {
+          recordProxyFailure(options.proxyUrl);
+        }
+        throw new ProxyError(msg, errorCode);
+      }
 
       // The scraper service itself never responds 404/410 (it maps page
       // failures to 500/503), so this status means the configured Remote

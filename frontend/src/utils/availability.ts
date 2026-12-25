@@ -17,6 +17,7 @@ const DESCRIPTIONS: Record<string, string> = {
   site_timeout: 'The retailer did not respond in time',
   dns_failure: "The retailer's domain could not be resolved",
   connection_failure: 'The connection to the retailer failed',
+  proxy_failure: 'The configured scraper proxy did not respond in time',
   remote_scraper_failure: 'The browser scraper could not fetch the page',
   bot_or_challenge: 'The retailer served a bot check instead of the product page',
   site_maintenance: "The retailer's website is temporarily down or under maintenance",

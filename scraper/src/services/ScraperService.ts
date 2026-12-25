@@ -8,6 +8,7 @@ import { buildChallengePattern, isCloudflareTurnstileWall, looksLikeChallenge } 
 import { cfClearanceJar, normalizeAcceptLanguage } from '../utils/clearanceJar.js';
 import { allocateScrapeBudget, createBudgetClock, CHALLENGE_POLL_INTERVAL_MS } from '../utils/budget.js';
 import { waitForChallengeToClear } from '../utils/challengeWait.js';
+import { isProxyOrTimeoutError, probeProxyTunnel, ProxyTunnelError } from '../utils/proxyProbe.js';
 
 async function readPageContent(
   page: ScraperPage,
@@ -355,7 +356,19 @@ export class ScraperService {
 
     } catch (error) {
       if (!abortSignal?.aborted) {
-        log(`Scrape Internal Error: ${errorMessage(error)}`, 'ERROR', {
+        const errMsg = errorMessage(error);
+        if (options.proxyUrl && isProxyOrTimeoutError(errMsg)) {
+          // Probe a neutral canary target rather than the failing retailer's
+          // host so a slow/unreachable retailer isn't misattributed as a
+          // stalled proxy.
+          const probe = await probeProxyTunnel(options.proxyUrl, 'example.com', 443, 3000);
+          if (!probe.ok) {
+            const proxyErrMsg = `${probe.error || 'Proxy tunnel check failed'} (during: ${errMsg})`;
+            log(`Proxy Tunnel Error: ${proxyErrMsg}`, 'ERROR', context);
+            throw new ProxyTunnelError(proxyErrMsg, probe.code ?? 'PROXY_TIMEOUT', probe.stage);
+          }
+        }
+        log(`Scrape Internal Error: ${errMsg}`, 'ERROR', {
           ...context,
           metadata: { stack: error instanceof Error ? error.stack : undefined },
         });
