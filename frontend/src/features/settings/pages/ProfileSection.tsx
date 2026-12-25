@@ -3,6 +3,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { ProfileService } from '../services/ProfileService';
 import { UserProfile } from '../../../types/api';
 import { useToast } from '../../../context/ToastContext';
+import { apiErrorMessage } from '../../../api/error';
 import { useAuth } from '../../auth';
 import LoadingSpinner from '../../../components/LoadingSpinner';
 import { queryClient } from '../../../api/queryClient';
@@ -36,8 +37,8 @@ export default function ProfileSection() {
       });
       updateUser({ name: res.name, currency: res.currency, locale: res.locale });
       showToast('Profile updated', 'success');
-    } catch {
-      showToast('Failed to update profile', 'error');
+    } catch (err) {
+      showToast('Failed to update profile', 'error', apiErrorMessage(err));
     }
   };
   if (profileResult.isLoading) return <LoadingSpinner centered />;

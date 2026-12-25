@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { ProfileService } from '../services/ProfileService';
 import { useToast } from '../../../context/ToastContext';
+import { apiErrorMessage } from '../../../api/error';
 import LoadingSpinner from '../../../components/LoadingSpinner';
 import NotificationChannelCard from '../components/NotificationChannelCard';
 import SecretField from '../components/SecretField';
@@ -230,9 +231,9 @@ export default function NotificationChannelsSection() {
       setSavedSettings(initial);
       setSecretFlags(notificationSecretFlags(s));
       setStoredWebhookPlainText(typeof s.webhook_sends_plain_text === 'boolean' ? s.webhook_sends_plain_text : undefined);
-    } catch { 
-      showToast('Failed to load notification settings', 'error'); 
-    } finally { 
+    } catch (err) {
+      showToast('Failed to load notification settings', 'error', apiErrorMessage(err));
+    } finally {
       setIsLoading(false); 
     }
   };
@@ -266,9 +267,9 @@ export default function NotificationChannelsSection() {
         typeof updated?.webhook_sends_plain_text === 'boolean' ? updated.webhook_sends_plain_text : undefined
       );
       showToast('Notification settings saved', 'success');
-    } catch { 
-      showToast('Save failed', 'error'); 
-    } finally { 
+    } catch (err) {
+      showToast('Failed to save notification settings', 'error', apiErrorMessage(err));
+    } finally {
       setIsSaving(false); 
     }
   };
@@ -285,10 +286,10 @@ export default function NotificationChannelsSection() {
       else if (type === 'apprise') await ProfileService.testApprise();
       else if (type === 'webhook') await ProfileService.testWebhook();
       else if (type === 'email') await ProfileService.testEmail();
-      showToast('Test notification sent!', 'success');
-    } catch { 
-      showToast('Test failed', 'error'); 
-    } finally { 
+      showToast(`Test notification sent (${type})`, 'success');
+    } catch (err) {
+      showToast(`Test failed (${type})`, 'error', apiErrorMessage(err));
+    } finally {
       setIsTesting(null); 
     }
   };

@@ -3,6 +3,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { ProfileService } from '../services/ProfileService';
 import { UserProfile } from '../../../types/api';
 import { useToast } from '../../../context/ToastContext';
+import { apiErrorMessage } from '../../../api/error';
 import LoadingSpinner from '../../../components/LoadingSpinner';
 import { queryClient } from '../../../api/queryClient';
 import { productDefaultsQuery, profileQuery, queryKeys } from '../../../api/queries';
@@ -76,8 +77,8 @@ export default function TrackingSection() {
         default_refresh_interval: preference === FOLLOW_INSTANCE_DEFAULT ? null : Number(preference),
       });
       showToast('Default check interval updated', 'success');
-    } catch {
-      showToast('Failed to update the default check interval', 'error');
+    } catch (err) {
+      showToast('Failed to update the default check interval', 'error', apiErrorMessage(err));
     }
   };
 

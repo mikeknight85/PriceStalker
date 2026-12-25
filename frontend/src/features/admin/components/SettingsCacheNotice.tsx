@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { AdminSystemService } from '../services/AdminSystemService';
 import { useToast } from '../../../context/ToastContext';
+import { apiErrorMessage } from '../../../api/error';
 import Icon from '../../../components/Icon';
 
 /**
@@ -27,8 +28,8 @@ export default function SettingsCacheNotice({ compact = false }: { compact?: boo
       await AdminSystemService.executeCommand('clear-settings-cache');
       setCleared(true);
       showToast('Extraction rules are now live', 'success');
-    } catch {
-      showToast('Could not refresh the settings cache', 'error');
+    } catch (err) {
+      showToast('Could not refresh the settings cache', 'error', apiErrorMessage(err));
     } finally {
       setIsClearing(false);
     }

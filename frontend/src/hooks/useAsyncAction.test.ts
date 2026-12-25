@@ -55,6 +55,6 @@ describe('useAsyncAction', () => {
     });
 
     expect(result).toBeUndefined();
-    expect(mockShowToast).toHaveBeenCalledWith('Failed to refresh price', 'error');
+    expect(mockShowToast).toHaveBeenCalledWith('Failed to refresh price', 'error', 'Network error');
   });
 });

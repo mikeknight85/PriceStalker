@@ -53,7 +53,7 @@ export default function ScrapeValidationHub({
             <strong style={{ fontSize: '1rem' }}>Test Results</strong>
             <button 
               className="btn btn-secondary btn-sm" 
-              onClick={() => showToast('Test details logged to session activity', 'info', testResult)}
+              onClick={() => showToast('Test result payload ready', 'info', testResult)}
             >
               Log Details
             </button>

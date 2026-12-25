@@ -159,7 +159,7 @@ const Dashboard: React.FC = () => {
         onClose={() => setProductToDelete(null)}
         onConfirm={() => {
           if (productToDelete) {
-            return handleDeleteProduct(productToDelete.id);
+            return handleDeleteProduct(productToDelete.id, productToDelete.name);
           }
         }}
         isLoading={isRefreshingProduct}
