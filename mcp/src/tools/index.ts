@@ -14,6 +14,13 @@ export function registerTools(server: McpServer, client: PriceStalkerApiClient) 
     'get_system_health',
     'Get system health metrics including database connection status and application version',
     {},
+    {
+      title: 'Get System Health',
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false
+    },
     async () => {
       try {
         const [dbHealth, version] = await Promise.all([
@@ -45,10 +52,17 @@ export function registerTools(server: McpServer, client: PriceStalkerApiClient) 
     'query_system_logs',
     'Query and filter PriceStalker system logs for errors, scraper traces, and activity (capped and redacted)',
     {
-      level: z.enum(['info', 'warn', 'error']).optional().describe('Filter by log level'),
+      level: z.string().transform(v => v.trim().toLowerCase()).pipe(z.enum(['info', 'warn', 'error', 'debug'])).optional().describe('Filter by log level (case-insensitive: info, warn, error, debug)'),
       context: z.string().optional().describe('Filter by log context (e.g. Scraper, Products, Admin, System)'),
       search: z.string().optional().describe('Free text search query within log messages'),
       limit: z.number().optional().describe('Number of logs to retrieve (capped at 50, default: 30)')
+    },
+    {
+      title: 'Query System Logs',
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false
     },
     async ({ level, context, search, limit }) => {
       try {
@@ -80,6 +94,13 @@ export function registerTools(server: McpServer, client: PriceStalkerApiClient) 
     'list_items',
     'List all tracked items with their best prices and store listings',
     {},
+    {
+      title: 'List Tracked Items',
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false
+    },
     async () => {
       try {
         const items = await client.getItems();
@@ -104,6 +125,13 @@ export function registerTools(server: McpServer, client: PriceStalkerApiClient) 
     'Get full details for a tracked product or store listing by its ID',
     {
       id: z.number().describe('Product or store listing ID')
+    },
+    {
+      title: 'Get Item Details',
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false
     },
     async ({ id }) => {
       try {
@@ -130,6 +158,13 @@ export function registerTools(server: McpServer, client: PriceStalkerApiClient) 
     {
       query: z.string().describe('Search query string')
     },
+    {
+      title: 'Search Items',
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: true
+    },
     async ({ query }) => {
       try {
         const results = await client.searchItems(query);
@@ -155,6 +190,13 @@ export function registerTools(server: McpServer, client: PriceStalkerApiClient) 
     {
       productId: z.number().describe('Product ID'),
       days: z.number().optional().describe('Number of days of history (optional)')
+    },
+    {
+      title: 'Get Price History',
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false
     },
     async ({ productId, days }) => {
       try {
@@ -187,6 +229,13 @@ export function registerTools(server: McpServer, client: PriceStalkerApiClient) 
     'Fetch the scraping selector configuration and DSL rules for a retailer domain',
     {
       domain: z.string().describe('The retailer domain (e.g. bestbuy.com, amazon.com)')
+    },
+    {
+      title: 'Get Retailer Config',
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false
     },
     async ({ domain }) => {
       try {
@@ -221,6 +270,13 @@ export function registerTools(server: McpServer, client: PriceStalkerApiClient) 
     {
       productId: z.number().describe('Product ID to refresh')
     },
+    {
+      title: 'Refresh Product Price',
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: false,
+      openWorldHint: true
+    },
     async ({ productId }) => {
       try {
         const result = await client.refreshProductPrice(productId);
@@ -244,6 +300,13 @@ export function registerTools(server: McpServer, client: PriceStalkerApiClient) 
     'flush_system_caches',
     'Invalidate all PriceStalker internal caches: retailer configs, regional mappings, system settings (requires admin:system scope)',
     {},
+    {
+      title: 'Flush System Caches',
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false
+    },
     async () => {
       try {
         const result = await client.clearCaches();
@@ -265,21 +328,35 @@ export function registerTools(server: McpServer, client: PriceStalkerApiClient) 
   // 10. debug_extract
   server.tool(
     'debug_extract',
-    'Run live debug extraction against a product URL to test selectors, discover candidate prices, and inspect scraper results (requires mcp:extract scope and debug page enabled in Admin)',
+    'Run live debug extraction against a product URL to test selectors, discover candidate prices/images, inspect HTTP image probes, and view challenge/extraction traces (requires mcp:extract scope and debug page enabled in Admin). Set return_html=true only when DOM inspection is needed; by default it strips scripts/styles/SVGs (preserving JSON-LD) and breaks tags onto lines. If strip_noise=false, raw HTML may be minified on a single long line.',
     {
       url: z.string().url().describe('The product URL to test and extract'),
-      mode: z.enum(['standard', 'bypass']).optional().describe('Extraction mode: "standard" uses full scraper with voting; "bypass" uses raw HTTP fetch'),
+      mode: z.string().transform(v => v.trim().toLowerCase()).pipe(z.enum(['standard', 'bypass'])).optional().describe('Extraction mode (case-insensitive): "standard" uses full scraper with voting; "bypass" uses raw HTTP fetch'),
       use_ai: z.boolean().optional().describe('Attempt AI extraction if standard rules fail'),
-      force_ai: z.boolean().optional().describe('Force AI visual extraction regardless of selector matches')
+      force_ai: z.boolean().optional().describe('Force AI visual extraction regardless of selector matches'),
+      return_html: z.boolean().optional().describe('Include formatted HTML in the response (default false). Keeps JSON-LD and breaks minified tags onto lines.'),
+      strip_noise: z.boolean().optional().describe('When return_html=true, strip <script>/<style>/<svg>/<noscript> (preserving application/ld+json) and format lines (default true).'),
+      html_max_chars: z.number().int().min(0).optional().describe('Max characters of HTML to return when return_html=true (default 100000; 0 for untruncated).'),
+      config: z.record(z.unknown()).optional().describe('Optional in-memory RetailerConfig override for this single diagnostic run (replaces the stored config for this run; not persisted to DB).')
     },
-    async ({ url, mode, use_ai, force_ai }) => {
+    {
+      title: 'Debug Extract',
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: false,
+      openWorldHint: true
+    },
+    async ({ url, mode, use_ai, force_ai, return_html, strip_noise, html_max_chars, config }) => {
       try {
         const result = await client.debugExtract({
           url,
           mode,
           use_ai,
           force_ai,
-          returnHtml: false
+          returnHtml: return_html ?? false,
+          stripNoise: strip_noise,
+          htmlMaxChars: html_max_chars,
+          config
         });
         return {
           content: [{

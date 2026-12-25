@@ -18,6 +18,7 @@ import { handleRetailerMaintenance, handleAutoMapping, handleHeuristicAutoMappin
 import { retailerMutationRepository } from '../../domain/retailer/repositories/retailer-mutation.repository';
 import { configCache } from '../../../utils/cache';
 import { classifyTransportError } from '../../../types/availability';
+import { summarizeAppliedConfig } from '../debug-helpers';
 
 /**
  * High-level scraper entry point.
@@ -291,6 +292,7 @@ export async function scrapeProductWithVoting(
 
     result.html = html;
     result.extractionSteps = extractionSteps;
+    result.appliedConfig = summarizeAppliedConfig(domainConfig);
 
     const isOosOrPreOrderSuccess = !result.price && 
       (result.stockStatus === 'out_of_stock' || result.stockStatus === 'pre_order' || result.stockStatus === 'not_available');

@@ -40,8 +40,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 
 - False-positive bot challenge detection on full-size loaded product pages that embed Imperva/Incapsula resource scripts (`_Incapsula_Resource`) or Product/Offer JSON-LD structured data (#345). Size-gating `_Incapsula_Resource` and skipping challenge waits when Product/Offer JSON-LD is already present avoids ~24s of wasted auto-resolve retries and misleading `Unresolved challenge wall returned` warnings.
+- Case-sensitive lookups in `query_system_logs` (`level` and `context`) and `get_retailer_config` (`domain`) that caused MCP log/retailer queries to return empty results when casing differed from stored values.
 
 ### Added
+
+- Enhanced MCP `debug_extract` diagnostics: 90s per-request timeout, SSRF-safe `HEAD`/`Range` `imageDiagnostics` probes, structured `upstreamStatus`/`challengeProvider`/`extractionSteps` (including `bypass` mode failures), `appliedConfig` summary, `htmlLength`, optional in-memory `config` override, opt-in `return_html` (noise-stripped and line-broken by default), and standard MCP `ToolAnnotations` on all 10 tools.
 
 - Documentation highlighting PriceStalker's architecture, lightweight HTTP extraction engine, on-demand browser offloading, and low-resource homelab footprint in `README.md` and user guides.
 

@@ -103,16 +103,17 @@ If your PriceStalker instance sits behind an access proxy:
 ## Capabilities (v1 Scope)
 
 ### Tools (10)
+All tools declare standard MCP `ToolAnnotations` (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`).
 - `get_system_health`: Inspect database connection status and application version.
-- `query_system_logs`: Query and filter system logs with server-side limit capping and email/credential redaction.
+- `query_system_logs`: Query and filter system logs (case-insensitive `level`/`context`/`search`) with server-side limit capping and email/credential redaction.
 - `list_items`: List tracked items with their best current prices and store counts.
 - `get_item`: Retrieve details for a specific tracked product or store listing.
 - `search_items`: Perform a name-based product search via SearXNG.
 - `get_price_history`: Retrieve recorded price and stock history time series for a product.
-- `get_retailer_config`: Fetch scraping selector rules and configuration flags for a retailer domain.
+- `get_retailer_config`: Fetch scraping selector rules and configuration flags for a retailer domain (case-insensitive, strips leading `www.`).
 - `refresh_product_price`: Trigger an immediate live price re-scrape for an existing product.
 - `flush_system_caches`: Invalidate all in-memory system, retailer, and regional caches.
-- `debug_extract`: Run live debug extraction against a product URL to test selectors, discover candidate prices, and inspect scraper results (requires `mcp:extract` scope and debug page enabled in Admin).
+- `debug_extract`: Run live debug extraction (90s timeout) against a product URL with candidate prices/images, SSRF-safe `imageDiagnostics` HTTP probes, structured `upstreamStatus`/`challengeProvider`/`extractionSteps`, `appliedConfig`, `htmlLength`, optional in-memory `config` override, and opt-in `return_html` (noise-stripped & line-broken by default). Requires `mcp:extract` scope and debug page enabled in Admin.
 
 ### Resources (3)
 - `pricestalker://retailers/{domain}`: Active selector configuration for a store domain.

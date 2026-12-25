@@ -144,7 +144,7 @@ describe('PriceStalkerApiClient', () => {
     const mockConfig = { domain: 'amazon.com', name_selectors: ['#title'] };
     mockAxiosInstance.get.mockResolvedValueOnce({ data: mockConfig });
 
-    const res = await client.getRetailerByDomain('amazon.com');
+    const res = await client.getRetailerByDomain('WWW.Amazon.com ');
     expect(mockAxiosInstance.get).toHaveBeenCalledWith('/api/admin/retailers/domain/amazon.com');
     expect(res).toEqual(mockConfig);
   });
@@ -158,13 +158,13 @@ describe('PriceStalkerApiClient', () => {
     expect(res).toBeNull();
   });
 
-  it('getLogs queries /api/admin/logs with filter params', async () => {
+  it('getLogs queries /api/admin/logs with uppercased level filter', async () => {
     const mockLogs = { logs: [], total: 0, page: 1, limit: 30 };
     mockAxiosInstance.get.mockResolvedValueOnce({ data: mockLogs });
 
     const res = await client.getLogs({ level: 'error', limit: 20 });
     expect(mockAxiosInstance.get).toHaveBeenCalledWith('/api/admin/logs', {
-      params: { level: 'error', limit: 20 }
+      params: { level: 'ERROR', limit: 20 }
     });
     expect(res).toEqual(mockLogs);
   });
@@ -195,11 +195,15 @@ describe('PriceStalkerApiClient', () => {
       use_ai: true
     });
 
-    expect(mockAxiosInstance.post).toHaveBeenCalledWith('/api/admin/debug/extract', {
-      url: 'https://store.example/item',
-      mode: 'standard',
-      use_ai: true
-    });
+    expect(mockAxiosInstance.post).toHaveBeenCalledWith(
+      '/api/admin/debug/extract',
+      {
+        url: 'https://store.example/item',
+        mode: 'standard',
+        use_ai: true
+      },
+      { timeout: 90000 }
+    );
     expect(res).toEqual(mockResult);
   });
 
@@ -449,6 +453,35 @@ describe('PriceStalkerApiClient', () => {
       expect(logSpy).not.toHaveBeenCalled();
       expect(errSpy).toHaveBeenCalledTimes(1);
       expect(String(errSpy.mock.calls[0][0])).not.toContain('leaky-val');
+    });
+  });
+
+  describe('debugExtract', () => {
+    it('overrides request timeout to at least 90000ms and forwards diagnostic options', async () => {
+      mockAxiosInstance.post.mockResolvedValueOnce({
+        data: { success: true, price: 49.95, upstreamStatus: 200 }
+      });
+
+      const res = await client.debugExtract({
+        url: 'https://example.com/item',
+        mode: 'standard',
+        returnHtml: true,
+        stripNoise: true,
+        htmlMaxChars: 50000
+      });
+
+      expect(mockAxiosInstance.post).toHaveBeenCalledWith(
+        '/api/admin/debug/extract',
+        {
+          url: 'https://example.com/item',
+          mode: 'standard',
+          returnHtml: true,
+          stripNoise: true,
+          htmlMaxChars: 50000
+        },
+        { timeout: 90000 }
+      );
+      expect(res.success).toBe(true);
     });
   });
 });

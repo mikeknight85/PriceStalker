@@ -15,7 +15,7 @@ export const retailerQueryRepository = {
   getByDomain: async (domain: string, client?: any): Promise<RetailerConfig | null> => {
     const executor = client || pool;
     const result = await executor.query(
-      'SELECT * FROM retailer_configs WHERE domain = $1 AND active = true',
+      'SELECT * FROM retailer_configs WHERE LOWER(domain) = LOWER($1) AND active = true',
       [domain]
     );
     return result.rows[0] || null;
