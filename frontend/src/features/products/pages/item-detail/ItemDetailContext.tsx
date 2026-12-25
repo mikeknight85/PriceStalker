@@ -5,7 +5,8 @@ import { itemDetailQuery, itemPriceHistoryQuery, queryKeys } from '../../../../a
 import { queryClient } from '../../../../api/queryClient';
 import { useAuth } from '../../../auth';
 import { ProductService } from '../../services/ProductService';
-import { useToast } from '../../../../context/ToastContext';
+import { useToast, truncateToastLabel } from '../../../../context/ToastContext';
+import { apiErrorMessage } from '../../../../api/error';
 import { ItemWithListings } from '../../../../types/api';
 
 interface ItemDetailContextValue {
@@ -73,35 +74,53 @@ export const ItemDetailProvider: React.FC<{ itemId: number; children: React.Reac
     void queryClient.invalidateQueries({ queryKey: queryKeys.products.itemStockHistory(itemId) });
   };
 
+  const listingLabel = (productId: number) => {
+    const listing = item?.listings?.find(l => l.id === productId);
+    return listing?.retailer_name ? truncateToastLabel(listing.retailer_name, 30) : null;
+  };
+
   const handleRefreshListing = async (productId: number) => {
+    const store = listingLabel(productId);
     try {
       await ProductService.refreshPrice(productId);
-      showToast('Store price checked successfully.', 'success');
+      showToast(store ? `${store} price checked` : 'Store price checked', 'success');
       invalidateAll();
-    } catch (err: any) {
-      showToast(err?.response?.data?.error || 'Failed to refresh price', 'error');
+    } catch (err: unknown) {
+      showToast(store ? `Failed to refresh ${store}` : 'Failed to refresh price', 'error', apiErrorMessage(err));
     }
   };
 
   const handleRefreshAll = async () => {
     if (!item?.listings?.length) return;
-    try {
-      await Promise.allSettled(item.listings.map(l => ProductService.refreshPrice(l.id)));
-      showToast('All stores refreshed.', 'success');
-      invalidateAll();
-    } catch (err: any) {
-      showToast('Finished checking stores.', 'info');
-      invalidateAll();
+    const total = item.listings.length;
+    const results = await Promise.allSettled(item.listings.map(l => ProductService.refreshPrice(l.id)));
+    const failed = results
+      .map((res, idx) => ({ res, listing: item.listings[idx] }))
+      .filter((entry): entry is { res: PromiseRejectedResult; listing: typeof item.listings[number] } => entry.res.status === 'rejected');
+
+    if (failed.length === 0) {
+      showToast(`All ${total} stores refreshed`, 'success');
+    } else {
+      const details = failed
+        .map(({ listing, res }) => `${listing.retailer_name || `Store #${listing.id}`}: ${apiErrorMessage(res.reason)}`)
+        .join('\n');
+      if (failed.length === total) {
+        showToast(`Failed to refresh all ${total} stores`, 'error', details);
+      } else {
+        showToast(`${total - failed.length} of ${total} stores refreshed`, 'info', details);
+      }
     }
+    invalidateAll();
   };
 
   const handleDetachListing = async (productId: number) => {
+    const store = listingLabel(productId);
     try {
       await ProductService.detachFromItem(productId);
-      showToast('Separated store into its own product.', 'success');
+      showToast(store ? `Separated ${store} into its own product` : 'Separated store into its own product', 'success');
       invalidateAll();
-    } catch (err: any) {
-      showToast(err?.response?.data?.error || 'Could not separate store.', 'error');
+    } catch (err: unknown) {
+      showToast(store ? `Could not separate ${store}` : 'Could not separate store', 'error', apiErrorMessage(err));
     }
   };
 
@@ -111,10 +130,11 @@ export const ItemDetailProvider: React.FC<{ itemId: number; children: React.Reac
 
   const handleConfirmDeleteListing = async () => {
     if (!listingToDelete) return;
+    const store = listingLabel(listingToDelete);
     const isLastListing = (item?.listings?.length ?? 0) <= 1;
     try {
       await ProductService.delete(listingToDelete);
-      showToast('Store removed from tracking.', 'success');
+      showToast(store ? `Removed ${store} from tracking` : 'Store removed from tracking', 'success');
       setListingToDelete(null);
       if (isLastListing) {
         void queryClient.invalidateQueries({ queryKey: queryKeys.products.items });
@@ -123,8 +143,8 @@ export const ItemDetailProvider: React.FC<{ itemId: number; children: React.Reac
       } else {
         invalidateAll();
       }
-    } catch (err: any) {
-      showToast(err?.response?.data?.error || 'Failed to delete store.', 'error');
+    } catch (err: unknown) {
+      showToast(store ? `Failed to delete ${store}` : 'Failed to delete store', 'error', apiErrorMessage(err));
     }
   };
 
@@ -133,34 +153,50 @@ export const ItemDetailProvider: React.FC<{ itemId: number; children: React.Reac
       const result = await ProductService.mergeItems(itemId, sourceItemId);
       if (result.discardedAlertSettings) {
         showToast(
-          `Merged ${result.movedCount} store(s). Alert settings on the merged product were replaced by this product's settings.`,
-          'info'
+          `Merged ${result.movedCount} store(s). Alert settings replaced.`,
+          'info',
+          "Alert settings on the merged product were replaced by this product's settings."
         );
       } else {
         showToast(`Merged ${result.movedCount} store(s) into this product.`, 'success');
       }
       invalidateAll();
-    } catch (err: any) {
-      showToast(err?.response?.data?.error || 'Failed to merge products.', 'error');
+    } catch (err: unknown) {
+      showToast('Failed to merge products.', 'error', apiErrorMessage(err));
     }
   };
 
   const handleSaveName = async (name: string) => {
-    await ProductService.updateItem(itemId, { name });
-    showToast('Product name updated.', 'success');
-    invalidateAll();
+    try {
+      await ProductService.updateItem(itemId, { name });
+      showToast('Product name updated.', 'success');
+      invalidateAll();
+    } catch (err: unknown) {
+      showToast('Failed to update product name.', 'error', apiErrorMessage(err));
+      throw err;
+    }
   };
 
   const handleSaveImage = async (imageUrl: string | null) => {
-    await ProductService.updateItem(itemId, { image_url: imageUrl });
-    showToast('Product image updated.', 'success');
-    invalidateAll();
+    try {
+      await ProductService.updateItem(itemId, { image_url: imageUrl });
+      showToast('Product image updated.', 'success');
+      invalidateAll();
+    } catch (err: unknown) {
+      showToast('Failed to update product image.', 'error', apiErrorMessage(err));
+      throw err;
+    }
   };
 
   const handleSaveTags = async (tags: string[]) => {
-    await ProductService.updateItem(itemId, { category: tags.join(', ') });
-    showToast('Product tags updated.', 'success');
-    invalidateAll();
+    try {
+      await ProductService.updateItem(itemId, { category: tags.join(', ') });
+      showToast('Product tags updated.', 'success');
+      invalidateAll();
+    } catch (err: unknown) {
+      showToast('Failed to update product tags.', 'error', apiErrorMessage(err));
+      throw err;
+    }
   };
 
   const handleSaveNotifications = async (updates: {

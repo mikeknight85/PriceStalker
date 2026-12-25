@@ -203,11 +203,12 @@ export default function RetailerConfigEditor({
     draftAiImageSelectors,
   ]);
 
-  const handleSaveRetailer = () => runSaveRetailer(async () => {
+  const handleSaveRetailer = () => {
     if (!draftConfig?.domain) {
       showToast('Domain is required', 'error');
-      throw new Error('Domain is required');
+      return;
     }
+    return runSaveRetailer(async () => {
     
     let customObj = null;
     if (draftCustomSelectorsJson) {
@@ -240,13 +241,20 @@ export default function RetailerConfigEditor({
       }
     });
     onSave();
-  }, { onSuccessMessage: 'Retailer configuration saved', onErrorFallback: 'Failed to save configuration' });
+  }, {
+    onSuccessMessage: () => `Saved retailer config: ${draftConfig.domain}`,
+    onErrorFallback: `Failed to save ${draftConfig?.domain || 'retailer'} configuration`
+  });
+  };
 
   const handleDeleteRetailer = () => runDeleteRetailer(async () => {
     if (!draftConfig.id) return;
     await RetailerAdminService.deleteRetailer(draftConfig.id);
     onDelete(draftConfig.id);
-  }, { onSuccessMessage: 'Retailer configuration deleted', onErrorFallback: 'Failed to delete configuration' });
+  }, {
+    onSuccessMessage: () => `Deleted retailer config: ${draftConfig.domain}`,
+    onErrorFallback: `Failed to delete ${draftConfig?.domain || 'retailer'} configuration`
+  });
 
   const handleTestConfig = () => runTestConfig(async () => {
     if (!testUrl || !draftConfig) return;

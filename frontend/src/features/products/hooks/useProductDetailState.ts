@@ -3,6 +3,7 @@ import { useNavigate } from '@tanstack/react-router';
 import { ProductService } from '../services/ProductService';
 import { ProfileService } from '../../settings/services/ProfileService';
 import { useAsyncAction } from '../../../hooks/useAsyncAction';
+import { truncateToastLabel } from '../../../context/ToastContext';
 import { useProductActions } from './useProductActions';
 import { queryClient } from '../../../api/queryClient';
 import { priceHistoryQuery, productDetailQuery, profileQuery } from '../../../api/queries';
@@ -136,7 +137,11 @@ export function useProductDetailState(
     setProduct({ ...product, ...updated });
     setIsEditingName(false);
     if (onUpdated) onUpdated(productId, { name: editName });
-  }, { onSuccessMessage: () => `${editName.trim()} name updated`, onErrorFallback: 'Failed to update name' });
+  }, {
+    onSuccessMessage: () => `${truncateToastLabel(editName.trim())} name updated`,
+    onSuccessDetails: () => editName.trim().length > 40 ? editName.trim() : undefined,
+    onErrorFallback: 'Failed to update name'
+  });
 
   const handleSaveImage = () => runSave(async () => {
     if (!product) return;
@@ -145,7 +150,11 @@ export function useProductDetailState(
     setProduct({ ...product, ...updated });
     setIsEditingImage(false);
     if (onUpdated) onUpdated(productId, { image_url: editImageUrl });
-  }, { onSuccessMessage: () => product?.name ? `${product.name} image updated` : 'Image URL updated', onErrorFallback: 'Failed to update image' });
+  }, {
+    onSuccessMessage: () => product?.name ? `${truncateToastLabel(product.name)} image updated` : 'Image URL updated',
+    onSuccessDetails: () => product?.name && product.name.length > 40 ? product.name : undefined,
+    onErrorFallback: 'Failed to update image'
+  });
 
   const handleSaveTags = () => runSave(async () => {
     if (!product) return;
@@ -155,7 +164,11 @@ export function useProductDetailState(
     setProduct({ ...product, ...updated });
     setIsEditingTags(false);
     if (onUpdated) onUpdated(productId, { category: tagString });
-  }, { onSuccessMessage: () => product?.name ? `${product.name} tags updated` : 'Tags updated', onErrorFallback: 'Failed to update tags' });
+  }, {
+    onSuccessMessage: () => product?.name ? `${truncateToastLabel(product.name)} tags updated` : 'Tags updated',
+    onSuccessDetails: () => product?.name && product.name.length > 40 ? product.name : undefined,
+    onErrorFallback: 'Failed to update tags'
+  });
 
   const handleAddTag = (e?: React.KeyboardEvent | React.FocusEvent) => {
     if (e && 'key' in e && e.key !== 'Enter' && e.key !== ',') return;
@@ -188,7 +201,11 @@ export function useProductDetailState(
     syncProductCaches(updated);
     setProduct({ ...product, ...updated });
     if (onUpdated) onUpdated(productId, data);
-  }, { onSuccessMessage: () => product?.name ? `${product.name} settings updated` : 'Settings updated', onErrorFallback: 'Failed to update settings' });
+  }, {
+    onSuccessMessage: () => product?.name ? `${truncateToastLabel(product.name)} settings updated` : 'Settings updated',
+    onSuccessDetails: () => product?.name && product.name.length > 40 ? product.name : undefined,
+    onErrorFallback: 'Failed to update settings'
+  });
 
   const priceChange = useMemo(() => {
     if (!product || !product.current_price || !product.original_price) return null;
@@ -203,7 +220,11 @@ export function useProductDetailState(
     syncProductCaches(updated);
     setProduct({ ...product, ...updated });
     if (onUpdated) onUpdated(productId, { refresh_interval: newInterval });
-  }, { onSuccessMessage: () => product?.name ? `${product.name} check interval updated` : 'Check interval updated', onErrorFallback: 'Failed to update refresh interval' });
+  }, {
+    onSuccessMessage: () => product?.name ? `${truncateToastLabel(product.name)} check interval updated` : 'Check interval updated',
+    onSuccessDetails: () => product?.name && product.name.length > 40 ? product.name : undefined,
+    onErrorFallback: 'Failed to update refresh interval'
+  });
 
   const handleRangeChange = (days: number | undefined) => {
     const range = days ?? ALL_TIME;

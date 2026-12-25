@@ -9,11 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Toast notifications now pause their auto-dismiss timer when the browser tab is hidden or hovered, keep error toasts sticky until dismissed, truncate long product names, and provide an inline `Details` toggle for error messages and payloads.
+- Removed the session activity log from the notification bell drawer and `/notifications` so both focus on persisted Alerts and Alert History.
 - Migrated the remote browser scraper from `puppeteer` + `puppeteer-extra-plugin-stealth` to `patchright-core` + `@ghostery/adblocker-playwright`, defaulted `BROWSER_HEADLESS` to `false` (Xvfb), and stopped sending a spoofed system-default `User-Agent` override when no retailer-specific `user_agent` is configured so Chromium uses its native identity.
 - Added automatic per-session cold-origin warm-up in the browser scraper when a challenge or soft-block wall is encountered.
 
 ### Fixed
 
+- Fixed missing `'error'` toast types in password and user creation handlers, surfaced API error details across settings/admin/product actions, passed product names when deleting from the dashboard, reported partial failures when refreshing all stores on an item, and aligned Alert History styling with the rest of the app.
 - The log scrubber now redacts every notification credential, not just the ones
   whose field name happens to contain `password`, `token` or `secret`. It
   matched key names by substring, so `smtp_pass`, `pushover_user_key`,

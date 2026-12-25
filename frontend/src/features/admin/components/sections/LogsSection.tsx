@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, Fragment } from 'react';
 import { Link } from '@tanstack/react-router';
 import { AdminSystemService } from '../../services/AdminSystemService';
 import { useToast } from '../../../../context/ToastContext';
+import { apiErrorMessage } from '../../../../api/error';
 import ConfirmationModal from '../../../../components/ConfirmationModal';
 import type { SystemLog } from '../../../../types/api';
 import { useAuth } from '../../../auth';
@@ -48,8 +49,8 @@ export default function LogsSection({ onSearchRetailer }: LogsSectionProps) {
       setLogPage(page);
       setLogPages(res.pages);
       setAvailableContexts(res.contexts ?? []);
-    } catch {
-      showToast('Failed to load logs', 'error');
+    } catch (err) {
+      showToast('Failed to load logs', 'error', apiErrorMessage(err));
     } finally {
       setIsLogsLoading(false);
     }
@@ -68,12 +69,13 @@ export default function LogsSection({ onSearchRetailer }: LogsSectionProps) {
 
   const handleDeleteLogs = async () => {
     if (selectedLogIds.length === 0) return;
+    const count = selectedLogIds.length;
     try {
       await AdminSystemService.deleteLogs(selectedLogIds);
-      showToast('Logs deleted', 'success');
+      showToast(`${count} log(s) deleted`, 'success');
       setSelectedLogIds([]);
       fetchLogs(logPage);
-    } catch { showToast('Delete failed', 'error'); }
+    } catch (err) { showToast('Failed to delete logs', 'error', apiErrorMessage(err)); }
   };
 
   const handleClearLogs = async () => {
@@ -81,7 +83,7 @@ export default function LogsSection({ onSearchRetailer }: LogsSectionProps) {
       await AdminSystemService.clearLogs(logLevel || undefined, logContext || undefined);
       showToast('All logs purged', 'success');
       fetchLogs(1);
-    } catch { showToast('Purge failed', 'error'); }
+    } catch (err) { showToast('Failed to purge logs', 'error', apiErrorMessage(err)); }
   };
 
   return (

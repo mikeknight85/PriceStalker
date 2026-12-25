@@ -24,7 +24,7 @@ export default function SecuritySection() {
       showToast('Password updated', 'success'); 
       setCurrentPassword(''); setNewPassword(''); setConfirmPassword(''); 
     }
-    catch (err) { showToast(apiErrorMessage(err, 'Failed to update password')); }
+    catch (err) { showToast('Failed to update password', 'error', apiErrorMessage(err)); }
     finally { setIsSaving(false); }
   };
 

@@ -1,9 +1,10 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { NotificationService } from '../services/NotificationService';
 import { useAuth } from '../../auth';
 import { useToast } from '../../../context/ToastContext';
+import { apiErrorMessage } from '../../../api/error';
 import { formatPrice, formatRelativeDate } from '../../../utils/format';
 import LoadingSpinner from '../../../components/LoadingSpinner';
 import './NotificationDrawer.css';
@@ -17,8 +18,7 @@ const STOCK_EVENTS = ['back_in_stock', 'not_available', 'product_restored', 'sto
 
 const NotificationDrawer: React.FC = () => {
   const { user } = useAuth();
-  const { isDrawerOpen, setDrawerOpen, activityLog, clearActivityLog } = useToast();
-  const [activeTab, setActiveTab] = useState<'activity' | 'alerts'>('activity');
+  const { isDrawerOpen, setDrawerOpen, showToast } = useToast();
   const drawerRef = useRef<HTMLDivElement>(null);
   const recentQuery = useQuery({ ...recentNotificationsQuery(40), enabled: isDrawerOpen });
   const notifications = recentQuery.data?.notifications?.filter(n => !['session_activity', 'system_info'].includes(n.type)) ?? [];
@@ -42,14 +42,18 @@ const NotificationDrawer: React.FC = () => {
     try {
       await markAllRead.mutateAsync();
       window.dispatchEvent(new CustomEvent('notifications-cleared'));
-    } catch { /* the drawer remains usable; the next open can retry */ }
+    } catch (err) {
+      showToast('Failed to mark alerts as read', 'error', apiErrorMessage(err));
+    }
   };
 
   const handleMarkRead = async (id: number) => {
     try {
       await markRead.mutateAsync(id);
       window.dispatchEvent(new CustomEvent('notification-read', { detail: { id } }));
-    } catch { /* the notification remains unread until a successful retry */ }
+    } catch (err) {
+      showToast('Failed to mark alert as read', 'error', apiErrorMessage(err));
+    }
   };
 
   if (!isDrawerOpen) return null;
@@ -58,51 +62,12 @@ const NotificationDrawer: React.FC = () => {
     <div className="drawer-overlay">
       <div className="drawer-content" ref={drawerRef}>
         <div className="drawer-header">
-          <h2 className="drawer-title">Activity & Alerts</h2>
+          <h2 className="drawer-title">Alerts</h2>
           <button className="drawer-close" onClick={() => setDrawerOpen(false)}>&times;</button>
         </div>
 
-        <div className="drawer-tabs">
-          <button className={`drawer-tab ${activeTab === 'activity' ? 'active' : ''}`} onClick={() => setActiveTab('activity')}>
-            Activity
-          </button>
-          <button className={`drawer-tab ${activeTab === 'alerts' ? 'active' : ''}`} onClick={() => setActiveTab('alerts')}>
-            Alerts
-          </button>
-        </div>
-
         <div className="drawer-body">
-          {activeTab === 'activity' ? (
-            activityLog.length === 0 ? (
-              <div className="drawer-empty">
-                <div className="drawer-empty-icon"><Icon name="fileText" /></div>
-                <div style={{ fontWeight: 600 }}>No activity this session</div>
-              </div>
-            ) : (
-              activityLog.map(item => (
-                <div key={item.id} className="drawer-item no-link activity">
-                  <div className="drawer-item-inner">
-                    <div className={`drawer-icon drawer-icon-${item.type === 'info' ? 'session_activity' : (item.type === 'success' ? 'success' : 'system_error')}`}>
-                      {getNotificationIcon(
-                        item.type === 'info'
-                          ? 'session_activity'
-                          : item.type === 'success'
-                          ? 'success'
-                          : 'system_error'
-                      )}
-                    </div>
-                    <div className="drawer-item-content">
-                      <div className="drawer-item-title">{item.message}</div>
-                      <div className="drawer-item-meta">
-                        <span>{formatRelativeDate(item.timestamp.toISOString(), user?.locale)}</span>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              ))
-            )
-          ) : (
-            recentQuery.isError ? (
+          {recentQuery.isError ? (
               // Checked before the empty state: a failed request used to render
               // "No alerts yet", which reads as "nothing happened" rather than
               // "we could not ask" (issue #93).
@@ -165,16 +130,17 @@ const NotificationDrawer: React.FC = () => {
                   </div>
                 );
               })
-            )
           )}
         </div>
 
         <div className="drawer-footer">
-          {activeTab === 'activity' ? (
-            <button className="btn btn-secondary btn-sm" onClick={clearActivityLog}>Clear session</button>
-          ) : (
-            <button className="btn btn-secondary btn-sm" onClick={handleMarkAllRead}>Mark all read</button>
-          )}
+          <button
+            className="btn btn-secondary btn-sm"
+            onClick={handleMarkAllRead}
+            disabled={markAllRead.isPending || notifications.length === 0 || notifications.every(n => n.is_read)}
+          >
+            Mark all read
+          </button>
           <Link to="/notifications" className="btn btn-primary btn-sm" onClick={() => setDrawerOpen(false)}>History</Link>
         </div>
       </div>
