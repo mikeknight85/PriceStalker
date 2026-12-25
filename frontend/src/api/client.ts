@@ -43,9 +43,24 @@ function isAuthRequest(path: string): boolean {
   return path.includes('/auth/login') || path.includes('/auth/register');
 }
 
+function isOnAuthPage(): boolean {
+  return window.location.pathname.startsWith('/login') || window.location.pathname.startsWith('/register');
+}
+
+let redirectingToLogin = false;
+
+export function resetAuthRedirectForTesting(): void {
+  redirectingToLogin = false;
+}
+
 async function request<T>(method: string, path: string, body?: unknown, options: RequestOptions = {}): Promise<T> {
   const { params, headers, ...init } = options;
   const url = requestUrl(path, params);
+  if (isOnAuthPage()) {
+    redirectingToLogin = false;
+  } else if (redirectingToLogin && !isAuthRequest(path)) {
+    throw new ApiError('Session expired', 401, undefined, method, url);
+  }
   const started = performance.now();
   const token = localStorage.getItem('token');
   const response = await fetch(url, {
@@ -65,20 +80,23 @@ async function request<T>(method: string, path: string, body?: unknown, options:
   if (!response.ok) {
     const error = new ApiError(errorMessage(responseBody, response.status), response.status, responseBody, method, url);
     if (response.status === 401 && !isAuthRequest(path)) {
-      localStorage.removeItem('token');
-      localStorage.removeItem('user');
-      try {
-        ['dashboard_search_query', 'dashboard_active_tag', 'dashboard_pause_filter', 'dashboard_stock_filter', 'dashboard_sort_by', 'dashboard_sort_order', 'pricestalker.dashboard.view']
-          .forEach(k => localStorage.removeItem(k));
-      } catch {
-        /* storage cleanup is best-effort */
-      }
-      queryClient.clear();
-      const onAuthPage = window.location.pathname.startsWith('/login') || window.location.pathname.startsWith('/register');
-      if (!onAuthPage) {
-        logger.warn(`${message}: Unauthorized, logging out`, 'API');
-        const currentPath = window.location.pathname + window.location.search + window.location.hash;
-        window.location.href = `/login?redirect=${encodeURIComponent(currentPath)}`;
+      if (!redirectingToLogin) {
+        localStorage.removeItem('token');
+        localStorage.removeItem('user');
+        try {
+          ['dashboard_search_query', 'dashboard_active_tag', 'dashboard_pause_filter', 'dashboard_stock_filter', 'dashboard_sort_by', 'dashboard_sort_order', 'pricestalker.dashboard.view']
+            .forEach(k => localStorage.removeItem(k));
+        } catch {
+          /* storage cleanup is best-effort */
+        }
+        queryClient.clear();
+        // Re-check after await fetch(): client-side logout() may have navigated to /login while in flight
+        if (!isOnAuthPage()) {
+          redirectingToLogin = true;
+          logger.warn(`${message}: Unauthorized, logging out`, 'API');
+          const currentPath = window.location.pathname + window.location.search + window.location.hash;
+          window.location.href = `/login?redirect=${encodeURIComponent(currentPath)}`;
+        }
       }
     } else {
       logger.error(message, 'API', error);
