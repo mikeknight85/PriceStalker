@@ -337,11 +337,11 @@ export function registerTools(server: McpServer, client: PriceStalkerApiClient) 
       return_html: z.boolean().optional().describe('Include formatted HTML in the response (default false). Keeps JSON-LD and breaks minified tags onto lines.'),
       strip_noise: z.boolean().optional().describe('When return_html=true, strip <script>/<style>/<svg>/<noscript> (preserving application/ld+json) and format lines (default true).'),
       html_max_chars: z.number().int().min(0).optional().describe('Max characters of HTML to return when return_html=true (default 100000; 0 for untruncated).'),
-      config: z.record(z.unknown()).optional().describe('Optional in-memory RetailerConfig override for this single diagnostic run (not persisted to DB).')
+      config: z.record(z.unknown()).optional().describe('Optional in-memory RetailerConfig override for this single diagnostic run (replaces the stored config for this run; not persisted to DB).')
     },
     {
       title: 'Debug Extract',
-      readOnlyHint: true,
+      readOnlyHint: false,
       destructiveHint: false,
       idempotentHint: false,
       openWorldHint: true

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import axios from 'axios';
+import axios, { AxiosResponse } from 'axios';
 import * as urlSafety from '../../src/utils/system/url-safety';
 import {
   formatDebugHtml,
@@ -18,7 +18,7 @@ describe('debug-helpers', () => {
 
   describe('formatDebugHtml', () => {
     it('strips scripts/styles/svgs while preserving application/ld+json and breaking lines', () => {
-      const raw = '<html><head><style>body{color:red}</style><script src="/app.js"></script><script type="application/ld+json">{"price":"49.95"}</script></head><body><svg><path d="M0 0"/></svg><div class="price">$49.95</div></body></html>';
+      const raw = '<html><head><style>body{color:red}</style><script src="/app.js"></script><script type="application/ld+json; charset=utf-8">{"price":"49.95"}</script></head><body><svg><path d="M0 0"/></svg><div class="price">$49.95</div></body></html>';
       const formatted = formatDebugHtml(raw);
 
       expect(formatted.truncated).toBe(false);
@@ -44,16 +44,20 @@ describe('debug-helpers', () => {
   describe('probeDebugImages', () => {
     it('probes imageUrl and top candidates, detecting 404, text/html, and falling back to Range GET on 405', async () => {
       const ssrfSpy = vi.spyOn(urlSafety, 'assertUrlIsSafe').mockResolvedValue(undefined);
+      const makeResp = (status: number, headers: Record<string, string>): AxiosResponse => ({
+        data: { destroy: vi.fn() },
+        status,
+        statusText: String(status),
+        headers,
+        config: {} as AxiosResponse['config']
+      });
       mockedAxios.head
-        .mockResolvedValueOnce({ status: 404, headers: { 'content-type': 'text/html' } } as any)
-        .mockResolvedValueOnce({ status: 200, headers: { 'content-type': 'image/jpeg; charset=utf-8' } } as any)
-        .mockResolvedValueOnce({ status: 405, headers: {} } as any)
-        .mockResolvedValueOnce({ status: 200, headers: { 'content-type': 'text/html' } } as any);
+        .mockResolvedValueOnce(makeResp(404, { 'content-type': 'text/html' }))
+        .mockResolvedValueOnce(makeResp(200, { 'content-type': 'image/jpeg; charset=utf-8' }))
+        .mockResolvedValueOnce(makeResp(405, {}))
+        .mockResolvedValueOnce(makeResp(200, { 'content-type': 'text/html' }));
 
-      mockedAxios.get.mockResolvedValueOnce({
-        status: 206,
-        headers: { 'content-type': 'image/webp' }
-      } as any);
+      mockedAxios.get.mockResolvedValueOnce(makeResp(206, { 'content-type': 'image/webp' }));
 
       const results = await probeDebugImages(
         'https://example.com/broken.jpg',
@@ -92,11 +96,33 @@ describe('debug-helpers', () => {
       expect(mockedAxios.head).not.toHaveBeenCalled();
       expect(mockedAxios.get).not.toHaveBeenCalled();
     });
+
+    it('blocks redirects to private/internal targets on redirect hops', async () => {
+      const ssrfSpy = vi.spyOn(urlSafety, 'assertUrlIsSafe').mockImplementation(async (u: string) => {
+        if (u.includes('169.254.169.254')) {
+          throw new Error('Blocked internal redirect');
+        }
+      });
+      mockedAxios.head.mockResolvedValueOnce({
+        data: {},
+        status: 302,
+        statusText: 'Found',
+        headers: { location: 'http://169.254.169.254/latest/meta-data/' },
+        config: {} as AxiosResponse['config']
+      });
+
+      const results = await probeDebugImages('https://example.com/redirect.jpg', []);
+      expect(results).toHaveLength(1);
+      expect(results[0].ok).toBe(false);
+      expect(results[0].error).toContain('Blocked internal redirect');
+      ssrfSpy.mockRestore();
+    });
   });
 
   describe('extractChallengeDiagnostics', () => {
     it('extracts upstreamStatus and challengeProvider from extractionSteps and failureDetail', () => {
       const diag = extractChallengeDiagnostics({
+        failureReason: 'bot_challenge',
         failureDetail: 'DataDome Challenge (served as HTTP 403)',
         extractionSteps: [
           'Request | HTTP | Direct GET https://example.com',
@@ -107,6 +133,19 @@ describe('debug-helpers', () => {
       expect(diag).toEqual({
         upstreamStatus: 403,
         challengeProvider: 'DataDome Challenge'
+      });
+    });
+
+    it('does not misclassify plain HTTP 500 or timeout errors as a challengeProvider', () => {
+      const diag = extractChallengeDiagnostics({
+        failureReason: 'site_maintenance',
+        failureDetail: 'Request failed with status code 500',
+        status: 500
+      });
+
+      expect(diag).toEqual({
+        upstreamStatus: 500,
+        challengeProvider: null
       });
     });
 

@@ -62,9 +62,10 @@ router.post('/extract', asyncHandler(async (req: AuthRequest, res: Response) => 
   // lets asyncHandler answer 400 with the reason.
   await assertUrlIsSafe(url, { policy: 'block-all-private' });
 
-  let result: any = {};
+  let result: Record<string, any> = {};
   let bypassStatus: number | null = null;
   let bypassErrorBody = '';
+  let bypassFailed = false;
 
   if (mode === 'bypass') {
     const userAgent = await resolveUserAgent(config?.user_agent);
@@ -76,12 +77,12 @@ router.post('/extract', asyncHandler(async (req: AuthRequest, res: Response) => 
       bypassStatus = response.status;
       result = { html: response.data, name: null, price: null, imageUrl: null, url, stockStatus: 'unknown', aiStatus: null, priceCandidates: [], needsReview: false };
     } catch (e: any) {
+      bypassFailed = true;
       bypassStatus = typeof e?.response?.status === 'number' ? e.response.status : null;
       bypassErrorBody = typeof e?.response?.data === 'string' ? e.response.data : '';
       const diag = extractChallengeDiagnostics({
         status: bypassStatus,
-        body: bypassErrorBody,
-        failureDetail: e?.message
+        body: bypassErrorBody
       });
       const failureReason = diag.challengeProvider ? 'bot_challenge' : 'bypass_fetch_failed';
       const failureDetail = diag.challengeProvider
@@ -118,8 +119,8 @@ router.post('/extract', asyncHandler(async (req: AuthRequest, res: Response) => 
     result = await scrapeProductWithVoting(url, undefined, undefined, undefined, false, true, config, productId);
   }
 
-  // Run AI extraction if requested (fallback or forced)
-  const shouldRunAI = force_ai || (use_ai && (!result.price || !result.price.price));
+  // Run AI extraction if requested (fallback or forced), unless bypass fetch failed
+  const shouldRunAI = !bypassFailed && (force_ai || (use_ai && (!result.price || !result.price.price)));
   if (shouldRunAI) {
     const aiResult = await tryAIExtraction(url, result.html || '', req.userId || 0, undefined, !!force_ai);
 
@@ -146,19 +147,23 @@ router.post('/extract', asyncHandler(async (req: AuthRequest, res: Response) => 
   const challengeDiag = (result.upstreamStatus !== undefined || result.challengeProvider !== undefined)
     ? { upstreamStatus: result.upstreamStatus ?? null, challengeProvider: result.challengeProvider ?? null }
     : extractChallengeDiagnostics({
+        failureReason: result.failureReason,
         failureDetail: result.failureDetail,
         extractionSteps: result.extractionSteps,
         status: bypassStatus
       });
 
-  const userAgent = await resolveUserAgent(config?.user_agent);
-  const imageDiagnostics = await probeDebugImages(
-    result.imageUrl,
-    result.imageCandidates,
-    { userAgent }
+  const hasImageTargets = Boolean(
+    result.imageUrl || (Array.isArray(result.imageCandidates) && result.imageCandidates.length > 0)
   );
+  const probeUserAgent = typeof config?.user_agent === 'string'
+    ? config.user_agent
+    : (typeof settings.default_user_agent === 'string' ? settings.default_user_agent : undefined);
+  const imageDiagnostics = hasImageTargets
+    ? await probeDebugImages(result.imageUrl, result.imageCandidates, { userAgent: probeUserAgent })
+    : [];
 
-  const response: any = {
+  const response: Record<string, unknown> = {
     ...result,
     htmlLength,
     upstreamStatus: challengeDiag.upstreamStatus,

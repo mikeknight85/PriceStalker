@@ -60,9 +60,9 @@ export function formatDebugHtml(
 
   let formatted = rawHtml;
   if (stripNoise) {
-    // Strip <script> tags except application/ld+json, plus <style>, <svg>, <noscript>
+    // Strip <script> tags except application/ld+json (including charset params or unquoted), plus <style>, <svg>, <noscript>
     formatted = formatted
-      .replace(/<script\b(?![^>]*type\s*=\s*["']application\/ld\+json["'])[^>]*>[\s\S]*?<\/script>/gi, '')
+      .replace(/<script\b(?![^>]*type\s*=\s*["']?application\/ld\+json(?:\s*;[^"']*)?["']?)[^>]*>[\s\S]*?<\/script>/gi, '')
       .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, '')
       .replace(/<svg\b[^>]*>[\s\S]*?<\/svg>/gi, '')
       .replace(/<noscript\b[^>]*>[\s\S]*?<\/noscript>/gi, '')
@@ -127,37 +127,55 @@ export async function probeDebugImages(
     headers['User-Agent'] = options.userAgent;
   }
 
+  const MAX_REDIRECT_HOPS = 3;
+
+  const requestWithSafeRedirects = async (
+    initialUrl: string,
+    method: 'head' | 'get',
+    extraHeaders: Record<string, string> = {}
+  ) => {
+    let currentUrl = initialUrl;
+    for (let hop = 0; hop <= MAX_REDIRECT_HOPS; hop++) {
+      await assertUrlIsSafe(currentUrl, { policy: 'block-all-private' });
+
+      const resp = method === 'head'
+        ? await axios.head(currentUrl, {
+            timeout: timeoutMs,
+            maxRedirects: 0,
+            headers: { ...headers, ...extraHeaders },
+            validateStatus: () => true
+          })
+        : await axios.get(currentUrl, {
+            timeout: timeoutMs,
+            maxRedirects: 0,
+            responseType: 'stream',
+            headers: { ...headers, ...extraHeaders },
+            validateStatus: () => true
+          });
+
+      if (method === 'get' && resp.data && typeof (resp.data as { destroy?: () => void }).destroy === 'function') {
+        (resp.data as { destroy: () => void }).destroy();
+      }
+
+      const isRedirect = resp.status >= 300 && resp.status < 400;
+      const location = resp.headers?.location;
+      if (isRedirect && typeof location === 'string' && location.trim() && hop < MAX_REDIRECT_HOPS) {
+        currentUrl = new URL(location.trim(), currentUrl).toString();
+        continue;
+      }
+
+      return resp;
+    }
+    throw new Error('Too many redirects');
+  };
+
   const settled = await Promise.allSettled(
     targets.slice(0, maxCandidates).map(async (target): Promise<ImageDiagnostic> => {
       try {
-        await assertUrlIsSafe(target.url, { policy: 'block-all-private' });
-      } catch (ssrfErr: unknown) {
-        return {
-          url: target.url,
-          method: target.method,
-          httpStatus: null,
-          contentType: null,
-          ok: false,
-          error: ssrfErr instanceof Error ? ssrfErr.message : 'Blocked by SSRF policy'
-        };
-      }
-
-      try {
-        let resp = await axios.head(target.url, {
-          timeout: timeoutMs,
-          maxRedirects: 3,
-          headers,
-          validateStatus: () => true
-        });
+        let resp = await requestWithSafeRedirects(target.url, 'head');
 
         if (resp.status === 403 || resp.status === 405 || resp.status === 501) {
-          resp = await axios.get(target.url, {
-            timeout: timeoutMs,
-            maxRedirects: 3,
-            responseType: 'arraybuffer',
-            headers: { ...headers, Range: 'bytes=0-0' },
-            validateStatus: () => true
-          });
+          resp = await requestWithSafeRedirects(target.url, 'get', { Range: 'bytes=0-0' });
         }
 
         const rawContentType = resp.headers?.['content-type'];
@@ -204,6 +222,7 @@ export async function probeDebugImages(
  * scraper failure details, extractionSteps, or a raw error response body.
  */
 export function extractChallengeDiagnostics(options: {
+  failureReason?: string | null;
   failureDetail?: string | null;
   extractionSteps?: string[];
   status?: number | null;
@@ -245,7 +264,11 @@ export function extractChallengeDiagnostics(options: {
         if (!/^HTTP\s+\d{3}/i.test(candidate)) {
           challengeProvider = candidate;
         }
-      } else if (options.failureDetail && line === options.failureDetail) {
+      } else if (
+        options.failureReason === 'bot_challenge' &&
+        options.failureDetail &&
+        line === options.failureDetail
+      ) {
         const detailMatch = line.match(/^([^(:]+?)(?:\s*\(served as HTTP|\s*\(|$)/i);
         if (detailMatch) {
           const candidate = detailMatch[1].trim();
