@@ -8,6 +8,7 @@ import { buildChallengePattern, isCloudflareTurnstileWall, looksLikeChallenge } 
 import { cfClearanceJar, normalizeAcceptLanguage } from '../utils/clearanceJar.js';
 import { allocateScrapeBudget, createBudgetClock, CHALLENGE_POLL_INTERVAL_MS } from '../utils/budget.js';
 import { waitForChallengeToClear } from '../utils/challengeWait.js';
+import { isProxyOrTimeoutError, probeProxyTunnel, ProxyTunnelError } from '../utils/proxyProbe.js';
 
 async function readPageContent(
   page: ScraperPage,
@@ -355,7 +356,29 @@ export class ScraperService {
 
     } catch (error) {
       if (!abortSignal?.aborted) {
-        log(`Scrape Internal Error: ${errorMessage(error)}`, 'ERROR', {
+        const errMsg = errorMessage(error);
+        if (options.proxyUrl && isProxyOrTimeoutError(errMsg)) {
+          let targetHost = 'example.com';
+          let targetPort = 443;
+          try {
+            const parsedTarget = new URL(url);
+            targetHost = parsedTarget.hostname || targetHost;
+            targetPort = parsedTarget.port
+              ? parseInt(parsedTarget.port, 10)
+              : parsedTarget.protocol === 'http:'
+                ? 80
+                : 443;
+          } catch {
+            // Keep default host/port if URL parsing fails
+          }
+          const probe = await probeProxyTunnel(options.proxyUrl, targetHost, targetPort, 3000);
+          if (!probe.ok) {
+            const proxyErrMsg = `${probe.error || 'Proxy tunnel check failed'} (during: ${errMsg})`;
+            log(`Proxy Tunnel Error: ${proxyErrMsg}`, 'ERROR', context);
+            throw new ProxyTunnelError(proxyErrMsg, probe.code ?? 'PROXY_TIMEOUT', probe.stage);
+          }
+        }
+        log(`Scrape Internal Error: ${errMsg}`, 'ERROR', {
           ...context,
           metadata: { stack: error instanceof Error ? error.stack : undefined },
         });

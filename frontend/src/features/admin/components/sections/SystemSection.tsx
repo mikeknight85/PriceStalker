@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { AdminSystemService } from '../../services/AdminSystemService';
-import { SystemSettings, TelemetryStatusResponse } from '../../../../types/api';
+import { SystemSettings, TelemetryStatusResponse, TestProxyResponse, TestRemoteScraperResponse } from '../../../../types/api';
 import { useToast } from '../../../../context/ToastContext';
 import { apiErrorMessage } from '../../../../api/error';
 import LoadingSpinner from '../../../../components/LoadingSpinner';
@@ -25,6 +25,12 @@ export default function SystemSection() {
   const [isLoading, setIsLoading] = useState(true);
   const [isSavingAdmin, setIsSavingAdmin] = useState(false);
   const [isTestingSearXNG, setIsTestingSearXNG] = useState(false);
+  const [isTestingProxy, setIsTestingProxy] = useState(false);
+  const [proxyTestResult, setProxyTestResult] = useState<TestProxyResponse | null>(null);
+  const [isTestingBrowserProxy, setIsTestingBrowserProxy] = useState(false);
+  const [browserProxyTestResult, setBrowserProxyTestResult] = useState<TestProxyResponse | null>(null);
+  const [isTestingRemoteScraper, setIsTestingRemoteScraper] = useState(false);
+  const [remoteScraperTestResult, setRemoteScraperTestResult] = useState<TestRemoteScraperResponse | null>(null);
   const [enableProxy, setEnableProxy] = useState<boolean>(false);
   const [showBrowserProxyOverride, setShowBrowserProxyOverride] = useState<boolean>(false);
   const cachedProxyRef = useRef<string>('');
@@ -92,6 +98,69 @@ export default function SystemSection() {
     }
   };
 
+  const handleTestProxy = async () => {
+    const proxyUrl = systemSettings?.scraper_proxy?.trim();
+    if (!proxyUrl) return;
+    setIsTestingProxy(true);
+    setProxyTestResult(null);
+    try {
+      const res = await AdminSystemService.testProxy(proxyUrl, 'direct');
+      setProxyTestResult(res);
+    } catch (err) {
+      setProxyTestResult({
+        ok: false,
+        stage: 'config',
+        latencyMs: 0,
+        error: apiErrorMessage(err, 'Failed to test proxy'),
+      });
+    } finally {
+      setIsTestingProxy(false);
+    }
+  };
+
+  const handleTestBrowserProxy = async () => {
+    const proxyUrl = systemSettings?.remote_scraper_proxy?.trim();
+    if (!proxyUrl) return;
+    setIsTestingBrowserProxy(true);
+    setBrowserProxyTestResult(null);
+    try {
+      const res = await AdminSystemService.testProxy(
+        proxyUrl,
+        'remote',
+        systemSettings?.remote_scraper_url?.trim(),
+      );
+      setBrowserProxyTestResult(res);
+    } catch (err) {
+      setBrowserProxyTestResult({
+        ok: false,
+        stage: 'remote',
+        latencyMs: 0,
+        error: apiErrorMessage(err, 'Failed to test browser proxy'),
+      });
+    } finally {
+      setIsTestingBrowserProxy(false);
+    }
+  };
+
+  const handleTestRemoteScraper = async () => {
+    const url = systemSettings?.remote_scraper_url?.trim();
+    if (!url) return;
+    setIsTestingRemoteScraper(true);
+    setRemoteScraperTestResult(null);
+    try {
+      const res = await AdminSystemService.testRemoteScraper(url);
+      setRemoteScraperTestResult(res);
+    } catch (err) {
+      setRemoteScraperTestResult({
+        ok: false,
+        latencyMs: 0,
+        error: apiErrorMessage(err, 'Failed to reach browser scraper'),
+      });
+    } finally {
+      setIsTestingRemoteScraper(false);
+    }
+  };
+
   const handleSaveSettings = async () => {
     if (!systemSettings) return;
     
@@ -101,7 +170,10 @@ export default function SystemSection() {
     setIsSavingAdmin(true);
     try {
       const payload = {
-        ...systemSettings
+        ...systemSettings,
+        scraper_proxy: systemSettings.scraper_proxy?.trim() ?? '',
+        remote_scraper_proxy: systemSettings.remote_scraper_proxy?.trim() ?? '',
+        remote_scraper_url: systemSettings.remote_scraper_url?.trim() ?? '',
       };
 
       const res = await AdminSystemService.updateSystemSettings(payload);
@@ -174,16 +246,46 @@ export default function SystemSection() {
           <div style={{ marginBottom: '1.25rem', paddingLeft: '0.25rem', paddingRight: '0.25rem' }}>
             <div className="form-group" style={{ marginBottom: '0.75rem' }}>
               <label>Proxy URL / Port</label>
-              <input
-                type="text"
-                className="form-control"
-                value={systemSettings?.scraper_proxy || ''}
-                onChange={e => setSystemSettings(s => s ? { ...s, scraper_proxy: e.target.value } : null)}
-                placeholder="http://proxy:port"
-              />
+              <div style={{ display: 'flex', gap: '0.5rem' }}>
+                <input
+                  type="text"
+                  className="form-control"
+                  value={systemSettings?.scraper_proxy || ''}
+                  onChange={e => {
+                    setProxyTestResult(null);
+                    setSystemSettings(s => s ? { ...s, scraper_proxy: e.target.value } : null);
+                  }}
+                  onBlur={e => {
+                    const trimmed = e.target.value.trim();
+                    if (trimmed !== e.target.value) {
+                      setSystemSettings(s => s ? { ...s, scraper_proxy: trimmed } : null);
+                    }
+                  }}
+                  placeholder="http://tinyproxy:8888"
+                  style={{ flex: 1 }}
+                />
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={handleTestProxy}
+                  disabled={isTestingProxy || !systemSettings?.scraper_proxy?.trim()}
+                >
+                  {isTestingProxy ? '...' : 'Test'}
+                </button>
+              </div>
               <small style={{ color: 'var(--text-muted)' }}>
-                Default proxy used for HTTP price checks and remote browser scraper sessions.
+                Default proxy for HTTP checks and browser scraper sessions (e.g. <code>http://tinyproxy:8888</code>, <code>http://user:pass@host:port</code>, or <code>socks5://host:1080</code>).
               </small>
+              {proxyTestResult && (
+                <div style={{ marginTop: '0.375rem', fontSize: '0.75rem', color: proxyTestResult.ok ? 'var(--success, #22c55e)' : 'var(--danger, #ef4444)', display: 'flex', alignItems: 'center', gap: '0.375rem' }}>
+                  <Icon name={proxyTestResult.ok ? 'check' : 'alert-circle'} size={14} />
+                  <span>
+                    {proxyTestResult.ok
+                      ? `Proxy tunnel OK (${proxyTestResult.latencyMs}ms)`
+                      : proxyTestResult.error || 'Proxy test failed'}
+                  </span>
+                </div>
+              )}
             </div>
 
             <div style={{ marginTop: '0.75rem' }}>
@@ -214,16 +316,46 @@ export default function SystemSection() {
               {showBrowserProxyOverride && (
                 <div className="form-group" style={{ marginTop: '0.75rem', paddingLeft: '0.25rem', paddingRight: '0.25rem' }}>
                   <label>Browser Scraper Proxy Override</label>
-                  <input
-                    type="text"
-                    className="form-control"
-                    value={systemSettings?.remote_scraper_proxy || ''}
-                    onChange={e => setSystemSettings(s => s ? { ...s, remote_scraper_proxy: e.target.value } : null)}
-                    placeholder="http://proxy:port"
-                  />
+                  <div style={{ display: 'flex', gap: '0.5rem' }}>
+                    <input
+                      type="text"
+                      className="form-control"
+                      value={systemSettings?.remote_scraper_proxy || ''}
+                      onChange={e => {
+                        setBrowserProxyTestResult(null);
+                        setSystemSettings(s => s ? { ...s, remote_scraper_proxy: e.target.value } : null);
+                      }}
+                      onBlur={e => {
+                        const trimmed = e.target.value.trim();
+                        if (trimmed !== e.target.value) {
+                          setSystemSettings(s => s ? { ...s, remote_scraper_proxy: trimmed } : null);
+                        }
+                      }}
+                      placeholder="http://tinyproxy:8888"
+                      style={{ flex: 1 }}
+                    />
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={handleTestBrowserProxy}
+                      disabled={isTestingBrowserProxy || !systemSettings?.remote_scraper_proxy?.trim()}
+                    >
+                      {isTestingBrowserProxy ? '...' : 'Test'}
+                    </button>
+                  </div>
                   <small style={{ color: 'var(--text-muted)' }}>
                     Dedicated proxy endpoint passed to the remote Chromium container.
                   </small>
+                  {browserProxyTestResult && (
+                    <div style={{ marginTop: '0.375rem', fontSize: '0.75rem', color: browserProxyTestResult.ok ? 'var(--success, #22c55e)' : 'var(--danger, #ef4444)', display: 'flex', alignItems: 'center', gap: '0.375rem' }}>
+                      <Icon name={browserProxyTestResult.ok ? 'check' : 'alert-circle'} size={14} />
+                      <span>
+                        {browserProxyTestResult.ok
+                          ? `Browser proxy tunnel OK (${browserProxyTestResult.latencyMs}ms)`
+                          : browserProxyTestResult.error || 'Proxy test failed'}
+                      </span>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -232,11 +364,47 @@ export default function SystemSection() {
 
         <div className="form-group">
           <label>Browser Scraper URL</label>
-          <input type="text" className="form-control" value={systemSettings?.remote_scraper_url || ''} onChange={e => setSystemSettings(s => s ? { ...s, remote_scraper_url: e.target.value } : null)} placeholder="http://scraper:5100/scrape" />
+          <div style={{ display: 'flex', gap: '0.5rem' }}>
+            <input
+              type="text"
+              className="form-control"
+              value={systemSettings?.remote_scraper_url || ''}
+              onChange={e => {
+                setRemoteScraperTestResult(null);
+                setSystemSettings(s => s ? { ...s, remote_scraper_url: e.target.value } : null);
+              }}
+              onBlur={e => {
+                const trimmed = e.target.value.trim();
+                if (trimmed !== e.target.value) {
+                  setSystemSettings(s => s ? { ...s, remote_scraper_url: trimmed } : null);
+                }
+              }}
+              placeholder="http://scraper:5100/scrape"
+              style={{ flex: 1 }}
+            />
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={handleTestRemoteScraper}
+              disabled={isTestingRemoteScraper || !systemSettings?.remote_scraper_url?.trim()}
+            >
+              {isTestingRemoteScraper ? '...' : 'Test'}
+            </button>
+          </div>
           <small style={{ color: 'var(--text-muted)' }}>
             Where the browser scraper service is running. Retailers with
             &ldquo;Use Browser Scraper&rdquo; enabled are fetched through it.
           </small>
+          {remoteScraperTestResult && (
+            <div style={{ marginTop: '0.375rem', fontSize: '0.75rem', color: remoteScraperTestResult.ok ? 'var(--success, #22c55e)' : 'var(--danger, #ef4444)', display: 'flex', alignItems: 'center', gap: '0.375rem' }}>
+              <Icon name={remoteScraperTestResult.ok ? 'check' : 'alert-circle'} size={14} />
+              <span>
+                {remoteScraperTestResult.ok
+                  ? `Browser scraper healthy (${remoteScraperTestResult.latencyMs}ms${remoteScraperTestResult.pool ? `, ${remoteScraperTestResult.pool.activeSessions} active` : ''})`
+                  : remoteScraperTestResult.error || 'Browser scraper check failed'}
+              </span>
+            </div>
+          )}
         </div>
       </CollapsibleCard>
 

@@ -8,6 +8,7 @@ import { scrapeOutcomeLog } from '../utils/outcome.js';
 import type { ScrapeOptions } from '../types.js';
 import { errorMessage } from '../types.js';
 import { scrubUrlCredentials } from '../utils/scrub.js';
+import { probeProxyTunnel, ProxyTunnelError } from '../utils/proxyProbe.js';
 
 const router = express.Router();
 
@@ -89,6 +90,13 @@ router.post('/scrape', async (req, res) => {
 
     if (abortController.signal.aborted) {
       log(`Scrape aborted: ${url}`, 'DEBUG', context);
+    } else if (error instanceof ProxyTunnelError) {
+      log(`Proxy Tunnel Error: ${url} | [${error.code}] ${error.message}`, 'ERROR', context);
+      res.status(502).json({
+        error: error.message,
+        code: error.code,
+        stage: error.stage,
+      });
     } else {
       const message = errorMessage(error);
       log(`Scrape Error: ${url} | ${message}`, 'ERROR', context);
@@ -133,6 +141,30 @@ router.get('/health', (_req, res) => {
     status: 'ok',
     pool: SessionService.getPoolStatus(),
   });
+});
+
+// Proxy tunnel probe (used by backend Admin UI "Test Proxy")
+router.post('/probe-proxy', async (req, res) => {
+  const { proxyUrl, targetUrl } = req.body as { proxyUrl?: string; targetUrl?: string };
+  if (!proxyUrl || typeof proxyUrl !== 'string' || !proxyUrl.trim()) {
+    return res.status(400).json({ ok: false, stage: 'config', latencyMs: 0, code: 'PROXY_INVALID', error: 'Proxy URL is required' });
+  }
+
+  let targetHost = 'example.com';
+  let targetPort = 443;
+  if (targetUrl && typeof targetUrl === 'string') {
+    try {
+      const parsed = new URL(targetUrl.trim());
+      if (parsed.hostname) targetHost = parsed.hostname;
+      if (parsed.port) targetPort = parseInt(parsed.port, 10);
+      else if (parsed.protocol === 'http:') targetPort = 80;
+    } catch {
+      // Fall back to default target host/port
+    }
+  }
+
+  const result = await probeProxyTunnel(proxyUrl.trim(), targetHost, targetPort, 4000);
+  res.json(result);
 });
 
 // Version and runtime metadata (consumed by backend Admin -> About)
