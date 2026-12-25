@@ -99,13 +99,13 @@ export const ItemDetailProvider: React.FC<{ itemId: number; children: React.Reac
       .filter((entry): entry is { res: PromiseRejectedResult; listing: typeof item.listings[number] } => entry.res.status === 'rejected');
 
     if (failed.length === 0) {
-      showToast(`All ${total} stores refreshed`, 'success');
+      showToast(total === 1 ? 'Store refreshed' : `All ${total} stores refreshed`, 'success');
     } else {
       const details = failed
         .map(({ listing, res }) => `${listing.retailer_name || `Store #${listing.id}`}: ${apiErrorMessage(res.reason)}`)
         .join('\n');
       if (failed.length === total) {
-        showToast(`Failed to refresh all ${total} stores`, 'error', details);
+        showToast(total === 1 ? 'Failed to refresh store' : `Failed to refresh all ${total} stores`, 'error', details);
       } else {
         showToast(`${total - failed.length} of ${total} stores refreshed`, 'info', details);
       }

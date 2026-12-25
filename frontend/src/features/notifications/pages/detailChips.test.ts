@@ -66,4 +66,16 @@ describe('buildDetailChips', () => {
     });
     expect(chips.map(c => c.label)).toEqual(['Stock', 'Reason', 'Action', 'Failed attempts']);
   });
+
+  it('omits Reason and Action chips when already present in the message', () => {
+    const chips = buildDetailChips(
+      {
+        reason: 'The retailer served a bot check instead of the product page',
+        action: 'Still Retrying',
+        failureCount: 6,
+      },
+      'The retailer served a bot check instead of the product page. Still retrying.',
+    );
+    expect(chips).toEqual([{ label: 'Failed attempts', value: '6' }]);
+  });
 });

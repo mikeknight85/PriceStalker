@@ -41,11 +41,9 @@ export function useAsyncAction(initialLoadingState = false) {
       return result;
     } catch (err: unknown) {
       const errorStr = apiErrorMessage(err);
-      const msg = options?.onErrorMessage
-        ? `${options.onErrorMessage}: ${errorStr}`
-        : (options?.onErrorFallback || 'An error occurred');
+      const msg = options?.onErrorMessage || options?.onErrorFallback || 'An error occurred';
 
-      setError(msg);
+      setError(options?.onErrorMessage ? `${options.onErrorMessage}: ${errorStr}` : msg);
 
       if (options?.onErrorMessage || options?.onErrorFallback) {
         showToast(msg, 'error', errorStr);

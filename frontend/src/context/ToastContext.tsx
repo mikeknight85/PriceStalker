@@ -2,6 +2,8 @@ import { createContext, useContext, useState, useCallback, ReactNode, useRef, us
 
 const AUTO_DISMISS_MS = 6000;
 const TIMER_TICK_MS = 100;
+const MAX_VISIBLE_TOASTS = 3;
+const MAX_QUEUED_TOASTS = 10;
 
 interface ToastAction {
   label: string;
@@ -66,13 +68,16 @@ export function ToastProvider({ children }: ToastProviderProps) {
     nextIdRef.current += 1;
     const id = Date.now() * 1000 + (nextIdRef.current % 1000);
 
-    // Enforce stacking limit (Max 3)
+    // Queue up to MAX_QUEUED_TOASTS; ToastContainer displays MAX_VISIBLE_TOASTS
+    // at a time so background bursts aren't lost before the user returns.
     setToasts((prev) => {
       const next = [...prev, { id, message, type, details, action }];
-      if (next.length > 3) {
-        return next.slice(next.length - 3);
+      if (next.length <= MAX_QUEUED_TOASTS) {
+        return next;
       }
-      return next;
+      const nonErrorIdx = next.findIndex((t) => t.type !== 'error');
+      const dropIdx = nonErrorIdx !== -1 ? nonErrorIdx : 0;
+      return next.filter((_, idx) => idx !== dropIdx);
     });
   }, []);
 
@@ -80,10 +85,26 @@ export function ToastProvider({ children }: ToastProviderProps) {
     setToasts((prev) => prev.filter((toast) => toast.id !== id));
   }, []);
 
+  const visibleToasts = toasts.slice(0, MAX_VISIBLE_TOASTS);
+
+  useEffect(() => {
+    if (visibleToasts.length === 0 || isDrawerOpen || typeof window === 'undefined') return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        const newestVisible = visibleToasts[visibleToasts.length - 1];
+        if (newestVisible) {
+          removeToast(newestVisible.id);
+        }
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [visibleToasts, isDrawerOpen, removeToast]);
+
   return (
     <ToastContext.Provider value={{ showToast, isDrawerOpen, setDrawerOpen }}>
       {children}
-      <ToastContainer toasts={toasts} onRemove={removeToast} />
+      <ToastContainer toasts={visibleToasts} onRemove={removeToast} />
     </ToastContext.Provider>
   );
 }
@@ -99,44 +120,55 @@ function ToastItem({ toast, onRemove }: ToastItemProps) {
   const [isTabVisible, setIsTabVisible] = useState(() =>
     typeof document === 'undefined' ? true : document.visibilityState === 'visible'
   );
+  const [isWindowFocused, setIsWindowFocused] = useState(() =>
+    typeof document === 'undefined' ? true : document.hasFocus()
+  );
   const [remainingMs, setRemainingMs] = useState(AUTO_DISMISS_MS);
 
   const isSticky = toast.type === 'error';
   const formattedDetails = formatToastDetails(toast.details);
 
   useEffect(() => {
-    if (typeof document === 'undefined') return;
+    if (typeof document === 'undefined' || typeof window === 'undefined') return;
     const handleVisibilityChange = () => {
       setIsTabVisible(document.visibilityState === 'visible');
     };
+    const handleFocus = () => setIsWindowFocused(true);
+    const handleBlur = () => setIsWindowFocused(false);
     document.addEventListener('visibilitychange', handleVisibilityChange);
-    return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('focus', handleFocus);
+    window.addEventListener('blur', handleBlur);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('focus', handleFocus);
+      window.removeEventListener('blur', handleBlur);
+    };
   }, []);
 
-  // Pause auto-dismiss while the tab is hidden, hovered, or expanded so
-  // backgrounded scrapes (e.g. remote browser) aren't missed before returning.
   useEffect(() => {
-    if (isSticky || isHovered || isExpanded || !isTabVisible) {
+    if (!isSticky && remainingMs <= 0) {
+      onRemove(toast.id);
+    }
+  }, [isSticky, remainingMs, onRemove, toast.id]);
+
+  // Pause auto-dismiss while the tab is hidden, window is unfocused, hovered, or
+  // expanded so backgrounded scrapes aren't missed before returning.
+  useEffect(() => {
+    if (isSticky || isHovered || isExpanded || !isTabVisible || !isWindowFocused || remainingMs <= 0) {
       return;
     }
     const interval = setInterval(() => {
-      setRemainingMs((prev) => {
-        const next = prev - TIMER_TICK_MS;
-        if (next <= 0) {
-          onRemove(toast.id);
-          return 0;
-        }
-        return next;
-      });
+      setRemainingMs((prev) => Math.max(0, prev - TIMER_TICK_MS));
     }, TIMER_TICK_MS);
     return () => clearInterval(interval);
-  }, [isSticky, isHovered, isExpanded, isTabVisible, onRemove, toast.id]);
+  }, [isSticky, isHovered, isExpanded, isTabVisible, isWindowFocused, remainingMs]);
 
   const progressPercent = Math.max(0, Math.min(100, (remainingMs / AUTO_DISMISS_MS) * 100));
 
   return (
     <div
       className={`toast toast-${toast.type}`}
+      role={toast.type === 'error' ? 'alert' : 'status'}
       onMouseEnter={() => setIsHovered(true)}
       onMouseLeave={() => setIsHovered(false)}
     >
@@ -415,7 +447,7 @@ function ToastContainer({ toasts, onRemove }: ToastContainerProps) {
           }
         }
       `}</style>
-      <div className="toast-container">
+      <div className="toast-container" aria-live="polite">
         {toasts.map((toast) => (
           <ToastItem key={toast.id} toast={toast} onRemove={onRemove} />
         ))}

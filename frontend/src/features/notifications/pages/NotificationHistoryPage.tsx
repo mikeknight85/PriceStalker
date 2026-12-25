@@ -27,7 +27,13 @@ export default function NotificationHistory() {
   // The API has supported marking one notification read all along; only the
   // drawer used it, so on this page the sole option was to mark everything read
   // and lose track of what you had not seen (issue #93).
-  const markOneRead = useMutation({ mutationFn: NotificationService.markAsRead, onSuccess: invalidateNotifications });
+  const markOneRead = useMutation({
+    mutationFn: NotificationService.markAsRead,
+    onSuccess: invalidateNotifications,
+    onError: (err) => {
+      showToast('Failed to mark alert as read', 'error', apiErrorMessage(err));
+    },
+  });
   const deleteAll = useMutation({ mutationFn: NotificationService.deleteAll, onSuccess: invalidateNotifications });
 
   const handleMarkAllRead = async () => {
