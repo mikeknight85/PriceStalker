@@ -29,6 +29,8 @@ function describeScrapeFailure(reason?: ScrapeFailureReason, detail?: string, us
       return 'AI auto-mapping could not find a usable price on this page, so no retailer configuration was saved. Add price selectors for this retailer under Admin -> Retailers, or use the Live Tester to work them out.';
     case 'browser_scraper_failed':
       return `The Browser Scraper failed to fetch the page${detail ? ` (${detail})` : ''}. Check the Browser Scraper container and settings in Admin -> System.`;
+    case 'proxy_failed':
+      return `The configured scraper proxy failed to open a tunnel${detail ? ` (${detail})` : ''}. Check the proxy container and settings in Admin -> System.`;
     case 'no_price_found':
     default:
       return 'No price could be found on this page. If the price is rendered by JavaScript, enable the Browser Scraper for this retailer under Admin -> Retailers.';

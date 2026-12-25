@@ -3,8 +3,8 @@
  */
 export const scrubUrlCredentials = (val: string): string => {
   if (typeof val !== 'string') return val;
-  // Replace username:password in URL (http://user:pass@host)
-  return val.replace(/(https?:\/\/)([^:]+):([^@]+)(@[^\s/?#]+)/gi, '$1[REDACTED]:[REDACTED]$4');
+  // Replace username:password in URL (http://user:pass@host or socks5://user:pass@host)
+  return val.replace(/((?:https?|socks[45]h?):\/\/)([^:]+):([^@]+)(@[^\s/?#]+)/gi, '$1[REDACTED]:[REDACTED]$4');
 };
 
 /**
@@ -90,7 +90,7 @@ export const scrubSensitiveData = (data: any): any => {
         if (lowerKey.includes('proxy') && typeof val === 'boolean') {
           scrubbed[key] = val;
         } else if (typeof val === 'string') {
-          if (val.match(/https?:\/\//i)) {
+          if (val.match(/(?:https?|socks[45]h?):\/\//i)) {
             scrubbed[key] = scrubUrlCredentials(val);
           } else {
             scrubbed[key] = '[REDACTED]';

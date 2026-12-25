@@ -201,6 +201,9 @@ export default function SystemSection() {
       queryClient.setQueryData(queryKeys.adminSystemSettings, settings);
       setSavedSettings(settings);
       setSystemSettings(settings);
+      setProxyTestResult(null);
+      setBrowserProxyTestResult(null);
+      setRemoteScraperTestResult(null);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Failed to reset system settings';
       showToast(msg, 'error');
@@ -233,6 +236,8 @@ export default function SystemSection() {
                 }
                 setEnableProxy(false);
                 setShowBrowserProxyOverride(false);
+                setProxyTestResult(null);
+                setBrowserProxyTestResult(null);
                 setSystemSettings(s => s ? { ...s, scraper_proxy: '', remote_scraper_proxy: '', http_proxy_all: false } : null);
               } else {
                 setEnableProxy(true);
@@ -278,7 +283,7 @@ export default function SystemSection() {
               </small>
               {proxyTestResult && (
                 <div style={{ marginTop: '0.375rem', fontSize: '0.75rem', color: proxyTestResult.ok ? 'var(--success, #22c55e)' : 'var(--danger, #ef4444)', display: 'flex', alignItems: 'center', gap: '0.375rem' }}>
-                  <Icon name={proxyTestResult.ok ? 'check' : 'alert-circle'} size={14} />
+                  <Icon name={proxyTestResult.ok ? 'check' : 'xCircle'} size="14px" />
                   <span>
                     {proxyTestResult.ok
                       ? `Proxy tunnel OK (${proxyTestResult.latencyMs}ms)`
@@ -304,6 +309,7 @@ export default function SystemSection() {
                         cachedBrowserProxyRef.current = systemSettings.remote_scraper_proxy;
                       }
                       setShowBrowserProxyOverride(false);
+                      setBrowserProxyTestResult(null);
                       setSystemSettings(s => s ? { ...s, remote_scraper_proxy: '' } : null);
                     } else {
                       setShowBrowserProxyOverride(true);
@@ -348,7 +354,7 @@ export default function SystemSection() {
                   </small>
                   {browserProxyTestResult && (
                     <div style={{ marginTop: '0.375rem', fontSize: '0.75rem', color: browserProxyTestResult.ok ? 'var(--success, #22c55e)' : 'var(--danger, #ef4444)', display: 'flex', alignItems: 'center', gap: '0.375rem' }}>
-                      <Icon name={browserProxyTestResult.ok ? 'check' : 'alert-circle'} size={14} />
+                      <Icon name={browserProxyTestResult.ok ? 'check' : 'xCircle'} size="14px" />
                       <span>
                         {browserProxyTestResult.ok
                           ? `Browser proxy tunnel OK (${browserProxyTestResult.latencyMs}ms)`
@@ -397,7 +403,7 @@ export default function SystemSection() {
           </small>
           {remoteScraperTestResult && (
             <div style={{ marginTop: '0.375rem', fontSize: '0.75rem', color: remoteScraperTestResult.ok ? 'var(--success, #22c55e)' : 'var(--danger, #ef4444)', display: 'flex', alignItems: 'center', gap: '0.375rem' }}>
-              <Icon name={remoteScraperTestResult.ok ? 'check' : 'alert-circle'} size={14} />
+              <Icon name={remoteScraperTestResult.ok ? 'check' : 'xCircle'} size="14px" />
               <span>
                 {remoteScraperTestResult.ok
                   ? `Browser scraper healthy (${remoteScraperTestResult.latencyMs}ms${remoteScraperTestResult.pool ? `, ${remoteScraperTestResult.pool.activeSessions} active` : ''})`

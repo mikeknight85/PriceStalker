@@ -10,6 +10,7 @@ import {
   resetProxyCircuits,
 } from '../../src/services/scraper/transport/proxyCircuitBreaker';
 import { probeProxyDirect } from '../../src/services/domain/system/proxyProbe';
+import { scrubUrlCredentials } from '../../src/utils/system/logging/scrubber';
 import { systemService } from '../../src/services/domain/system';
 import { systemSettingsRepository } from '../../src/models';
 
@@ -58,6 +59,8 @@ describe('Issue #344: Proxy attribution, circuit breaker, probe, and trimming', 
         const req = data.toString('utf8');
         if (req.includes('auth-fail.test')) {
           socket.write('HTTP/1.1 407 Proxy Authentication Required\r\n\r\n');
+        } else if (req.includes('early-close.test')) {
+          socket.end();
         } else if (req.includes('stall.test')) {
           // Accept TCP and read CONNECT, but never respond (simulates tinyproxy MaxClients)
         } else {
@@ -81,10 +84,24 @@ describe('Issue #344: Proxy attribution, circuit breaker, probe, and trimming', 
       expect(authRes.stage).toBe('auth');
       expect(authRes.code).toBe('PROXY_AUTH_FAILED');
 
+      const earlyCloseRes = await probeProxyDirect(proxyUrl, 'early-close.test', 443, 1000);
+      expect(earlyCloseRes.ok).toBe(false);
+      expect(earlyCloseRes.stage).toBe('connect');
+      expect(earlyCloseRes.code).toBe('PROXY_REJECTED');
+
       const stallRes = await probeProxyDirect(proxyUrl, 'stall.test', 443, 150);
       expect(stallRes.ok).toBe(false);
       expect(stallRes.stage).toBe('connect');
       expect(stallRes.code).toBe('PROXY_TIMEOUT');
+
+      const unsupportedScheme = await probeProxyDirect('ftp://127.0.0.1:21', 'example.com', 443, 500);
+      expect(unsupportedScheme.ok).toBe(false);
+      expect(unsupportedScheme.stage).toBe('config');
+      expect(unsupportedScheme.code).toBe('PROXY_INVALID');
+
+      // Unescaped % in password should not throw URIError
+      const pctPassRes = await probeProxyDirect(`http://user:p%ss@127.0.0.1:${addr.port}`, 'example.com', 443, 1000);
+      expect(pctPassRes.ok).toBe(true);
 
       const invalidRes = await probeProxyDirect('not-a-url', 'example.com', 443, 500);
       expect(invalidRes.ok).toBe(false);
@@ -93,6 +110,11 @@ describe('Issue #344: Proxy attribution, circuit breaker, probe, and trimming', 
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
+  });
+
+  it('scrubs both http(s) and socks5 proxy credentials', () => {
+    expect(scrubUrlCredentials('http://alice:secret@tinyproxy:8888')).toBe('http://[REDACTED]:[REDACTED]@tinyproxy:8888');
+    expect(scrubUrlCredentials('socks5://alice:secret@proxy:1080')).toBe('socks5://[REDACTED]:[REDACTED]@proxy:1080');
   });
 
   it('trims leading/trailing whitespace when saving URL and proxy settings', async () => {

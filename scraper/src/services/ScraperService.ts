@@ -358,20 +358,10 @@ export class ScraperService {
       if (!abortSignal?.aborted) {
         const errMsg = errorMessage(error);
         if (options.proxyUrl && isProxyOrTimeoutError(errMsg)) {
-          let targetHost = 'example.com';
-          let targetPort = 443;
-          try {
-            const parsedTarget = new URL(url);
-            targetHost = parsedTarget.hostname || targetHost;
-            targetPort = parsedTarget.port
-              ? parseInt(parsedTarget.port, 10)
-              : parsedTarget.protocol === 'http:'
-                ? 80
-                : 443;
-          } catch {
-            // Keep default host/port if URL parsing fails
-          }
-          const probe = await probeProxyTunnel(options.proxyUrl, targetHost, targetPort, 3000);
+          // Probe a neutral canary target rather than the failing retailer's
+          // host so a slow/unreachable retailer isn't misattributed as a
+          // stalled proxy.
+          const probe = await probeProxyTunnel(options.proxyUrl, 'example.com', 443, 3000);
           if (!probe.ok) {
             const proxyErrMsg = `${probe.error || 'Proxy tunnel check failed'} (during: ${errMsg})`;
             log(`Proxy Tunnel Error: ${proxyErrMsg}`, 'ERROR', context);

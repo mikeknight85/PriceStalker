@@ -1,4 +1,5 @@
 import net from 'node:net';
+import tls from 'node:tls';
 import { scrubUrlCredentials } from './scrub.js';
 
 export type ProxyProbeCode =
@@ -31,6 +32,18 @@ export class ProxyTunnelError extends Error {
   }
 }
 
+const SUPPORTED_PROTOCOLS = new Set([
+  'http:',
+  'https:',
+  'socks:',
+  'socks4:',
+  'socks4a:',
+  'socks5:',
+  'socks5h:',
+]);
+
+const MAX_RESPONSE_BYTES = 8192;
+
 const PROXY_OR_TIMEOUT_PATTERNS = [
   'ERR_TIMED_OUT',
   'ERR_PROXY_CONNECTION_FAILED',
@@ -60,18 +73,26 @@ function defaultPortForProtocol(protocol: string): number {
   return 8080;
 }
 
+function safeDecode(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
 export function parseProxyEndpoint(proxyUrl: string): ParsedProxy | null {
   try {
     const parsed = new URL(proxyUrl.trim());
-    if (!parsed.hostname) return null;
+    if (!SUPPORTED_PROTOCOLS.has(parsed.protocol) || !parsed.hostname) return null;
     const port = parsed.port ? parseInt(parsed.port, 10) : defaultPortForProtocol(parsed.protocol);
     if (!Number.isFinite(port) || port <= 0 || port > 65535) return null;
     return {
       protocol: parsed.protocol,
       host: parsed.hostname,
       port,
-      username: parsed.username ? decodeURIComponent(parsed.username) : undefined,
-      password: parsed.password ? decodeURIComponent(parsed.password) : undefined,
+      username: parsed.username ? safeDecode(parsed.username) : undefined,
+      password: parsed.password ? safeDecode(parsed.password) : undefined,
     };
   } catch {
     return null;
@@ -79,11 +100,9 @@ export function parseProxyEndpoint(proxyUrl: string): ParsedProxy | null {
 }
 
 /**
- * Probes an HTTP/SOCKS proxy directly using a raw TCP socket and (for HTTP/HTTPS
- * proxies) an HTTP `CONNECT` tunnel request.
- *
- * Used both after a navigation timeout (to distinguish a stalled proxy from a
- * slow target site) and by the Admin UI's "Test Proxy" health check.
+ * Probes an HTTP/HTTPS/SOCKS proxy directly using a raw TCP (or TLS) socket
+ * and, for HTTP/HTTPS proxies, an HTTP `CONNECT` tunnel request against a
+ * neutral canary target.
  */
 export function probeProxyTunnel(
   proxyUrl: string,
@@ -110,22 +129,23 @@ export function probeProxyTunnel(
     let tcpConnected = false;
     let buffer = '';
 
-    const socket = net.connect({ host: parsed.host, port: parsed.port });
+    const socket: net.Socket = parsed.protocol === 'https:'
+      ? tls.connect({ host: parsed.host, port: parsed.port, servername: parsed.host })
+      : net.connect({ host: parsed.host, port: parsed.port });
 
     const finish = (result: ProxyProbeResult) => {
       if (settled) return;
       settled = true;
+      clearTimeout(hardTimer);
       socket.destroy();
       resolve(result);
     };
 
-    socket.setTimeout(timeoutMs);
-
-    socket.on('timeout', () => {
+    const onTimeout = () => {
       const stage: ProxyProbeStage = tcpConnected ? 'connect' : 'tcp';
       const detail = tcpConnected
-        ? `Proxy ${scrubbed} accepted TCP but did not respond to CONNECT ${targetHost}:${targetPort} within ${timeoutMs}ms`
-        : `Proxy ${scrubbed} did not accept TCP connection within ${timeoutMs}ms`;
+        ? `Proxy ${scrubbed} accepted connection but did not respond to CONNECT ${targetHost}:${targetPort} within ${timeoutMs}ms`
+        : `Proxy ${scrubbed} did not accept connection within ${timeoutMs}ms`;
       finish({
         ok: false,
         stage,
@@ -133,7 +153,11 @@ export function probeProxyTunnel(
         code: 'PROXY_TIMEOUT',
         error: detail,
       });
-    });
+    };
+
+    const hardTimer = setTimeout(onTimeout, timeoutMs);
+    socket.setTimeout(timeoutMs);
+    socket.on('timeout', onTimeout);
 
     socket.on('error', (err: NodeJS.ErrnoException) => {
       const code: ProxyProbeCode =
@@ -147,7 +171,21 @@ export function probeProxyTunnel(
       });
     });
 
-    socket.on('connect', () => {
+    const onEarlyClose = () => {
+      finish({
+        ok: false,
+        stage: tcpConnected ? 'connect' : 'tcp',
+        latencyMs: Date.now() - start,
+        code: tcpConnected ? 'PROXY_REJECTED' : 'PROXY_UNREACHABLE',
+        error: tcpConnected
+          ? `Proxy ${scrubbed} closed the connection before responding to CONNECT`
+          : `Proxy ${scrubbed} closed the TCP connection immediately`,
+      });
+    };
+    socket.on('end', onEarlyClose);
+    socket.on('close', onEarlyClose);
+
+    const onReady = () => {
       tcpConnected = true;
 
       // For SOCKS proxies, TCP reachability is as far as we probe without a full SOCKS5 handshake.
@@ -169,15 +207,32 @@ export function probeProxyTunnel(
         headers.push(`Proxy-Authorization: Basic ${creds}`);
       }
       socket.write(`${headers.join('\r\n')}\r\n\r\n`);
-    });
+    };
+
+    if (parsed.protocol === 'https:') {
+      socket.on('secureConnect', onReady);
+    } else {
+      socket.on('connect', onReady);
+    }
 
     socket.on('data', (chunk) => {
       buffer += chunk.toString('utf8');
+      if (buffer.length > MAX_RESPONSE_BYTES) {
+        finish({
+          ok: false,
+          stage: 'connect',
+          latencyMs: Date.now() - start,
+          code: 'PROXY_REJECTED',
+          error: `Proxy ${scrubbed} sent an oversized response header`,
+        });
+        return;
+      }
+
       const headerEnd = buffer.indexOf('\r\n\r\n');
       const firstLineEnd = buffer.indexOf('\r\n');
-      if (headerEnd === -1 && firstLineEnd === -1) return;
+      if (headerEnd === -1 && firstLineEnd === -1 && !buffer.includes('\n')) return;
 
-      const statusLine = (firstLineEnd !== -1 ? buffer.slice(0, firstLineEnd) : buffer).trim();
+      const statusLine = (firstLineEnd !== -1 ? buffer.slice(0, firstLineEnd) : buffer.split('\n')[0]).trim();
       const match = /^HTTP\/\d(?:\.\d)?\s+(\d{3})\b/i.exec(statusLine);
       if (!match) {
         finish({

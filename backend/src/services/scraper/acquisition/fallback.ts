@@ -4,7 +4,10 @@ import { settingsCache } from '../../../utils/cache';
 import { 
   detectBotChallenge, 
   fetchRemoteHtml, 
-  fetchBrowserHtml
+  fetchBrowserHtml,
+  ProxyError,
+  isProxyCircuitOpen,
+  getProxyCircuitRemainingMs,
 } from '../transport';
 import type { RemoteScraperOptions } from './remote';
 
@@ -48,6 +51,14 @@ export async function handleAcquisitionFallback(options: FallbackOptions): Promi
       const systemProxyEnabled = await settingsCache.getHttpProxyAll();
       const initialUseProxy = Boolean(systemProxyEnabled && remoteScraperProxy);
 
+      if (initialUseProxy && remoteScraperProxy && isProxyCircuitOpen(remoteScraperProxy)) {
+        const remainingSec = Math.ceil(getProxyCircuitRemainingMs(remoteScraperProxy) / 1000);
+        throw new ProxyError(
+          `Proxy circuit open after consecutive tunnel failures (retrying in ${remainingSec}s)`,
+          'PROXY_CIRCUIT_OPEN',
+        );
+      }
+
       const remoteOptions: RemoteScraperOptions = {
         productId,
         isDiscovery,
@@ -70,6 +81,13 @@ export async function handleAcquisitionFallback(options: FallbackOptions): Promi
       finalChallengeReason = detectBotChallenge(html, $);
 
       if (finalChallengeReason && remoteScraperProxy && !initialUseProxy) {
+        if (isProxyCircuitOpen(remoteScraperProxy)) {
+          const remainingSec = Math.ceil(getProxyCircuitRemainingMs(remoteScraperProxy) / 1000);
+          throw new ProxyError(
+            `Proxy circuit open after consecutive tunnel failures (retrying in ${remainingSec}s)`,
+            'PROXY_CIRCUIT_OPEN',
+          );
+        }
         extractionSteps.push(`Scraper | Fallback | Remote hit challenge (${finalChallengeReason}). Retrying Remote Scraper with Proxy.`);
         try {
           const proxiedRemoteOptions: RemoteScraperOptions = {
@@ -89,6 +107,7 @@ export async function handleAcquisitionFallback(options: FallbackOptions): Promi
             return { html, $, challengeReason: null, learnedFlags };
           }
         } catch (proxyErr) {
+          if (proxyErr instanceof ProxyError) throw proxyErr;
           const proxyMessage = proxyErr instanceof Error ? proxyErr.message : String(proxyErr);
           logger.warn(`Scraper | Fallback | Remote with proxy failed: ${proxyMessage}`, 'Scraper');
         }
@@ -102,6 +121,7 @@ export async function handleAcquisitionFallback(options: FallbackOptions): Promi
       
       return { html, $, challengeReason: finalChallengeReason, learnedFlags };
     } catch (e) {
+      if (e instanceof ProxyError) throw e;
       const errMsg = e instanceof Error ? e.message : String(e);
       logger.error(`Scraper | Fallback | Remote failed for ${domain}: ${errMsg}`, 'Scraper', { product_id: productId, error: e });
       extractionSteps.push(`Scraper | Fallback | Remote Failed: ${errMsg}`);
@@ -120,6 +140,7 @@ export async function handleAcquisitionFallback(options: FallbackOptions): Promi
         return { html, $, challengeReason: finalChallengeReason, learnedFlags };
       }
     } catch (e) {
+      if (e instanceof ProxyError) throw e;
       const errMsg = e instanceof Error ? e.message : String(e);
       logger.error(`Scraper | Fallback | Local failed for ${domain}: ${errMsg}`, 'Scraper', { product_id: productId, error: e });
       extractionSteps.push(`Scraper | Fallback | Local Failed: ${errMsg}`);

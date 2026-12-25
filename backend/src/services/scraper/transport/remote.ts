@@ -70,7 +70,8 @@ export async function fetchRemoteHtml(url: string, remoteScraperUrl: string, opt
         logger.debug(`${logPrefix} | Requesting | ${url} (via ${remoteScraperUrl})`, 'Scraper');
       }
 
-      const endpoint = remoteScraperUrl.endsWith('/scrape') ? remoteScraperUrl : `${remoteScraperUrl}/scrape`;
+      const normalizedBase = remoteScraperUrl.trim().replace(/\/+$/, '');
+      const endpoint = normalizedBase.endsWith('/scrape') ? normalizedBase : `${normalizedBase}/scrape`;
       
       const payload = {
         url,
