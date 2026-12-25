@@ -29,6 +29,7 @@ describe('JSON-LD Price Extraction Resilience & Boundary Conditions', () => {
       price: 69,
       currency: 'USD',
       method: 'member-price',
+      context: 'MemberTier (JSON-LD)',
       confidence: 0.95,
     });
   });
@@ -146,5 +147,43 @@ describe('JSON-LD Price Extraction Resilience & Boundary Conditions', () => {
     const $ = cheerio.load(html);
     expect(() => extractJsonLdCandidates($)).not.toThrow();
     expect(extractJsonLdCandidates($)).toEqual([]);
+  });
+
+  it('populates descriptive context for JSON-LD offers with variant name, SKU, seller, and availability', () => {
+    const html = `
+      <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "Product",
+        "name": "Widget Pro",
+        "offers": [
+          {
+            "@type": "Offer",
+            "name": "256GB Black",
+            "sku": "WP-256-BLK",
+            "price": "299.00",
+            "priceCurrency": "USD",
+            "availability": "https://schema.org/InStock",
+            "seller": { "@type": "Organization", "name": "DirectStore" }
+          },
+          {
+            "@type": "Offer",
+            "name": "512GB Silver",
+            "price": "399.00",
+            "priceCurrency": "USD",
+            "availability": "https://schema.org/OutOfStock"
+          }
+        ]
+      }
+      </script>
+    `;
+    const $ = cheerio.load(html);
+    const candidates = extractJsonLdCandidates($);
+
+    expect(candidates).toHaveLength(2);
+    expect(candidates[0].context).toBe('256GB Black · DirectStore · InStock');
+    expect(candidates[0].selector).toBeUndefined();
+    expect(candidates[1].context).toBe('512GB Silver · OutOfStock');
+    expect(candidates[1].selector).toBeUndefined();
   });
 });

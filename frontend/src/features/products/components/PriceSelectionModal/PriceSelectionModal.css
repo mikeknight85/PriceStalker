@@ -33,7 +33,6 @@
 .price-modal-header,
 .price-modal-product,
 .price-context-panel,
-.price-filter-tabs,
 .warning-banner,
 .price-modal-footer {
   flex-shrink: 0;
@@ -230,6 +229,11 @@
   background: rgba(59, 130, 246, 0.05);
 }
 
+.price-context-item.preorder {
+  border-left-color: #8b5cf6;
+  background: rgba(139, 92, 246, 0.05);
+}
+
 .price-context-item.rrp {
   border-left-color: #6b7280;
   text-decoration: line-through;
@@ -247,47 +251,6 @@
   font-weight: 700;
   font-size: 0.95rem;
   color: var(--text);
-}
-
-.price-filter-tabs {
-  display: flex;
-  gap: 0.5rem;
-  padding: 0.75rem 1.5rem;
-  /* Sideways only. Paired with overflow-y:hidden so a squeezed row can never
-     grow the vertical scrollbar that appeared alongside the body's own. */
-  overflow-x: auto;
-  overflow-y: hidden;
-  scrollbar-width: thin;
-  border-bottom: 1px solid var(--border);
-  background: var(--surface);
-}
-
-.price-filter-tab {
-  padding: 0.35rem 0.75rem;
-  font-size: 0.75rem;
-  font-weight: 500;
-  border-radius: 9999px;
-  background: var(--background);
-  border: 1px solid var(--border);
-  color: var(--text-muted);
-  cursor: pointer;
-  white-space: nowrap;
-  transition: all 0.15s ease;
-  /* Flex items shrink before their container overflows, so without this the
-     pills compress and their labels spill out of the rounded background rather
-     than the row scrolling as the overflow-x above intends. */
-  flex-shrink: 0;
-}
-
-.price-filter-tab:hover {
-  border-color: var(--primary);
-  color: var(--text);
-}
-
-.price-filter-tab.active {
-  background: var(--primary);
-  border-color: var(--primary);
-  color: white;
 }
 
 .candidate-selector-wrapper {
@@ -406,10 +369,6 @@
     padding: 0.5rem 1.25rem;
   }
 
-  .price-filter-tabs {
-    padding: 0.5rem 1.5rem;
-  }
-
   .price-modal-footer {
     padding: 0.75rem 1.5rem;
   }
@@ -428,11 +387,6 @@
   .price-modal-product,
   .price-modal-body,
   .price-modal-footer {
-    padding-left: 1rem;
-    padding-right: 1rem;
-  }
-
-  .price-filter-tabs {
     padding-left: 1rem;
     padding-right: 1rem;
   }

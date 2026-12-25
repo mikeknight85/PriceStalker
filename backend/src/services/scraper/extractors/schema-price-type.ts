@@ -56,6 +56,17 @@ export interface SchemaPriceTypeInput {
   hasMemberTier?: boolean;
 }
 
+export function formatSchemaToken(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim().replace(/\/+$/, '');
+  if (!trimmed) return null;
+  const hashIdx = trimmed.lastIndexOf('#');
+  const slashIdx = trimmed.lastIndexOf('/');
+  const idx = Math.max(hashIdx, slashIdx);
+  const token = idx >= 0 ? trimmed.slice(idx + 1) : trimmed;
+  return token || null;
+}
+
 /**
  * Classifies a price specification.
  *
