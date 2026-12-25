@@ -450,7 +450,7 @@ describe('Schema.org easy wins', () => {
 
       const prices = extractJsonLdCandidates($);
       expect(prices).toEqual([
-        { price: 899, currency: 'USD', method: 'json-ld', context: 'OutOfStock', confidence: 0.95 },
+        { price: 899, currency: 'USD', method: 'json-ld', context: 'Example Shop · OutOfStock', confidence: 0.95 },
       ]);
 
       const stock = checkSchemaStock($);

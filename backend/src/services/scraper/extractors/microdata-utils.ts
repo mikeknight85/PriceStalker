@@ -8,7 +8,7 @@ import {
   normalizeSchemaTypeToken,
 } from './jsonld-utils';
 
-import { classifySchemaPriceType, type SchemaPriceClass } from './schema-price-type';
+import { classifySchemaPriceType, formatSchemaToken, type SchemaPriceClass } from './schema-price-type';
 
 const IGNORED_MICRODATA_PROPS: ReadonlySet<string> = new Set(
   Array.from(IGNORED_SCHEMA_KEYS, k => k.toLowerCase())
@@ -171,23 +171,13 @@ function findScopedCurrency(
  *     <meta itemprop="validForMemberTier" content=".../welcome#Friends"/>
  *   </div>
  *
- * Returns `null` both for a plain price and for a price outside any
+ * Returns `priceClass: null` both for a plain price and for a price outside any
  * specification; the caller treats those the same way.
  */
-function formatMicrodataToken(raw?: string): string | null {
-  if (!raw) return null;
-  const trimmed = raw.trim();
-  if (!trimmed) return null;
-  const hashIdx = trimmed.lastIndexOf('#');
-  const slashIdx = trimmed.lastIndexOf('/');
-  const idx = Math.max(hashIdx, slashIdx);
-  return idx >= 0 ? trimmed.slice(idx + 1) : trimmed;
-}
-
 function inspectEnclosingPriceSpecification(
   $: CheerioAPI,
   el: CheerioElement
-): { priceClass: SchemaPriceClass; priceTypeLabel: string | null; inSpec: boolean } {
+): { priceClass: SchemaPriceClass; priceTypeLabel: string | null } {
   const scope = $(el)
     .parents('[itemprop]')
     .filter((_, parent) => {
@@ -197,7 +187,7 @@ function inspectEnclosingPriceSpecification(
     })
     .first();
 
-  if (scope.length === 0) return { priceClass: null, priceTypeLabel: null, inSpec: false };
+  if (scope.length === 0) return { priceClass: null, priceTypeLabel: null };
 
   // Read only this specification's own properties. A nested specification
   // would otherwise borrow its parent's `priceType`.
@@ -219,9 +209,25 @@ function inspectEnclosingPriceSpecification(
     priceType: rawPriceType,
     hasMemberTier,
   });
-  const priceTypeLabel = formatMicrodataToken(rawPriceType) ?? (hasMemberTier ? 'MemberTier' : null);
+  const priceTypeLabel = formatSchemaToken(rawPriceType) ?? (hasMemberTier ? 'MemberTier' : null);
 
-  return { priceClass, priceTypeLabel, inSpec: true };
+  return { priceClass, priceTypeLabel };
+}
+
+function ownScopeProp(
+  $: CheerioAPI,
+  scope: ReturnType<CheerioAPI>,
+  name: string
+): string | undefined {
+  const match = scope
+    .find(`[itemprop="${name}"]`)
+    .filter((_, node) => {
+      const nearest = $(node).parents('[itemscope]').first();
+      return nearest.length > 0 && nearest.is(scope);
+    })
+    .first();
+  if (match.length === 0) return undefined;
+  return (match.attr('content') || match.attr('href') || match.text() || '').trim() || undefined;
 }
 
 function buildMicrodataContext(
@@ -229,26 +235,22 @@ function buildMicrodataContext(
   scope: ReturnType<CheerioAPI>,
   specInfo: { priceClass: SchemaPriceClass; priceTypeLabel: string | null }
 ): string | undefined {
-  const scopeType = formatMicrodataToken(scope.attr('itemtype')) || 'Product';
+  const scopeType = formatSchemaToken(scope.attr('itemtype')) || 'Product';
   const parts: string[] = [];
 
-  let offerName = '';
-  if (scopeType === 'Offer' || scopeType === 'AggregateOffer') {
-    const nameEl = scope.find('[itemprop="name"]').first();
-    offerName = (nameEl.attr('content') || nameEl.text() || '').trim();
-  }
+  const offerName = (scopeType === 'Offer' || scopeType === 'AggregateOffer')
+    ? ownScopeProp($, scope, 'name')
+    : undefined;
   if (offerName) {
     parts.push(offerName.length > 50 ? `${offerName.slice(0, 47)}...` : offerName);
   } else {
-    const skuEl = scope.find('[itemprop="sku"]').first();
-    const sku = (skuEl.attr('content') || skuEl.text() || '').trim();
+    const sku = ownScopeProp($, scope, 'sku');
     if (sku) parts.push(`SKU: ${sku}`);
   }
 
   if (specInfo.priceTypeLabel) parts.push(specInfo.priceTypeLabel);
 
-  const availEl = scope.find('[itemprop="availability"]').first();
-  const avail = formatMicrodataToken(availEl.attr('href') || availEl.attr('content') || availEl.text());
+  const avail = formatSchemaToken(ownScopeProp($, scope, 'availability'));
   if (avail) parts.push(avail);
 
   const isReclassified = specInfo.priceClass !== null;

@@ -5,6 +5,7 @@ import {
   IGNORED_SCHEMA_KEYS,
   JSONLD_MAX_DEPTH,
   buildJsonLdIdIndex,
+  decodeBasicHtmlEntities,
   hasSchemaType,
   isIgnoredSchemaNode,
   normalizeSchemaCurrency,
@@ -14,7 +15,7 @@ import {
   resolveJsonLdPathWithParent,
 } from './jsonld-utils';
 import { selectMatchingVariantItem } from './schema-variant';
-import { classifySchemaPriceType } from './schema-price-type';
+import { classifySchemaPriceType, formatSchemaToken } from './schema-price-type';
 
 
 const SKIPPED_PRICE_TYPES: ReadonlySet<string> = new Set([
@@ -206,16 +207,6 @@ export function extractByRegex(html: string, patterns: string[]): string[] {
   return results;
 }
 
-function formatSchemaToken(raw: unknown): string | null {
-  if (typeof raw !== 'string') return null;
-  const trimmed = raw.trim();
-  if (!trimmed) return null;
-  const hashIdx = trimmed.lastIndexOf('#');
-  const slashIdx = trimmed.lastIndexOf('/');
-  const idx = Math.max(hashIdx, slashIdx);
-  return idx >= 0 ? trimmed.slice(idx + 1) : trimmed;
-}
-
 interface SchemaNodeMeta {
   variantName?: string;
   sku?: string;
@@ -223,21 +214,29 @@ interface SchemaNodeMeta {
   seller?: string;
 }
 
-function extractNodeMeta(record: Record<string, unknown>, inherited?: SchemaNodeMeta): SchemaNodeMeta {
+function extractNodeMeta(
+  record: Record<string, unknown>,
+  idIndex: Map<string, Record<string, unknown>>,
+  visitedIds: Set<string>,
+  inherited?: SchemaNodeMeta,
+  isVariantProduct = false
+): SchemaNodeMeta {
   const isOfferOrVariant =
     hasSchemaType(record, ['Offer', 'AggregateOffer', 'ProductModel', 'IndividualProduct']) ||
-    Boolean(inherited?.variantName);
-  const rawName = isOfferOrVariant && typeof record.name === 'string' ? record.name.trim() : '';
+    isVariantProduct;
+  const rawName = isOfferOrVariant && typeof record.name === 'string'
+    ? decodeBasicHtmlEntities(record.name.trim())
+    : '';
   const variantName = rawName
     ? (rawName.length > 50 ? `${rawName.slice(0, 47)}...` : rawName)
     : inherited?.variantName;
   const sku = typeof record.sku === 'string' && record.sku.trim()
-    ? record.sku.trim()
+    ? decodeBasicHtmlEntities(record.sku.trim())
     : inherited?.sku;
   const availability = formatSchemaToken(record.availability) ?? inherited?.availability;
-  const sellerObj = record.seller && typeof record.seller === 'object' ? (record.seller as Record<string, unknown>) : null;
+  const sellerObj = record.seller ? resolveJsonLdNode(record.seller, idIndex, visitedIds) : null;
   const seller = sellerObj && typeof sellerObj.name === 'string' && sellerObj.name.trim()
-    ? sellerObj.name.trim()
+    ? decodeBasicHtmlEntities(sellerObj.name.trim())
     : inherited?.seller;
   return { variantName, sku, availability, seller };
 }
@@ -289,13 +288,14 @@ export function extractJsonLdCandidates(
     inheritedCurrency?: string,
     visitedIds: Set<string> = new Set(),
     visitedRefs: Set<object> = new Set(),
-    inheritedMeta?: SchemaNodeMeta
+    inheritedMeta?: SchemaNodeMeta,
+    isVariantProduct = false
   ) => {
     if (!obj || typeof obj !== 'object' || depth > JSONLD_MAX_DEPTH) return;
 
     if (Array.isArray(obj)) {
       obj.forEach((item) =>
-        findData(item, depth + 1, inheritedCurrency, visitedIds, visitedRefs, inheritedMeta)
+        findData(item, depth + 1, inheritedCurrency, visitedIds, visitedRefs, inheritedMeta, isVariantProduct)
       );
       return;
     }
@@ -315,7 +315,7 @@ export function extractJsonLdCandidates(
 
     try {
       const resolvedCurrency = normalizeSchemaCurrency(record.priceCurrency, inheritedCurrency || currencyHint);
-      const nodeMeta = extractNodeMeta(record, inheritedMeta);
+      const nodeMeta = extractNodeMeta(record, idIndex, visitedIds, inheritedMeta, isVariantProduct);
 
       const activeSalePrices: number[] = [];
       let hasOriginalSpec = false;
@@ -372,7 +372,7 @@ export function extractJsonLdCandidates(
               if (method === 'original-price') {
                 hasOriginalSpec = true;
               }
-              const specMeta = extractNodeMeta(specRecord, nodeMeta);
+              const specMeta = extractNodeMeta(specRecord, idIndex, visitedIds, nodeMeta);
               const priceTypeDisplay = formatSchemaToken(specRecord.priceType)
                 ?? (specRecord.validForMemberTier ? 'MemberTier' : null);
 
@@ -451,10 +451,10 @@ export function extractJsonLdCandidates(
         if (key === 'offers') {
           const offers = Array.isArray(record.offers) ? record.offers : [record.offers];
           offers.forEach((offer) => {
-            findData(offer, depth + 1, resolvedCurrency, visitedIds, visitedRefs, nodeMeta);
+            findData(offer, depth + 1, resolvedCurrency, visitedIds, visitedRefs, nodeMeta, false);
           });
         } else {
-          findData(record[key], depth + 1, resolvedCurrency, visitedIds, visitedRefs, nodeMeta);
+          findData(record[key], depth + 1, resolvedCurrency, visitedIds, visitedRefs, nodeMeta, key === 'hasVariant');
         }
       }
     } finally {

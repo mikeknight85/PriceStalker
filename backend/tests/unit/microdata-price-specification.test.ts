@@ -228,4 +228,21 @@ describe('JSON-LD priceType without validForMemberTier (#377)', () => {
     expect(candidates[0].context).toBe('Standard Edition · InStock');
     expect(candidates[0].selector).toBeUndefined();
   });
+
+  it('does not leak nested seller name into microdata offer context', () => {
+    const html = `
+      <div itemscope itemtype="http://schema.org/Product">
+        <div itemprop="offers" itemscope itemtype="http://schema.org/Offer">
+          <div itemprop="seller" itemscope itemtype="http://schema.org/Organization">
+            <span itemprop="name">ThirdPartySeller</span>
+          </div>
+          <link itemprop="availability" href="https://schema.org/InStock/" />
+          <meta itemprop="priceCurrency" content="AUD" />
+          <meta itemprop="price" content="99.00" />
+        </div>
+      </div>`;
+    const candidates = extractMicrodataPriceCandidates(cheerio.load(html), 'AUD');
+    expect(candidates).toHaveLength(1);
+    expect(candidates[0].context).toBe('InStock');
+  });
 });

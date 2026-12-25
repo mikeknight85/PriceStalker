@@ -88,6 +88,27 @@ const REVIEW_REASON_COPY: Record<string, string> = {
   first_scan: 'This is the first scan for this product. Please select the correct price to track.',
 };
 
+export function getCandidateContextText(candidate: PriceCandidate, locale?: string | null): string {
+  const raw = candidate.context?.trim();
+  if (raw) {
+    const currencyCode = candidate.currency?.trim();
+    const escapedCode = currencyCode ? currencyCode.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') : '';
+    const currencyToken = escapedCode
+      ? `(?:${escapedCode}|AU\\$|US\\$|CA\\$|NZ\\$|HK\\$|SG\\$|R\\$|CHF|kr|[$€£¥₹])`
+      : `(?:AU\\$|US\\$|CA\\$|NZ\\$|HK\\$|SG\\$|R\\$|CHF|kr|[$€£¥₹])`;
+    const priceOnlyPattern = new RegExp(`^(?:${currencyToken}\\s*)*[\\d,.\\s]+(?:\\s*${currencyToken})?$`);
+    if (priceOnlyPattern.test(raw)) {
+      const normalized = raw.replace(/[^0-9.,]/g, '');
+      const formattedDigits = formatPrice(candidate.price, candidate.currency, locale).replace(/[^0-9.,]/g, '');
+      if (normalized.length > 0 && (normalized === formattedDigits || parseFloat(normalized.replace(/,/g, '')) === candidate.price)) {
+        return METHOD_DESCRIPTIONS[candidate.method] || 'No additional context';
+      }
+    }
+    return raw;
+  }
+  return METHOD_DESCRIPTIONS[candidate.method] || 'No additional context';
+}
+
 const PriceSelectionModal: React.FC<PriceSelectionModalProps> = ({
   isOpen,
   onClose,
@@ -142,18 +163,6 @@ const PriceSelectionModal: React.FC<PriceSelectionModalProps> = ({
       return acc;
     }, {} as Record<string, PriceCandidate>);
   }, [candidates]);
-
-  const getCandidateContextText = (candidate: PriceCandidate): string => {
-    const raw = candidate.context?.trim();
-    if (raw) {
-      // Ignore context strings that just repeat the formatted price (e.g. "$249.00", "AUD 249.00")
-      const normalized = raw.replace(/[^0-9.,]/g, '');
-      const formattedDigits = formatPrice(candidate.price, candidate.currency, user?.locale).replace(/[^0-9.,]/g, '');
-      const isPriceOnly = normalized.length > 0 && (normalized === formattedDigits || parseFloat(normalized.replace(/,/g, '')) === candidate.price) && raw.replace(/[0-9.,\s$€£¥A-Z]/gi, '').length === 0;
-      if (!isPriceOnly) return raw;
-    }
-    return METHOD_DESCRIPTIONS[candidate.method] || 'No additional context';
-  };
 
   // Track selection index in the candidates list
   const [selectedIndex, setSelectedIndex] = useState<number | null>(0);
@@ -376,7 +385,7 @@ const PriceSelectionModal: React.FC<PriceSelectionModalProps> = ({
                       {METHOD_LABELS[candidate.method] || candidate.method}
                     </div>
                     <div className="price-candidate-context">
-                      {getCandidateContextText(candidate)}
+                      {getCandidateContextText(candidate, user?.locale)}
                     </div>
                     {candidate.selector && (
                       <div className="candidate-selector-wrapper">
