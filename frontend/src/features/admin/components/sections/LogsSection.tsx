@@ -118,7 +118,15 @@ export default function LogsSection({ onSearchRetailer }: LogsSectionProps) {
 
   const handleClearLogs = async () => {
     try {
-      await AdminSystemService.clearLogs(logLevel || undefined, logContext || undefined, logScope);
+      await AdminSystemService.clearLogs({
+        scope: logScope,
+        level: logLevel || undefined,
+        context: logContext || undefined,
+        search: logSearch || undefined,
+        requestId: requestIdFilter || undefined,
+        domain: domainFilter || undefined,
+        productId: productIdFilter ?? undefined,
+      });
       showToast('Logs purged', 'success');
       fetchLogs(1);
     } catch { showToast('Purge failed', 'error'); }

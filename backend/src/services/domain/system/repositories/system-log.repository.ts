@@ -32,59 +32,70 @@ function applyScopeFilter(
   return paramIndex;
 }
 
+export interface LogFilters {
+  level?: string;
+  context?: string;
+  search?: string;
+  requestId?: string;
+  domain?: string;
+  productId?: number;
+  scope?: LogScope;
+}
+
+/** Shared by the list and the purge, so a purge deletes exactly what is listed. */
+function buildLogFilters(options: LogFilters): { where: string[]; values: any[] } {
+  const where: string[] = [];
+  const values: any[] = [];
+  let paramIndex = 1;
+
+  paramIndex = applyScopeFilter(options.scope, where, values, paramIndex);
+
+  const levels = parseLevels(options.level);
+  if (levels.length === 1) {
+    where.push(`level = $${paramIndex++}`);
+    values.push(levels[0]);
+  } else if (levels.length > 1) {
+    where.push(`level = ANY($${paramIndex++}::text[])`);
+    values.push(levels);
+  }
+
+  if (options.context) {
+    where.push(`context = $${paramIndex++}`);
+    values.push(options.context);
+  }
+  if (options.search) {
+    where.push(`(message ILIKE $${paramIndex} OR COALESCE(details::text, '') ILIKE $${paramIndex})`);
+    paramIndex++;
+    values.push(`%${options.search}%`);
+  }
+  if (options.requestId) {
+    where.push(`details->>'requestId' = $${paramIndex++}`);
+    values.push(options.requestId);
+  }
+  if (options.domain) {
+    where.push(`(details->>'retailer_domain' = $${paramIndex} OR details->>'domain' = $${paramIndex})`);
+    paramIndex++;
+    values.push(options.domain);
+  }
+  if (options.productId !== undefined && Number.isFinite(options.productId)) {
+    where.push(`details->>'product_id' = $${paramIndex++}`);
+    values.push(String(options.productId));
+  }
+
+  return { where, values };
+}
+
 export const systemLogRepository = {
   findAll: async (options: {
     page?: number;
     limit?: number;
-    level?: string;
-    context?: string;
-    search?: string;
-    requestId?: string;
-    domain?: string;
-    productId?: number;
-    scope?: LogScope;
-  }): Promise<{ logs: SystemLog[]; total: number; pages: number; contexts: string[] }> => {
+  } & LogFilters): Promise<{ logs: SystemLog[]; total: number; pages: number; contexts: string[] }> => {
     const page = Math.max(1, options.page || 1);
     const limit = Math.max(1, options.limit || 30);
     const offset = (page - 1) * limit;
 
-    const where: string[] = [];
-    const values: any[] = [];
-    let paramIndex = 1;
-
-    paramIndex = applyScopeFilter(options.scope, where, values, paramIndex);
-
-    const levels = parseLevels(options.level);
-    if (levels.length === 1) {
-      where.push(`level = $${paramIndex++}`);
-      values.push(levels[0]);
-    } else if (levels.length > 1) {
-      where.push(`level = ANY($${paramIndex++}::text[])`);
-      values.push(levels);
-    }
-
-    if (options.context) {
-      where.push(`context = $${paramIndex++}`);
-      values.push(options.context);
-    }
-    if (options.search) {
-      where.push(`(message ILIKE $${paramIndex} OR COALESCE(details::text, '') ILIKE $${paramIndex})`);
-      paramIndex++;
-      values.push(`%${options.search}%`);
-    }
-    if (options.requestId) {
-      where.push(`details->>'requestId' = $${paramIndex++}`);
-      values.push(options.requestId);
-    }
-    if (options.domain) {
-      where.push(`(details->>'retailer_domain' = $${paramIndex} OR details->>'domain' = $${paramIndex})`);
-      paramIndex++;
-      values.push(options.domain);
-    }
-    if (options.productId !== undefined && Number.isFinite(options.productId)) {
-      where.push(`details->>'product_id' = $${paramIndex++}`);
-      values.push(String(options.productId));
-    }
+    const { where, values } = buildLogFilters(options);
+    let paramIndex = values.length + 1;
 
     const whereClause = where.length > 0 ? `WHERE ${where.join(' AND ')}` : '';
     
@@ -129,26 +140,8 @@ export const systemLogRepository = {
     return result.rowCount || 0;
   },
 
-  clearAll: async (options?: { level?: string; context?: string; scope?: LogScope }): Promise<number> => {
-    const where: string[] = [];
-    const values: any[] = [];
-    let paramIndex = 1;
-
-    paramIndex = applyScopeFilter(options?.scope, where, values, paramIndex);
-
-    const levels = parseLevels(options?.level);
-    if (levels.length === 1) {
-      where.push(`level = $${paramIndex++}`);
-      values.push(levels[0]);
-    } else if (levels.length > 1) {
-      where.push(`level = ANY($${paramIndex++}::text[])`);
-      values.push(levels);
-    }
-
-    if (options?.context) {
-      where.push(`context = $${paramIndex++}`);
-      values.push(options.context);
-    }
+  clearAll: async (options: LogFilters = {}): Promise<number> => {
+    const { where, values } = buildLogFilters(options);
 
     const whereClause = where.length > 0 ? `WHERE ${where.join(' AND ')}` : '';
     const result = await pool.query(`DELETE FROM system_logs ${whereClause}`, values);

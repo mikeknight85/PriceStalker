@@ -40,6 +40,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   non-Chromium UA mismatch warnings, and AI failures now log at appropriate
   severities with `retailer_domain` and `product_url` context.
 
+- Purging logs in Admin -> Logs now deletes only the entries matching every
+  active filter. The search text was ignored, so a purge removed more than the
+  list showed.
+
 - Retailers behind a WAF that answers plain HTTP with a bare `HTTP 406 Not
   Acceptable` are now retried through the proxy and the browser scraper (#394).
   Only `403` and `429` escalated as a bot challenge, so a `406` surfaced as

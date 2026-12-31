@@ -39,8 +39,16 @@ export const AdminSystemService = {
   }) =>
     api.get<SystemLogsResponse>('/admin/logs', { params }),
   deleteLogs: (ids: number[]) => api.delete('/admin/logs', { data: { ids } }),
-  clearLogs: (level?: string, context?: string, scope?: 'system' | 'scrape' | 'all') =>
-    api.delete('/admin/logs/clear', { params: { level, context, scope } }),
+  clearLogs: (params: {
+    level?: string;
+    context?: string;
+    search?: string;
+    requestId?: string;
+    domain?: string;
+    productId?: number;
+    scope?: 'system' | 'scrape' | 'all';
+  }) =>
+    api.delete('/admin/logs/clear', { params }),
 
   // System API Tokens
   getSystemApiTokens: (options?: RequestOptions) => api.get<SystemApiToken[]>('/admin/system-tokens', options),

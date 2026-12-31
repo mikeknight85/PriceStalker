@@ -1,5 +1,5 @@
 import { systemLogRepository } from '../../../models';
-import type { LogScope } from './repositories/system-log.repository';
+import type { LogFilters, LogScope } from './repositories/system-log.repository';
 
 export class LogService {
   /**
@@ -39,7 +39,7 @@ export class LogService {
   /**
    * Clear logs based on filters
    */
-  async clearLogs(filters: { level?: string; context?: string; scope?: LogScope }) {
+  async clearLogs(filters: LogFilters) {
     return await systemLogRepository.clearAll(filters);
   }
 

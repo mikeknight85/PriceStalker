@@ -254,6 +254,15 @@ describe('Logging improvements', () => {
       expect(clearSysSql).toContain('level = $2');
       expect(clearSysParams).toEqual([['Scraper', 'Extraction', 'AI', 'Products', 'Retailers'], 'WARN']);
 
+      queryMock.mockClear();
+      const filters = { scope: 'all' as const, search: 'x', requestId: 'REQ-abc', domain: 'shop.test', productId: 42 };
+      await systemLogRepository.findAll(filters);
+      await systemLogRepository.clearAll(filters);
+      const whereOf = (sql: string) => sql.match(/WHERE .*?(?= ORDER BY|$)/)?.[0].trim();
+      const [listCall, , , purgeCall] = queryMock.mock.calls;
+      expect(whereOf(purgeCall[0])).toContain("details->>'requestId'");
+      expect(whereOf(purgeCall[0])).toBe(whereOf(listCall[0]));
+
       vi.doUnmock('../../src/config/database');
     });
   });
