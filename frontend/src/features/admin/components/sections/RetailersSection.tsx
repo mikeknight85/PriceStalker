@@ -107,7 +107,7 @@ export default function RetailersSection({ globalCurrencies, initialSearch }: Re
       ) : (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: '1.25rem' }}>
           {retailers.filter(r => r.domain.toLowerCase().includes(retailerSearch.toLowerCase())).map(r => {
-            const diag = diagnoseRetailerUserAgent(r.user_agent, r.use_browser_scraper);
+            const diag = diagnoseRetailerUserAgent(r.user_agent, r.use_browser_scraper, r.use_impersonated_http);
             return (
               <div key={r.id} className="settings-card" style={{ padding: '1.25rem', cursor: 'pointer', borderLeft: `4px solid ${r.active === false ? 'var(--danger)' : 'var(--primary)'}`, marginBottom: 0 }} onClick={() => handleEditRetailer(r)}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.5rem' }}>

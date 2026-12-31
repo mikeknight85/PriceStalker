@@ -1,5 +1,5 @@
 import React from 'react';
-import { GROUPED_PRESET_USER_AGENTS } from '../../admin/components';
+import { UserAgentPresetSelect } from '../../admin/components';
 import { RetailerConfig } from '../../../types/api';
 import Icon from '../../../components/Icon';
 
@@ -134,17 +134,13 @@ export default function DebugControls({ state, actions, children }: DebugControl
           {useOverride && (
             <div className="override-panel fade-in">
               <div className="form-group mb-3">
-                <label>User Agent</label>
-                <select className="form-control workstation-input" value={config.user_agent || ''} onChange={e => setConfig({ ...config, user_agent: e.target.value })}>
-                  <option value="">Default Server UA (Inherit)</option>
-                  {GROUPED_PRESET_USER_AGENTS.map(grp => (
-                    <optgroup key={grp.group} label={grp.group}>
-                      {grp.options.map(ua => (
-                        <option key={ua.value} value={ua.value}>{ua.label}</option>
-                      ))}
-                    </optgroup>
-                  ))}
-                </select>
+                <UserAgentPresetSelect
+                  label="User Agent"
+                  inheritLabel="Default Server UA (Inherit)"
+                  className="form-control workstation-input"
+                  config={config}
+                  onChange={value => setConfig({ ...config, user_agent: value })}
+                />
               </div>
 
               <div className="toggle-grid mb-3" style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap' }}>
