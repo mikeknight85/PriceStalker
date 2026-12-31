@@ -173,4 +173,32 @@ describe('issue #261: SystemSettingsService fulfillment negation phrases', () =>
       JSON.stringify(CANONICAL_SELECTOR_ARRAYS.generic_fulfillment_negation_phrases)
     );
   });
+
+  it('trims, de-duplicates and accepts an empty phrase list', async () => {
+    const { systemSettingsRepository } = await import('../../src/models');
+    const { SystemSettingsService } = await import('../../src/services/domain/system/settings/system');
+    const service = new SystemSettingsService();
+
+    await service.updateSettings({ generic_fulfillment_negation_phrases: '[" a ","a","","b"]' }, 1);
+    expect(systemSettingsRepository.set).toHaveBeenLastCalledWith('generic_fulfillment_negation_phrases', '["a","b"]');
+    await service.updateSettings({ generic_fulfillment_negation_phrases: '[]' }, 1);
+    expect(systemSettingsRepository.set).toHaveBeenLastCalledWith('generic_fulfillment_negation_phrases', '[]');
+  });
+
+  it.each([
+    ['broken JSON', '[not json'],
+    ['an object', '{}'],
+    ['a non-string entry', '["ok", 1]'],
+    ['too many phrases', JSON.stringify(Array.from({ length: 201 }, (_, i) => `phrase ${i}`))],
+    ['an overlong phrase', JSON.stringify(['x'.repeat(201)])],
+  ])('rejects %s with a 400 and saves nothing', async (_label, value) => {
+    const { systemSettingsRepository } = await import('../../src/models');
+    const { SystemSettingsService } = await import('../../src/services/domain/system/settings/system');
+    const service = new SystemSettingsService();
+
+    await expect(
+      service.updateSettings({ registration_enabled: 'true', generic_fulfillment_negation_phrases: value }, 1)
+    ).rejects.toMatchObject({ statusCode: 400 });
+    expect(systemSettingsRepository.set).not.toHaveBeenCalled();
+  });
 });
