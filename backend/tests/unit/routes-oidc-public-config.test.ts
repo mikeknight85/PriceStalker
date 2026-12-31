@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import express from 'express';
 import type { Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import { startTestServer } from '../helpers/test-server';
 
 /**
  * Issue #378.
@@ -59,9 +59,7 @@ describe('GET /api/auth/oidc/config/public (#378)', () => {
     const app = express();
     app.use(express.json());
     app.use('/api/auth/oidc', router);
-    server = app.listen(0);
-    await new Promise<void>((resolve) => server.once('listening', () => resolve()));
-    baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    ({ server, baseUrl } = await startTestServer(app));
   };
 
   beforeEach(() => {

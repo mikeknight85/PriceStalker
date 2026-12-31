@@ -1,8 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
 import express from 'express';
-import type { AddressInfo } from 'node:net';
 import { systemSettingsRepository } from '../../src/models';
 import type { AISettings } from '../../src/models/types';
+import { startTestServer } from '../helpers/test-server';
 
 /**
  * Which credential a connection test actually uses (issues #196, #198).
@@ -48,15 +48,14 @@ const testsRouter = (await import('../../src/routes/admin/settings/ai/tests')).d
 const app = express();
 app.use(express.json());
 app.use('/api/admin/settings/ai', testsRouter);
-const server = app.listen(0);
-const { port } = server.address() as AddressInfo;
+const { server, baseUrl } = await startTestServer(app);
 
 afterAll(() => {
   server.close();
 });
 
 async function postGeminiTest(body: Record<string, unknown>) {
-  const response = await fetch(`http://127.0.0.1:${port}/api/admin/settings/ai/test-gemini`, {
+  const response = await fetch(`${baseUrl}/api/admin/settings/ai/test-gemini`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(body),
