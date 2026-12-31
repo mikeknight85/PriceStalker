@@ -14,15 +14,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Lazy-load placeholder images are no longer stored as the product image
-  (#389). Salesforce Commerce Cloud / Demandware serves `images/empty.gif`
-  as the `src` until its script swaps it, and `isPlaceholderImageUrl` did not
-  recognise it, so extraction stopped at the placeholder instead of falling
-  through to the next candidate. `empty`, `shim`, `clear`, `gray` and the
-  remaining format variants are now matched as whole filenames rather than as
-  substrings of the path -- a substring test would have rejected real product
-  shots such as `sofa-3-seater-grey.png`, which was already the case for
-  `grey.gif`.
+- Retailers behind a WAF that answers plain HTTP with a bare `HTTP 406 Not
+  Acceptable` are now retried through the proxy and the browser scraper (#394).
+  Only `403` and `429` escalated as a bot challenge, so a `406` surfaced as
+  `unknown_scrape_failure`: no proxy retry, no browser fallback, and nothing
+  learned, so every later scrape repeated the same dead request.
 
 - The log scrubber now redacts every notification credential, not just the ones
   whose field name happens to contain `password`, `token` or `secret`. It
@@ -44,6 +40,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   already carried it -- true of the TypeScript defaults, but it had never been
   seeded, so the phrase matched neither list and a page whose only signal was
   "Coming soon" resolved to unknown.
+
+- Lazy-load placeholder images are no longer stored as the product image
+  (#389). Salesforce Commerce Cloud / Demandware serves `images/empty.gif`
+  as the `src` until its script swaps it, and `isPlaceholderImageUrl` did not
+  recognise it, so extraction stopped at the placeholder instead of falling
+  through to the next candidate. `empty`, `shim`, `clear`, `gray` and the
+  remaining format variants are now matched as whole filenames rather than as
+  substrings of the path -- a substring test would have rejected real product
+  shots such as `sofa-3-seater-grey.png`, which was already the case for
+  `grey.gif`.
 
 - Recognised soft-block challenge pages (`"sorry, we couldn't load this page right now"`) in challenge/block detection (migration `037_seed_soft_block_challenge_phrase`) and raised the challenge body size guard from `15000` to `25000` bytes to account for adblocker `<style>` injection.
 - Stripped `header`, `footer`, and `nav` elements in `checkGenericStockPhrases` so navigation links (such as `"Pre-Order"` category links) do not falsely mark in-stock products as `pre_order`.
