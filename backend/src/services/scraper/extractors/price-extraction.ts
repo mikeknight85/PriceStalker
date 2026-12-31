@@ -5,6 +5,7 @@ import {
   IGNORED_SCHEMA_KEYS,
   JSONLD_MAX_DEPTH,
   buildJsonLdIdIndex,
+  decodeBasicHtmlEntities,
   hasSchemaType,
   isIgnoredSchemaNode,
   normalizeSchemaCurrency,
@@ -14,7 +15,7 @@ import {
   resolveJsonLdPathWithParent,
 } from './jsonld-utils';
 import { selectMatchingVariantItem } from './schema-variant';
-import { classifySchemaPriceType } from './schema-price-type';
+import { classifySchemaPriceType, formatSchemaToken } from './schema-price-type';
 
 
 const SKIPPED_PRICE_TYPES: ReadonlySet<string> = new Set([
@@ -206,6 +207,63 @@ export function extractByRegex(html: string, patterns: string[]): string[] {
   return results;
 }
 
+interface SchemaNodeMeta {
+  variantName?: string;
+  sku?: string;
+  availability?: string;
+  seller?: string;
+}
+
+function extractNodeMeta(
+  record: Record<string, unknown>,
+  idIndex: Map<string, Record<string, unknown>>,
+  visitedIds: Set<string>,
+  inherited?: SchemaNodeMeta,
+  isVariantProduct = false
+): SchemaNodeMeta {
+  const isOfferOrVariant =
+    hasSchemaType(record, ['Offer', 'AggregateOffer', 'ProductModel', 'IndividualProduct']) ||
+    isVariantProduct;
+  const rawName = isOfferOrVariant && typeof record.name === 'string'
+    ? decodeBasicHtmlEntities(record.name.trim())
+    : '';
+  const variantName = rawName
+    ? (rawName.length > 50 ? `${rawName.slice(0, 47)}...` : rawName)
+    : inherited?.variantName;
+  const sku = typeof record.sku === 'string' && record.sku.trim()
+    ? decodeBasicHtmlEntities(record.sku.trim())
+    : inherited?.sku;
+  const availability = formatSchemaToken(record.availability) ?? inherited?.availability;
+  const sellerObj = record.seller ? resolveJsonLdNode(record.seller, idIndex, visitedIds) : null;
+  const seller = sellerObj && typeof sellerObj.name === 'string' && sellerObj.name.trim()
+    ? decodeBasicHtmlEntities(sellerObj.name.trim())
+    : inherited?.seller;
+  return { variantName, sku, availability, seller };
+}
+
+function buildJsonLdContext(
+  meta: SchemaNodeMeta,
+  method: ExtractionMethod,
+  priceType?: string | null
+): string | undefined {
+  const parts: string[] = [];
+  if (meta.variantName) {
+    parts.push(meta.variantName);
+  } else if (meta.sku) {
+    parts.push(`SKU: ${meta.sku}`);
+  }
+  if (meta.seller) parts.push(meta.seller);
+  if (priceType) parts.push(priceType);
+  if (meta.availability) parts.push(meta.availability);
+
+  const isReclassified = method !== 'json-ld';
+  if (parts.length === 0) {
+    return isReclassified ? 'JSON-LD (schema.org)' : undefined;
+  }
+  const summary = parts.join(' · ');
+  return isReclassified ? `${summary} (JSON-LD)` : summary;
+}
+
 /**
  * Extracts price candidates from JSON-LD metadata.
  */
@@ -229,12 +287,16 @@ export function extractJsonLdCandidates(
     depth = 0,
     inheritedCurrency?: string,
     visitedIds: Set<string> = new Set(),
-    visitedRefs: Set<object> = new Set()
+    visitedRefs: Set<object> = new Set(),
+    inheritedMeta?: SchemaNodeMeta,
+    isVariantProduct = false
   ) => {
     if (!obj || typeof obj !== 'object' || depth > JSONLD_MAX_DEPTH) return;
 
     if (Array.isArray(obj)) {
-      obj.forEach(item => findData(item, depth + 1, inheritedCurrency, visitedIds, visitedRefs));
+      obj.forEach((item) =>
+        findData(item, depth + 1, inheritedCurrency, visitedIds, visitedRefs, inheritedMeta, isVariantProduct)
+      );
       return;
     }
 
@@ -253,6 +315,7 @@ export function extractJsonLdCandidates(
 
     try {
       const resolvedCurrency = normalizeSchemaCurrency(record.priceCurrency, inheritedCurrency || currencyHint);
+      const nodeMeta = extractNodeMeta(record, idIndex, visitedIds, inheritedMeta, isVariantProduct);
 
       const activeSalePrices: number[] = [];
       let hasOriginalSpec = false;
@@ -309,6 +372,10 @@ export function extractJsonLdCandidates(
               if (method === 'original-price') {
                 hasOriginalSpec = true;
               }
+              const specMeta = extractNodeMeta(specRecord, idIndex, visitedIds, nodeMeta);
+              const priceTypeDisplay = formatSchemaToken(specRecord.priceType)
+                ?? (specRecord.validForMemberTier ? 'MemberTier' : null);
+
               const target = method !== 'json-ld'
                 ? secondaryCandidates
                 : hasSpecCustomScalar
@@ -318,6 +385,7 @@ export function extractJsonLdCandidates(
                 price: p.price,
                 currency: specCurrency,
                 method,
+                context: buildJsonLdContext(specMeta, method, priceTypeDisplay),
                 confidence: 0.95
               });
             }
@@ -352,6 +420,7 @@ export function extractJsonLdCandidates(
               price: p.price,
               currency: candidateCurrency,
               method: 'json-ld',
+              context: buildJsonLdContext(nodeMeta, 'json-ld'),
               confidence: 0.95
             });
           } else if (activeSalePrices.length > 0) {
@@ -360,6 +429,7 @@ export function extractJsonLdCandidates(
                 price: p.price,
                 currency: candidateCurrency,
                 method: 'original-price',
+                context: buildJsonLdContext(nodeMeta, 'original-price'),
                 confidence: 0.95
               });
             }
@@ -368,6 +438,7 @@ export function extractJsonLdCandidates(
               price: p.price,
               currency: candidateCurrency,
               method: 'json-ld',
+              context: buildJsonLdContext(nodeMeta, 'json-ld'),
               confidence: 0.95
             });
           }
@@ -379,9 +450,11 @@ export function extractJsonLdCandidates(
         if (key === 'priceSpecification' || IGNORED_SCHEMA_KEYS.has(key)) continue;
         if (key === 'offers') {
           const offers = Array.isArray(record.offers) ? record.offers : [record.offers];
-          offers.forEach(offer => findData(offer, depth + 1, resolvedCurrency, visitedIds, visitedRefs));
+          offers.forEach((offer) => {
+            findData(offer, depth + 1, resolvedCurrency, visitedIds, visitedRefs, nodeMeta, false);
+          });
         } else {
-          findData(record[key], depth + 1, resolvedCurrency, visitedIds, visitedRefs);
+          findData(record[key], depth + 1, resolvedCurrency, visitedIds, visitedRefs, nodeMeta, key === 'hasVariant');
         }
       }
     } finally {
