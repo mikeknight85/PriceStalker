@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 
 const adminUser = {
   id: 1,
@@ -243,4 +243,131 @@ test('ProductDetail: shows inline 422 error on invalid variant edit and updates 
   await page.getByRole('button', { name: 'Save', exact: true }).click({ force: true });
 
   await expect(page.getByText('L / Dusty Blue')).toBeVisible();
+});
+
+const optionReview = {
+  needsReview: true,
+  name: 'Laptop',
+  imageUrl: null,
+  stockStatus: 'in_stock',
+  reviewReason: 'multiple_options',
+  url: 'https://shop.example/laptop',
+  category: null,
+  variant_options: null,
+  variant_id: null,
+  variant_label: null,
+  html: null,
+  priceCandidates: [
+    { sku: 'L-256', label: '256 GB / Silver', price: 1000, stock: 'in_stock' },
+    // Same price as the one above, and still another option.
+    { sku: 'L-256-B', label: '256 GB / Black', price: 1000, stock: 'out_of_stock' },
+    { sku: 'L-512', label: '512 GB / Silver', price: 1300, stock: 'in_stock' },
+  ].map(o => ({
+    price: o.price, currency: 'AUD', method: 'json-ld', confidence: 0.95, context: o.label,
+    variant: { variant_id: o.sku, variant_options: o.label.split(' / '), variant_label: o.label, stock_status: o.stock },
+  })),
+};
+
+/** Serves the pages these tests need, and collects what they save. */
+async function serveOptions(page: Page, product: Record<string, unknown>) {
+  const saved: any[] = [];
+  await page.route('**/api/**', async (route) => {
+    const req = route.request();
+    const path = new URL(req.url()).pathname;
+    if (path === '/api/profile') return route.fulfill({ json: adminUser });
+    if (path === '/api/settings/discovery/status') return route.fulfill({ json: { enabled: false } });
+    if (path === '/api/settings/product-defaults') return route.fulfill({ json: { refresh_interval: 43200, instance_refresh_interval: 43200 } });
+    if (path === '/api/settings/currencies' || path === '/api/products/items') return route.fulfill({ json: [] });
+    if (path === '/api/products' && req.method() === 'POST') {
+      const body = req.postDataJSON();
+      if (body.selectedPrice === undefined) return route.fulfill({ json: optionReview });
+      saved.push(body);
+      return route.fulfill({ status: 201, json: product });
+    }
+    if (path === '/api/products') return route.fulfill({ json: [] });
+    if (path === '/api/products/1/scan') return route.fulfill({ json: { ...optionReview, id: 1 } });
+    if (path === '/api/products/1/confirm') {
+      saved.push(req.postDataJSON());
+      return route.fulfill({ json: product });
+    }
+    if (path === '/api/products/1') return route.fulfill({ json: { ...product, stats: { min_price: 49, max_price: 49, avg_price: 49, price_count: 1 } } });
+    if (path === '/api/prices/1/history') return route.fulfill({ json: { product, prices: [] } });
+    return route.fulfill({ json: {} });
+  });
+  return saved;
+}
+
+test('Adding a page with several options: the option picked by keyboard is what gets saved', async ({ page }) => {
+  const saved = await serveOptions(page, baseProduct);
+  await page.goto('/products/new');
+  await page.getByLabel('Product URL').fill(optionReview.url);
+  await page.getByRole('button', { name: /Add Product/i }).click({ force: true });
+
+  const dialog = page.getByRole('dialog', { name: 'Select Product Option' });
+  await expect(dialog.getByRole('radio')).toHaveCount(3);
+  await expect(dialog.getByRole('radio', { name: /256 GB \/ Black/ })).toContainText('Out of stock');
+  await expect(dialog.getByRole('radio').first()).toBeFocused();
+
+  await page.keyboard.press('ArrowDown');
+  await expect(dialog.getByRole('radio', { checked: true })).toContainText('256 GB / Black');
+  await page.keyboard.press('ArrowDown');
+  await expect(dialog.getByRole('radio', { checked: true })).toContainText('512 GB / Silver');
+  await page.keyboard.press('ArrowUp');
+  await dialog.getByRole('button', { name: 'Confirm Selection' }).focus();
+  await page.keyboard.press('Enter');
+
+  await expect.poll(() => saved.length).toBe(1);
+  expect(saved[0]).toMatchObject({
+    selectedPrice: 1000, stockStatus: 'out_of_stock',
+    variant_id: 'L-256-B', variant_options: ['256 GB', 'Black'], variant_label: '256 GB / Black',
+  });
+});
+
+test('Escape closes the option dialog without saving', async ({ page }) => {
+  const saved = await serveOptions(page, baseProduct);
+  await page.goto('/products/new');
+  await page.getByLabel('Product URL').fill(optionReview.url);
+  await page.getByRole('button', { name: /Add Product/i }).click({ force: true });
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(saved).toEqual([]);
+});
+
+test('A tracked option that vanished is explained, and a re-scan replaces it', async ({ page }) => {
+  const saved = await serveOptions(page, { ...baseProduct, unavailable_reason: 'variant_not_found', failure_streak: 1 });
+  await page.goto('/products/1');
+  await expect(page.getByText(/The option you track is no longer listed on the page/).first()).toBeVisible();
+
+  await page.getByRole('button', { name: 'Troubleshoot Price' }).click();
+  await page.getByRole('radio', { name: /512 GB/ }).click();
+  await page.getByRole('button', { name: 'Confirm Selection' }).click();
+  await expect.poll(() => saved.length).toBe(1);
+  expect(saved[0]).toMatchObject({ selectedPrice: 1300, variant_id: 'L-512', stockStatus: 'in_stock' });
+});
+
+test('The option dialog fits a phone and shows page text as text', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 640 });
+  await serveOptions(page, baseProduct);
+  await page.route('**/api/products', route => route.request().method() === 'POST'
+    ? route.fulfill({ json: { ...optionReview, priceCandidates: Array.from({ length: 60 }, (_, i) => ({
+        price: 10 + i, currency: 'AUD', method: 'json-ld', confidence: 0.95,
+        variant: { variant_id: `v${i}`, variant_options: null, variant_label: `<img src=x onerror="window.hacked=1">${'Longwordwithoutspaces'.repeat(4)} ${i}`, stock_status: 'in_stock' },
+      })) } })
+    : route.fulfill({ json: [] }));
+  await page.goto('/products/new');
+  await page.getByLabel('Product URL').fill(optionReview.url);
+  await page.getByRole('button', { name: /Add Product/i }).click({ force: true });
+  await expect(page.getByRole('radio')).toHaveCount(60);
+  await expect(page.getByRole('radio').first()).toContainText('<img src=x');
+  expect(await page.evaluate(() => (window as unknown as { hacked?: number }).hacked)).toBeUndefined();
+
+  const { box, overflow } = await page.getByRole('dialog').evaluate(el => ({
+    box: el.getBoundingClientRect().toJSON(), overflow: el.scrollWidth - el.clientWidth,
+  }));
+  expect(overflow).toBeLessThanOrEqual(0);
+  expect(box.left).toBeGreaterThanOrEqual(0);
+  expect(box.right).toBeLessThanOrEqual(360);
+  expect(box.bottom).toBeLessThanOrEqual(640);
+  await expect(page.getByRole('button', { name: 'Confirm Selection' })).toBeInViewport();
 });

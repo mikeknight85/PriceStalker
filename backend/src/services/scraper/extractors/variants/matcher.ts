@@ -25,47 +25,58 @@ function getVariantTokenSet(variant: ExtractedVariant): Set<string> {
   return tokens;
 }
 
-/**
- * Matches extracted variants against typed option tokens and/or a bound variant ID.
- * When both options and ID are provided, the ID narrows the option matches when
- * present on the page and falls back to option matching if the ID rotated or disappeared.
- * Enforces whole-token matching only (`Small` will not match `X Small`) with
- * case, space, hyphen, and underscore normalization.
- */
-export function matchVariants(variants: ExtractedVariant[], target: VariantTarget): ExtractedVariant[] {
-  const normalizedTargetOptions = normalizeVariantOptions(target.variantOptions);
-  const targetTokens = (normalizedTargetOptions || [])
-    .map(normalizeVariantToken)
-    .filter(Boolean);
-
-  const byValues = targetTokens.length > 0
-    ? variants.filter(variant => {
-        const tokenSet = getVariantTokenSet(variant);
-        return targetTokens.every(t => tokenSet.has(t));
-      })
-    : [];
-
-  const targetId = typeof target.variantId === 'string' ? target.variantId.trim() : '';
-  if (!targetId) {
-    return byValues;
-  }
-
-  const targetLower = targetId.toLowerCase();
-  const pool = targetTokens.length > 0 ? byValues : variants;
-  const pinned = pool.filter(v => v.id && v.id.trim().toLowerCase() === targetLower);
-
-  if (pinned.length > 0 || targetTokens.length === 0) {
-    return pinned;
-  }
-
-  return byValues;
+function sameTokens(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
+  return a.size === b.size && [...a].every(token => b.has(token));
 }
 
 /**
- * Resolves final stock status and price for a tracked URL's target variant:
- * - No variants found on page -> `no_variants_found` (treat scrape as failed)
- * - Variants present, none match -> `no_match` (mark URL out of stock)
- * - Multiple matches -> `in_stock` if any match is in stock, using lowest in-stock price
+ * Finds the variants a stored choice refers to.
+ *
+ * An ID is the strongest identity a page offers: it survives renaming and
+ * reordering. When it is gone, only a variant with exactly the same options may
+ * take its place, because a looser match would be a different variant. Options
+ * typed by hand, without an ID, may name part of a variant ("Small" for any
+ * colour of small), but an exact match still wins over a partial one.
+ *
+ * Matches whole tokens only (`Small` does not match `X Small`).
+ */
+export function matchVariants(variants: ExtractedVariant[], target: VariantTarget): ExtractedVariant[] {
+  const targetTokens = new Set(
+    (normalizeVariantOptions(target.variantOptions) || []).map(normalizeVariantToken).filter(Boolean)
+  );
+  const byExactOptions = (pool: ExtractedVariant[]) =>
+    targetTokens.size > 0 ? pool.filter(v => sameTokens(getVariantTokenSet(v), targetTokens)) : [];
+
+  const targetId = target.variantId?.trim().toLowerCase();
+  if (targetId) {
+    const byId = variants.filter(v => v.id?.trim().toLowerCase() === targetId);
+    // Some shops repeat one ID on several variants; the options then decide.
+    if (byId.length > 1 && targetTokens.size > 0) return byExactOptions(byId);
+    return byId.length > 0 ? byId : byExactOptions(variants);
+  }
+
+  const exact = byExactOptions(variants);
+  if (exact.length > 0 || targetTokens.size === 0) return exact;
+  return variants.filter(variant => {
+    const tokens = getVariantTokenSet(variant);
+    return [...targetTokens].every(token => tokens.has(token));
+  });
+}
+
+/** Best first: what a shopper could buy, then what we cannot tell, then what is sold out. */
+const STOCK_PRECEDENCE: readonly StockStatus[] = [
+  'in_stock', 'pre_order', 'member_only', 'unknown', 'out_of_stock', 'not_available',
+];
+
+/**
+ * Resolves the stock status and price of the chosen variant.
+ *
+ * - No variants on the page -> `no_variants_found`
+ * - Variants, but not the chosen one -> `no_match`
+ * - Several matches -> the best status any of them has, at its lowest price
+ *
+ * The price is null when every match is sold out: what a sold-out variant lists
+ * is not a price anyone can pay. Its listed price stays in `matchedVariants`.
  */
 export function resolveVariantScrape(
   variants: ExtractedVariant[],
@@ -73,69 +84,36 @@ export function resolveVariantScrape(
   strategy: VariantExtractionMode,
   currencyHint?: string | null
 ): VariantResolutionResult {
-  if (variants.length === 0) {
-    return {
-      status: 'no_variants_found',
-      strategy,
-      totalVariants: 0,
-      matchedVariants: [],
-      hasVariantPrice: false,
-    };
-  }
+  return summariseMatches(variants, matchVariants(variants, target), strategy, currencyHint);
+}
 
-  const matched = matchVariants(variants, target);
-  if (matched.length === 0) {
-    return {
-      status: 'no_match',
-      strategy,
-      totalVariants: variants.length,
-      matchedVariants: [],
-      stockStatus: 'out_of_stock',
-      price: null,
-      hasVariantPrice: false,
-    };
-  }
+/** As above, for matches found some other way. */
+export function summariseMatches(
+  variants: ExtractedVariant[],
+  matched: ExtractedVariant[],
+  strategy: VariantExtractionMode,
+  currencyHint?: string | null
+): VariantResolutionResult {
+  const base = { strategy, totalVariants: variants.length, matchedVariants: matched, hasVariantPrice: false };
+  if (variants.length === 0) return { ...base, status: 'no_variants_found' };
+  if (matched.length === 0) return { ...base, status: 'no_match' };
 
-  const inStockMatches = matched.filter(v => v.stockStatus === 'in_stock');
-  const preOrderMatches = matched.filter(v => v.stockStatus === 'pre_order');
-  const memberOnlyMatches = matched.filter(v => v.stockStatus === 'member_only');
-
-  let stockStatus: StockStatus = 'out_of_stock';
-  let activePool: ExtractedVariant[] = [];
-
-  if (inStockMatches.length > 0) {
-    stockStatus = 'in_stock';
-    activePool = inStockMatches;
-  } else if (preOrderMatches.length > 0) {
-    stockStatus = 'pre_order';
-    activePool = preOrderMatches;
-  } else if (memberOnlyMatches.length > 0) {
-    stockStatus = 'member_only';
-    activePool = memberOnlyMatches;
-  }
-
-  const hasVariantPrice = matched.some(v => typeof v.price === 'number' && Number.isFinite(v.price) && v.price > 0);
-
-  let selectedPrice: { price: number; currency: string } | null = null;
-  if (activePool.length > 0) {
-    const priced = activePool
-      .filter((v): v is ExtractedVariant & { price: number } => typeof v.price === 'number' && Number.isFinite(v.price) && v.price > 0)
-      .sort((a, b) => a.price - b.price);
-    if (priced.length > 0) {
-      selectedPrice = {
-        price: priced[0].price,
-        currency: priced[0].currency || currencyHint || '',
-      };
-    }
-  }
+  const stockStatus = STOCK_PRECEDENCE.find(status => matched.some(v => v.stockStatus === status)) ?? 'unknown';
+  const hasPrice = (v: ExtractedVariant): v is ExtractedVariant & { price: number } =>
+    typeof v.price === 'number' && Number.isFinite(v.price) && v.price > 0;
+  const cheapest = stockStatus === 'out_of_stock' || stockStatus === 'not_available'
+    ? undefined
+    : matched.filter(v => v.stockStatus === stockStatus).filter(hasPrice).sort((a, b) => a.price - b.price)[0];
 
   return {
+    ...base,
     status: 'matched',
-    strategy,
-    totalVariants: variants.length,
-    matchedVariants: matched,
     stockStatus,
-    price: selectedPrice,
-    hasVariantPrice,
+    ...(stockStatus === 'unknown'
+      ? { stockUnknownReason: matched.some(v => v.availabilityText) ? 'stock_unrecognised' : 'stock_not_found' }
+      : {}),
+    usesPageStock: stockStatus === 'unknown' && matched.every(v => v.usesPageStock === true),
+    price: cheapest ? { price: cheapest.price, currency: cheapest.currency || currencyHint || '' } : null,
+    hasVariantPrice: matched.some(hasPrice),
   };
 }

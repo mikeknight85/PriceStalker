@@ -78,3 +78,20 @@ describe('PriceSelectionModal multi-option helpers (#277)', () => {
     expect(defaultOrder.map(c => c.price)).toEqual([249, 1049, 1249]);
   });
 });
+
+describe('options that carry an identity (#277)', () => {
+  const option = (id: string, price: number) => ({
+    price, currency: 'USD', method: 'json-ld', confidence: 0.95, context: id,
+    variant: { variant_id: id, variant_options: null, variant_label: id },
+  });
+
+  it('keeps two options at the same price apart', () => {
+    expect(prepareModalCandidates([option('red', 50), option('blue', 50)], 'multiple_options').map(c => c.variant?.variant_id))
+      .toEqual(['red', 'blue']);
+  });
+
+  it('lists the options before other prices of the page', () => {
+    const pagePrice = { price: 10, currency: 'USD', method: 'custom-css', confidence: 0.99 };
+    expect(prepareModalCandidates([pagePrice, option('red', 50)], 'multiple_options')[0].variant?.variant_id).toBe('red');
+  });
+});

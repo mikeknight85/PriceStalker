@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '../../../auth';
 import { formatPrice } from '../../../../utils/format';
 import LoadingSpinner from '../../../../components/LoadingSpinner';
@@ -8,17 +8,20 @@ import { useQuery } from '@tanstack/react-query';
 import { currenciesQuery } from '../../../../api/queries';
 import {
   REVIEW_REASON_COPY,
+  getCandidateContextText,
   getModalTitle,
   prepareModalCandidates,
   type ModalPriceCandidate,
+  type CandidateVariant,
 } from './utils';
+import { stockStatusLabel } from '../../../../utils/availability';
 
 export type PriceCandidate = ModalPriceCandidate;
 
 interface PriceSelectionModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onSelect: (price: number, method: string, currency: string, category: string | null, selector?: string) => void;
+  onSelect: (price: number, method: string, currency: string, category: string | null, selector?: string, variant?: CandidateVariant) => void;
   productName: string | null;
   imageUrl: string | null;
   candidates: PriceCandidate[];
@@ -35,7 +38,11 @@ interface PriceSelectionModalProps {
 }
 
 const METHOD_LABELS: Record<string, string> = {
-  'json-ld': 'Structured Data',
+  'json-ld': 'JSON-LD (Schema.org)',
+  'schema-microdata': 'Microdata (Schema.org)',
+  'custom-css': 'Retailer Rule',
+  'custom-regex': 'Pattern Match',
+  'standard-css': 'CSS Selector',
   'site-specific': 'Site Scraper',
   'generic-css': 'CSS Selector',
   'ai': 'AI Extraction',
@@ -43,28 +50,13 @@ const METHOD_LABELS: Record<string, string> = {
   'deal-price': 'Limited Deal',
   'original-price': 'Original Price / RRP',
   'pre-order-price': 'Pre-order Price',
+  'variant': 'Product Option',
 };
 
-const METHOD_DESCRIPTIONS: Record<string, string> = {
-  'json-ld': 'Found in page metadata (schema.org)',
-  'site-specific': 'Extracted using site-specific rules',
-  'generic-css': 'Found using general price selectors',
-  'ai': 'Detected by AI analysis',
-  'member-price': 'Price available to members/subscribers',
-  'deal-price': 'Promotional or limited-time deal',
-  'original-price': 'Original list price or MSRP / RRP',
-  'pre-order-price': 'Price for item currently in pre-order',
-};
-
-type PriceTypeFilter = 'all' | 'standard' | 'deal' | 'member' | 'rrp';
-
-const FILTER_METHODS: Record<PriceTypeFilter, string[]> = {
-  all: [],
-  standard: ['custom-css', 'json-ld', 'standard-css', 'generic-css', 'ai', 'site-specific'],
-  deal: ['deal-price'],
-  member: ['member-price'],
-  rrp: ['original-price', 'pre-order-price'],
-};
+/** Shown for an option that cannot be bought now. In stock is the normal case and needs no label. */
+function soldOutLabel(status?: string | null): string | null {
+  return status && status !== 'in_stock' && status !== 'unknown' ? stockStatusLabel(status) : null;
+}
 
 const PriceSelectionModal: React.FC<PriceSelectionModalProps> = ({
   isOpen,
@@ -79,7 +71,6 @@ const PriceSelectionModal: React.FC<PriceSelectionModalProps> = ({
 }) => {
   const { user } = useAuth();
 
-  const [activeFilter, setActiveFilter] = useState<PriceTypeFilter>('all');
   const [showManualEntry, setShowManualEntry] = useState(false);
   const [manualPrice, setManualPrice] = useState('');
   const [manualCurrency, setManualCurrency] = useState('');
@@ -98,7 +89,7 @@ const PriceSelectionModal: React.FC<PriceSelectionModalProps> = ({
 
   // Zone A: Price Context summary extraction
   const priceContext = useMemo(() => {
-    const types = ['deal-price', 'member-price', 'original-price'];
+    const types = ['deal-price', 'member-price', 'pre-order-price', 'original-price'];
     return types.reduce((acc, method) => {
       const match = candidates.find(c => c.method === method);
       if (match) acc[method] = match;
@@ -106,23 +97,43 @@ const PriceSelectionModal: React.FC<PriceSelectionModalProps> = ({
     }, {} as Record<string, PriceCandidate>);
   }, [candidates]);
 
-  // Filter candidates list dynamically by pill-tabs
-  const filteredCandidates = useMemo(() => {
-    if (activeFilter === 'all') return uniqueCandidates;
-    const allowed = FILTER_METHODS[activeFilter];
-    return uniqueCandidates.filter(c => allowed.includes(c.method));
-  }, [uniqueCandidates, activeFilter]);
-
-  // Track selection index in the active filtered list
+  // Track selection index in the candidates list
   const [selectedIndex, setSelectedIndex] = useState<number | null>(0);
 
   // Handle selected candidate state syncing
-  React.useEffect(() => {
-    setSelectedIndex(filteredCandidates.length > 0 ? 0 : null);
+  useEffect(() => {
+    setSelectedIndex(uniqueCandidates.length > 0 ? 0 : null);
     setWarningMessage(null);
-  }, [filteredCandidates]);
+  }, [uniqueCandidates]);
+
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const optionRefs = useRef<Array<HTMLDivElement | null>>([]);
+
+  // Keyboard users start inside the dialog, not on the page behind it.
+  useEffect(() => {
+    if (isOpen) (optionRefs.current[0] ?? dialogRef.current)?.focus();
+  }, [isOpen, uniqueCandidates]);
 
   if (!isOpen) return null;
+
+  const select = (index: number) => {
+    setSelectedIndex(index);
+    setWarningMessage(null);
+  };
+
+  /** The keys a native radio group answers to. */
+  const handleOptionKey = (event: React.KeyboardEvent, index: number) => {
+    const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[event.key];
+    if (step !== undefined) {
+      event.preventDefault();
+      const next = (index + step + uniqueCandidates.length) % uniqueCandidates.length;
+      select(next);
+      optionRefs.current[next]?.focus();
+    } else if (event.key === ' ' || event.key === 'Enter') {
+      event.preventDefault();
+      select(index);
+    }
+  };
 
   const handleConfirm = async () => {
     if (showManualEntry) {
@@ -137,7 +148,7 @@ const PriceSelectionModal: React.FC<PriceSelectionModalProps> = ({
         // candidate, keep that candidate's method and selector so the backend
         // can still learn the retailer configuration.
         if (manualSource && parsed === manualSource.price) {
-          await onSelect(parsed, manualSource.method, manualCurrency, category || null, manualSource.selector);
+          await onSelect(parsed, manualSource.method, manualCurrency, category || null, manualSource.selector, manualSource.variant);
         } else {
           await onSelect(parsed, 'manual', manualCurrency, category || null);
         }
@@ -148,7 +159,7 @@ const PriceSelectionModal: React.FC<PriceSelectionModalProps> = ({
     }
 
     if (selectedIndex === null || selectedIndex < 0 || isSubmitting) return;
-    const selected = filteredCandidates[selectedIndex];
+    const selected = uniqueCandidates[selectedIndex];
 
     if (!selected.currency) {
       setManualPrice(String(selected.price));
@@ -167,7 +178,7 @@ const PriceSelectionModal: React.FC<PriceSelectionModalProps> = ({
 
     setIsSubmitting(true);
     try {
-      await onSelect(selected.price, selected.method, selected.currency, category || null, selected.selector);
+      await onSelect(selected.price, selected.method, selected.currency, category || null, selected.selector, selected.variant);
     } finally {
       setIsSubmitting(false);
     }
@@ -185,18 +196,16 @@ const PriceSelectionModal: React.FC<PriceSelectionModalProps> = ({
     return '#6b7280';
   };
 
-  // Determine if specific tabs should be displayed
-  const availableTabs = (['all', 'standard', 'deal', 'member', 'rrp'] as PriceTypeFilter[]).filter(tab => {
-    if (tab === 'all') return true;
-    const allowed = FILTER_METHODS[tab];
-    return uniqueCandidates.some(c => allowed.includes(c.method));
-  });
-
   return (
-    <div className="price-modal-overlay">
-      <div className="price-modal">
+    <div
+      className="price-modal-overlay"
+      onKeyDown={event => {
+        if (event.key === 'Escape' && !isSubmitting) onClose();
+      }}
+    >
+      <div className="price-modal" role="dialog" aria-modal="true" aria-labelledby="price-modal-title" ref={dialogRef} tabIndex={-1}>
         <div className="price-modal-header">
-          <h2 className="price-modal-title">
+          <h2 className="price-modal-title" id="price-modal-title">
             {getModalTitle(reviewReason, uniqueCandidates.length)}
           </h2>
           <p className="price-modal-subtitle">
@@ -227,6 +236,14 @@ const PriceSelectionModal: React.FC<PriceSelectionModalProps> = ({
                 </span>
               </div>
             )}
+            {priceContext['pre-order-price'] && (
+              <div className="price-context-item preorder">
+                <span className="price-context-item-label">Pre-order</span>
+                <span className="price-context-item-price">
+                  {formatPrice(priceContext['pre-order-price'].price, priceContext['pre-order-price'].currency, user?.locale)}
+                </span>
+              </div>
+            )}
             {priceContext['original-price'] && (
               <div className="price-context-item rrp">
                 <span className="price-context-item-label">Original RRP</span>
@@ -252,21 +269,6 @@ const PriceSelectionModal: React.FC<PriceSelectionModalProps> = ({
         {warningMessage && (
           <div className="warning-banner">
             <Icon name="alertTriangle" /> {warningMessage}
-          </div>
-        )}
-
-        {/* Zone B: Type Filter Tab Pills */}
-        {!showManualEntry && availableTabs.length > 1 && (
-          <div className="price-filter-tabs">
-            {availableTabs.map(tab => (
-              <button
-                key={tab}
-                className={`price-filter-tab ${activeFilter === tab ? 'active' : ''}`}
-                onClick={() => setActiveFilter(tab)}
-              >
-                {tab.toUpperCase()}
-              </button>
-            ))}
           </div>
         )}
 
@@ -313,20 +315,22 @@ const PriceSelectionModal: React.FC<PriceSelectionModalProps> = ({
               </button>
             </div>
           ) : (
-            <div className="price-candidates-list">
-              {filteredCandidates.length === 0 ? (
+            <div className="price-candidates-list" role="radiogroup" aria-labelledby="price-modal-title">
+              {uniqueCandidates.length === 0 ? (
                 <div style={{ textAlign: 'center', padding: '2rem 0', color: 'var(--text-muted)', fontSize: '0.875rem' }}>
-                  No candidates found for this price type filter.
+                  No price candidates found.
                 </div>
               ) : (
-                filteredCandidates.map((candidate, index) => (
+                uniqueCandidates.map((candidate, index) => (
                   <div
                     key={index}
                     className={`price-candidate ${selectedIndex === index ? 'selected' : ''}`}
-                    onClick={() => {
-                      setSelectedIndex(index);
-                      setWarningMessage(null);
-                    }}
+                    ref={element => { optionRefs.current[index] = element; }}
+                    role="radio"
+                    aria-checked={selectedIndex === index}
+                    tabIndex={selectedIndex === index ? 0 : -1}
+                    onClick={() => select(index)}
+                    onKeyDown={event => handleOptionKey(event, index)}
                   >
                     <div className="price-candidate-check">
                       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
@@ -344,30 +348,20 @@ const PriceSelectionModal: React.FC<PriceSelectionModalProps> = ({
                         {getConfidenceLabel(candidate.confidence)} confidence
                       </span>
                     </div>
-                    {candidate.context ? (
-                      <>
-                        <div className="price-candidate-option">
-                          {candidate.context}
-                        </div>
-                        <div className="price-candidate-method">
-                          {METHOD_LABELS[candidate.method] || candidate.method}
-                        </div>
-                        {METHOD_DESCRIPTIONS[candidate.method] && (
-                          <div className="price-candidate-context">
-                            {METHOD_DESCRIPTIONS[candidate.method]}
-                          </div>
+                    {candidate.variant && (
+                      <div className="price-candidate-option">
+                        {candidate.variant.variant_label || candidate.context}
+                        {soldOutLabel(candidate.variant.stock_status) && (
+                          <span className="price-candidate-stock">{soldOutLabel(candidate.variant.stock_status)}</span>
                         )}
-                      </>
-                    ) : (
-                      <>
-                        <div className="price-candidate-method">
-                          {METHOD_LABELS[candidate.method] || candidate.method}
-                        </div>
-                        <div className="price-candidate-context">
-                          {METHOD_DESCRIPTIONS[candidate.method] || 'No additional context'}
-                        </div>
-                      </>
+                      </div>
                     )}
+                    <div className="price-candidate-method">
+                      {METHOD_LABELS[candidate.method] || candidate.method}
+                    </div>
+                    <div className="price-candidate-context">
+                      {getCandidateContextText(candidate.variant ? { ...candidate, context: undefined } : candidate, user?.locale)}
+                    </div>
                     {candidate.selector && (
                       <div className="candidate-selector-wrapper">
                         <code className="candidate-selector" title={candidate.selector}>

@@ -41,6 +41,8 @@ test('creates complete, private local development configuration', () => {
     'JWT_SECRET',
     'DATABASE_URL',
     'LOCAL_POSTGRES_PORT',
+    'DISABLE_TELEMETRY',
+    'DISABLE_PRICE_CHECK_SCHEDULER',
   ]);
   assert.equal(environment.POSTGRES_USER, 'postgres');
   assert.match(environment.POSTGRES_PASSWORD, /^[a-f0-9]{64}$/);
@@ -60,7 +62,7 @@ test('preserves configured values and adds only missing values', () => {
   const result = configureLocalEnvironment({ directory });
   const environment = readEnvironment(directory);
 
-  assert.deepEqual(result.changedKeys, ['POSTGRES_USER', 'POSTGRES_DB', 'LOCAL_POSTGRES_PORT']);
+  assert.deepEqual(result.changedKeys, ['POSTGRES_USER', 'POSTGRES_DB', 'LOCAL_POSTGRES_PORT', 'DISABLE_TELEMETRY', 'DISABLE_PRICE_CHECK_SCHEDULER']);
   assert.equal(environment.POSTGRES_PASSWORD, 'preserved-password');
   assert.equal(environment.JWT_SECRET, 'preserved-jwt');
   assert.equal(environment.DATABASE_URL, configuredUrl);
@@ -82,9 +84,97 @@ test('replaces placeholders and builds a matching local database URL', () => {
   assert.equal(databaseUrl.hostname, '127.0.0.1');
 });
 
+/**
+ * Issue #374: `make dev` reported every local workspace to the production
+ * telemetry collector. The scheduler boot-pings 120 seconds after start and
+ * then daily, and nothing at runtime distinguishes a dev session from a real
+ * install -- `NODE_ENV` is set by neither the Makefile nor the backend's `dev`
+ * script -- so the opt-out has to be written into the generated `.env`.
+ */
+test('opts a fresh local workspace out of telemetry', () => {
+  const directory = createTemporaryDirectory();
+  configureLocalEnvironment({ directory, requestedPort: '55432' });
+
+  assert.equal(readEnvironment(directory).DISABLE_TELEMETRY, 'true');
+});
+
+test('adds the telemetry opt-out to an existing .env that predates it', () => {
+  const directory = createTemporaryDirectory();
+  // A workspace configured before #374, which is every existing checkout.
+  writeFileSync(
+    join(directory, '.env'),
+    'POSTGRES_USER=postgres\nPOSTGRES_PASSWORD=existing\nPOSTGRES_DB=priceghost\nJWT_SECRET=existing\nDATABASE_URL=postgresql://x\nLOCAL_POSTGRES_PORT=5432\n',
+  );
+
+  const result = configureLocalEnvironment({ directory });
+
+  assert.deepEqual(result.changedKeys, ['DISABLE_TELEMETRY', 'DISABLE_PRICE_CHECK_SCHEDULER']);
+  assert.equal(readEnvironment(directory).DISABLE_TELEMETRY, 'true');
+});
+
+test('never overrides a developer who deliberately enabled telemetry', () => {
+  const directory = createTemporaryDirectory();
+  // Someone testing the ping itself, or the Admin telemetry panel.
+  writeFileSync(
+    join(directory, '.env'),
+    'POSTGRES_USER=postgres\nPOSTGRES_PASSWORD=existing\nPOSTGRES_DB=priceghost\nJWT_SECRET=existing\nDATABASE_URL=postgresql://x\nLOCAL_POSTGRES_PORT=5432\nDISABLE_TELEMETRY=false\n',
+  );
+
+  const result = configureLocalEnvironment({ directory });
+
+  // An opt-out that re-asserts itself on every `make dev` is a bug of its own.
+  assert.ok(!result.changedKeys.includes('DISABLE_TELEMETRY'));
+  assert.equal(readEnvironment(directory).DISABLE_TELEMETRY, 'false');
+});
+
 test('rejects an invalid local PostgreSQL port', () => {
   assert.throws(
     () => configureLocalEnvironment({ directory: createTemporaryDirectory(), requestedPort: '70000' }),
     /LOCAL_POSTGRES_PORT must be a number from 1 to 65535/,
   );
+});
+
+/**
+ * Issue #392: the price-check sweep runs every minute against every due
+ * product, and a local database is frequently a restored production backup --
+ * so `make dev` scraped the developer's entire real catalogue alongside their
+ * live instance, doubling the request rate a retailer sees from one IP.
+ *
+ * Same shape as the telemetry opt-out above, and for the same reason: nothing
+ * at runtime distinguishes a dev session from a real install.
+ */
+test('opts a fresh local workspace out of the price-check scheduler', () => {
+  const directory = createTemporaryDirectory();
+  configureLocalEnvironment({ directory, requestedPort: '55432' });
+
+  assert.equal(readEnvironment(directory).DISABLE_PRICE_CHECK_SCHEDULER, 'true');
+});
+
+test('adds the scheduler opt-out to an existing .env that predates it', () => {
+  const directory = createTemporaryDirectory();
+  // A workspace configured after #374 but before #392 -- including every
+  // checkout set up earlier today.
+  writeFileSync(
+    join(directory, '.env'),
+    'POSTGRES_USER=postgres\nPOSTGRES_PASSWORD=existing\nPOSTGRES_DB=priceghost\nJWT_SECRET=existing\nDATABASE_URL=postgresql://x\nLOCAL_POSTGRES_PORT=5432\nDISABLE_TELEMETRY=true\n',
+  );
+
+  const result = configureLocalEnvironment({ directory });
+
+  assert.deepEqual(result.changedKeys, ['DISABLE_PRICE_CHECK_SCHEDULER']);
+  assert.equal(readEnvironment(directory).DISABLE_PRICE_CHECK_SCHEDULER, 'true');
+});
+
+test('never overrides a developer who deliberately enabled the scheduler', () => {
+  const directory = createTemporaryDirectory();
+  // Someone working on the scheduler itself, who needs the sweep to run.
+  writeFileSync(
+    join(directory, '.env'),
+    'POSTGRES_USER=postgres\nPOSTGRES_PASSWORD=existing\nPOSTGRES_DB=priceghost\nJWT_SECRET=existing\nDATABASE_URL=postgresql://x\nLOCAL_POSTGRES_PORT=5432\nDISABLE_TELEMETRY=true\nDISABLE_PRICE_CHECK_SCHEDULER=false\n',
+  );
+
+  const result = configureLocalEnvironment({ directory });
+
+  assert.ok(!result.changedKeys.includes('DISABLE_PRICE_CHECK_SCHEDULER'));
+  assert.equal(readEnvironment(directory).DISABLE_PRICE_CHECK_SCHEDULER, 'false');
 });

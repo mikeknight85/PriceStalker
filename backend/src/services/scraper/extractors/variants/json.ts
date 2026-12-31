@@ -4,6 +4,7 @@ import type { StockStatus } from '../../../../types/scraper';
 import type { ExtractedVariant, JsonVariantConfig } from '../../../../types/variants';
 import { splitOptionTokens } from '../../../../types/variants';
 import { parsePrice } from '../../../../utils/scraping/priceParser';
+import { parseAvailability } from '../stock/schema';
 
 export interface AvailabilityPhrases {
   pre: string[];
@@ -11,6 +12,8 @@ export interface AvailabilityPhrases {
   is: string[];
   member?: string[];
 }
+
+const MAX_PATH_NODES = 20_000;
 
 /**
  * Traverses a JSON value using dot-separated path segments with `*` wildcard support
@@ -31,9 +34,9 @@ export function resolveDotPath(root: unknown, path?: string): unknown[] {
       if (node === null || node === undefined) continue;
       if (segment === '*') {
         if (Array.isArray(node)) {
-          next.push(...node);
+          for (const entry of node) next.push(entry);
         } else if (typeof node === 'object') {
-          next.push(...Object.values(node as Record<string, unknown>));
+          for (const entry of Object.values(node)) next.push(entry);
         }
       } else if (Array.isArray(node)) {
         const idx = Number(segment);
@@ -41,13 +44,14 @@ export function resolveDotPath(root: unknown, path?: string): unknown[] {
           next.push(node[idx]);
         }
       } else if (typeof node === 'object') {
-        const val = (node as Record<string, unknown>)[segment];
-        if (val !== undefined) {
-          next.push(val);
+        // Own properties only: a path must not reach into the prototype.
+        if (Object.prototype.hasOwnProperty.call(node, segment)) {
+          next.push((node as Record<string, unknown>)[segment]);
         }
       }
     }
-    current = next;
+    // Nested wildcards multiply, and a storefront payload can be several MB.
+    current = next.length > MAX_PATH_NODES ? next.slice(0, MAX_PATH_NODES) : next;
     if (current.length === 0) break;
   }
 
@@ -97,21 +101,8 @@ function parseJsonAvailability(
     if (lower === 'true') return 'in_stock';
     if (lower === 'false') return 'out_of_stock';
 
-    // Schema.org availability URLs / tokens
-    if (lower.includes('outofstock') || lower.includes('discontinued') || lower.includes('soldout')) {
-      return 'out_of_stock';
-    }
-    if (lower.includes('preorder')) {
-      return 'pre_order';
-    }
-    if (
-      lower.endsWith('/instock') ||
-      lower.endsWith('/limitedavailability') ||
-      lower.endsWith('/onlineonly') ||
-      lower.includes('instock')
-    ) {
-      return 'in_stock';
-    }
+    const schemaStatus = parseAvailability(str);
+    if (schemaStatus) return schemaStatus;
 
     // Retailer / global phrase rules (Member -> Pre-Order -> Out of Stock -> In Stock)
     if (memberPhrases.some(p => lower.includes(p.toLowerCase()))) return 'member_only';
@@ -238,7 +229,7 @@ export function extractJsonVariants(
   const items: unknown[] = [];
   for (const r of resolvedRoots) {
     if (Array.isArray(r)) {
-      items.push(...r);
+      for (const entry of r) items.push(entry);
     } else if (r && typeof r === 'object') {
       items.push(r);
     }
@@ -278,6 +269,7 @@ export function extractJsonVariants(
 
     const availValues = config.availabilityPath ? resolveDotPath(item, config.availabilityPath) : [];
     const stockStatus = parseJsonAvailability(availValues, domainConfig, phrases);
+    const availabilityText = flattenScalars(availValues)[0];
 
     let price: number | null = null;
     let currency: string | null = currencyHint || null;
@@ -295,8 +287,8 @@ export function extractJsonVariants(
         const mapCandidates: unknown[] = [];
         for (const mr of mapRoots) {
           if (mr && typeof mr === 'object' && !Array.isArray(mr)) {
-            const entry = (mr as Record<string, unknown>)[lookupKeys[0]];
-            if (entry !== undefined) mapCandidates.push(entry);
+            const map = mr as Record<string, unknown>;
+            if (Object.prototype.hasOwnProperty.call(map, lookupKeys[0])) mapCandidates.push(map[lookupKeys[0]]);
           }
         }
         const parsedMapPrice = extractNumericPriceFromValues(mapCandidates, divisor, currencyHint, localeHint);
@@ -313,6 +305,7 @@ export function extractJsonVariants(
       inStock: stockStatus === 'in_stock',
       price,
       currency,
+      ...(availabilityText ? { availabilityText } : {}),
     });
   }
 

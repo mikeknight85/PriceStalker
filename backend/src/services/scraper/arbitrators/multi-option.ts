@@ -1,6 +1,6 @@
 import { PriceCandidate } from '../../../types/scraper';
-import { groupPriceCandidates, pricesMatch, withGroupCurrency } from './utils';
-import { PRICE_DRIFT_LOWER, PRICE_DRIFT_UPPER } from '../../../utils/scraping/price/constants';
+import { ExtractedVariant, normalizeVariantToken } from '../../../types/variants';
+import { groupPriceCandidates } from './utils';
 
 const MULTI_OPTION_SPREAD_RATIO = 1.05;
 const GENERIC_OPTION_MAX_RATIO = 5.0;
@@ -99,70 +99,53 @@ export function hasMultiplePriceOptions(
   return findMultiOptionPool(standardCandidates, selectedMethod) !== null;
 }
 
-export interface AnchoredOptionSelection {
-  candidate: PriceCandidate;
-  sources: Set<string>;
-  optionCount: number;
-}
+const PAGE_OPTION_METHODS: ReadonlySet<string> = new Set(['custom-css', 'generic-css', 'deal-price', 'pre-order-price']);
+
+/** Prefix of the ids given to options read from the page's own labels. */
+export const PAGE_OPTION_ID_PREFIX = 'option:';
 
 /**
- * On multi-option pages with a stored anchor price, selects the option cluster
- * closest to the anchor price within plausible drift bounds using a strict
- * total order comparator.
+ * Options a page shows only as labelled prices ("256GB  A$1,049"), with no
+ * structured data behind them. The label is the only identity they have, so a
+ * price whose label is missing, meaningless or shared by another price is left
+ * out: it could not be found again.
  */
-export function selectAnchoredOptionCandidate(
-  candidates: PriceCandidate[],
-  anchorPrice: number | null | undefined,
-  selectedMethod?: string
-): AnchoredOptionSelection | null {
-  if (typeof anchorPrice !== 'number' || !Number.isFinite(anchorPrice) || anchorPrice <= 0) {
-    return null;
+export function extractPageOptions(candidates: PriceCandidate[]): ExtractedVariant[] {
+  const byLabel = new Map<string, ExtractedVariant | null>();
+  for (const c of getStandardCandidates(candidates)) {
+    if (!PAGE_OPTION_METHODS.has(c.method) || !c.context || !isDescriptiveDomLabel(c.context)) continue;
+    const token = normalizeVariantToken(c.context);
+    if (!token) continue;
+    const existing = byLabel.get(token);
+    if (existing === undefined) {
+      byLabel.set(token, {
+        id: `${PAGE_OPTION_ID_PREFIX}${token}`,
+        label: c.context,
+        options: [],
+        stockStatus: 'unknown',
+        inStock: false,
+        price: c.price,
+        currency: c.currency || null,
+        usesPageStock: true,
+      });
+    } else if (existing && Math.abs((existing.price ?? 0) - c.price) >= 0.01) {
+      byLabel.set(token, null);
+    }
   }
+  return [...byLabel.values()].filter((v): v is ExtractedVariant => v !== null);
+}
 
-  const standardCandidates = getStandardCandidates(candidates);
-  const pool = findMultiOptionPool(standardCandidates, selectedMethod);
-  if (!pool) return null;
+/** The labelled options among the prices that `hasMultiplePriceOptions` asks about. */
+export function extractOpenPageOptions(candidates: PriceCandidate[], selectedMethod?: string): ExtractedVariant[] {
+  return extractPageOptions(findMultiOptionPool(getStandardCandidates(candidates), selectedMethod) ?? []);
+}
 
-  const groups = groupPriceCandidates(pool);
-  const minPlausible = anchorPrice * PRICE_DRIFT_LOWER;
-  const maxPlausible = anchorPrice * PRICE_DRIFT_UPPER;
-
-  const plausibleGroups = groups.filter(group => {
-    const avg = groupMeanPrice(group);
-    return avg >= minPlausible && avg <= maxPlausible;
-  });
-
-  if (plausibleGroups.length === 0) return null;
-
-  plausibleGroups.sort((a, b) => {
-    const avgA = groupMeanPrice(a);
-    const avgB = groupMeanPrice(b);
-
-    const driftA = Math.abs(avgA - anchorPrice);
-    const driftB = Math.abs(avgB - anchorPrice);
-    if (driftA !== driftB) {
-      return driftA - driftB;
-    }
-
-    if (b.length !== a.length) {
-      return b.length - a.length;
-    }
-
-    return avgA - avgB;
-  });
-
-  const winner = withGroupCurrency(plausibleGroups[0]);
-  const sources = new Set(
-    standardCandidates
-      .filter(c => pricesMatch(c.price, winner.price))
-      .map(c => `${c.method}:${c.selector || ''}`)
-  );
-
-  return {
-    candidate: winner,
-    sources,
-    optionCount: groups.length,
-  };
+/** True when the variants are sold at prices more than 5% apart. */
+export function haveDistinctPrices(variants: ExtractedVariant[]): boolean {
+  const prices = variants
+    .map(v => v.price)
+    .filter((p): p is number => typeof p === 'number' && Number.isFinite(p) && p > 0);
+  return prices.length > 1 && Math.max(...prices) / Math.min(...prices) > MULTI_OPTION_SPREAD_RATIO;
 }
 
 const GENERIC_JSONLD_OPTION_LABELS = new Set([
@@ -189,40 +172,18 @@ function isDescriptiveDomLabel(context: string | undefined): boolean {
 }
 
 /**
- * Enriches multi-option JSON-LD candidates that only carry generic fallback
- * labels (or no label) with descriptive DOM option labels extracted at the
- * same exact price. Leaves single-price JSON-LD candidates untouched.
+ * Gives the ends of a bare price range ("Base / starting option") the name the
+ * page itself shows at that exact price, such as "512GB Storage".
  */
-export function enrichJsonLdOptionLabels(candidates: PriceCandidate[]): PriceCandidate[] {
-  const jsonLdCandidates = candidates.filter(c => c.method === 'json-ld');
-  if (jsonLdCandidates.length === 0) return candidates;
+export function nameRangeOptions(options: ExtractedVariant[], candidates: PriceCandidate[]): ExtractedVariant[] {
+  if (!options.some(o => GENERIC_JSONLD_OPTION_LABELS.has(o.label))) return options;
 
-  const distinctJsonLdPrices = new Set(jsonLdCandidates.map(c => c.price));
-  const hasGenericLabel = jsonLdCandidates.some(
-    c => c.context !== undefined && GENERIC_JSONLD_OPTION_LABELS.has(c.context)
+  const donors = DOM_DONOR_METHOD_PRIORITY.flatMap(method =>
+    candidates.filter(c => c.method === method && isDescriptiveDomLabel(c.context))
   );
-  if (distinctJsonLdPrices.size < 2 && !hasGenericLabel) {
-    return candidates;
-  }
-
-  const donors: PriceCandidate[] = [];
-  for (const method of DOM_DONOR_METHOD_PRIORITY) {
-    for (const c of candidates) {
-      if (c.method === method && isDescriptiveDomLabel(c.context)) {
-        donors.push(c);
-      }
-    }
-  }
-
-  if (donors.length === 0) return candidates;
-
-  for (const c of jsonLdCandidates) {
-    if (c.context && !GENERIC_JSONLD_OPTION_LABELS.has(c.context)) continue;
-    const match = donors.find(d => Math.abs(d.price - c.price) < 0.01);
-    if (match?.context) {
-      c.context = match.context;
-    }
-  }
-
-  return candidates;
+  return options.map(option => {
+    if (!GENERIC_JSONLD_OPTION_LABELS.has(option.label)) return option;
+    const donor = donors.find(d => Math.abs(d.price - (option.price ?? 0)) < 0.01);
+    return donor?.context ? { ...option, label: donor.context } : option;
+  });
 }

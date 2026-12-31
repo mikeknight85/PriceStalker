@@ -7,12 +7,15 @@ interface StoreTimelineItem {
   retailerName: string;
   url: string;
   currentStatus: string;
+  statusLabel: string;
   segments: TimelineSegment[];
 }
 
 interface ItemStockSwimlaneProps {
   overallAvailabilityPercent: number;
   anyInStock: boolean;
+  /** A store whose stock is unknown rules out saying it is sold out everywhere. */
+  anyUnknown: boolean;
   inStockStoreCount: number;
   totalStoreCount: number;
   combinedSegments: TimelineSegment[];
@@ -22,6 +25,7 @@ interface ItemStockSwimlaneProps {
 export const ItemStockSwimlane: React.FC<ItemStockSwimlaneProps> = ({
   overallAvailabilityPercent,
   anyInStock,
+  anyUnknown,
   inStockStoreCount,
   totalStoreCount,
   combinedSegments,
@@ -39,9 +43,9 @@ export const ItemStockSwimlane: React.FC<ItemStockSwimlaneProps> = ({
             Available at {inStockStoreCount} of {totalStoreCount} {totalStoreCount === 1 ? 'store' : 'stores'} · {overallAvailabilityPercent}% combined availability over the last 30 days
           </div>
         </div>
-        <div className={`item-stock-summary-badge ${anyInStock ? 'in' : 'out'}`}>
-          <Icon name={anyInStock ? 'checkCircle' : 'xCircle'} />
-          <span>{anyInStock ? 'In Stock Now' : 'Out of Stock Everywhere'}</span>
+        <div className={`item-stock-summary-badge ${anyInStock ? 'in' : anyUnknown ? 'unconfirmed' : 'out'}`}>
+          <Icon name={anyInStock ? 'checkCircle' : anyUnknown ? 'info' : 'xCircle'} />
+          <span>{anyInStock ? 'In Stock Now' : anyUnknown ? 'Not Confirmed in Stock' : 'Out of Stock Everywhere'}</span>
         </div>
       </div>
 
@@ -79,7 +83,7 @@ export const ItemStockSwimlane: React.FC<ItemStockSwimlaneProps> = ({
             </div>
             <div className="item-swimlane-status">
               <span className={`status-badge-compact ${anyInStock ? 'in' : 'out'}`}>
-                {anyInStock ? 'In Stock' : 'Out of Stock'}
+                {anyInStock ? 'In Stock' : anyUnknown ? 'Not Confirmed' : 'Out of Stock'}
               </span>
             </div>
           </div>
@@ -125,7 +129,7 @@ export const ItemStockSwimlane: React.FC<ItemStockSwimlaneProps> = ({
 
                   <div className="item-swimlane-status">
                     <span className={`status-badge-compact ${isStoreIn ? 'in' : 'out'}`}>
-                      {formatStatusLabel(store.currentStatus)}
+                      {store.statusLabel}
                     </span>
                   </div>
                 </div>

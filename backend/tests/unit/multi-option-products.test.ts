@@ -4,11 +4,10 @@ import { extractJsonLdCandidates } from '../../src/services/scraper/extractors/p
 import { evaluatePriceSelectors } from '../../src/services/scraper/extractors/price-utils';
 import {
   hasMultiplePriceOptions,
-  selectAnchoredOptionCandidate,
-  enrichJsonLdOptionLabels,
+  nameRangeOptions,
 } from '../../src/services/scraper/arbitrators/multi-option';
 import { runConsensusPhase } from '../../src/services/scraper/orchestration/consensus';
-import { checkSchemaStock } from '../../src/services/scraper/extractors/stock/schema';
+import { extractVariants } from '../../src/services/scraper/extractors/variants';
 import { ProductDiscoveryService } from '../../src/services/domain/product/add/discovery';
 import { ProductConfirmationService } from '../../src/services/domain/product/add/confirmation';
 import { scrapeProductWithVoting } from '../../src/services/scraper';
@@ -42,12 +41,18 @@ vi.mock('../../src/services/domain/product/ProductPersistenceService', () => ({
 const withJsonLd = (obj: unknown) =>
   cheerio.load(`<script type="application/ld+json">${JSON.stringify(obj)}</script>`);
 
-function permutations<T>(xs: T[]): T[][] {
-  if (xs.length <= 1) return [xs];
-  return xs.flatMap((x, i) =>
-    permutations([...xs.slice(0, i), ...xs.slice(i + 1)]).map(r => [x, ...r])
-  );
-}
+/** The options of a page as [id, label, price, currency]. */
+const options = ($: cheerio.CheerioAPI) =>
+  extractVariants($, $.html(), undefined, {}).variants.map(v => [v.id, v.label, v.price, v.currency] as const);
+
+/** The labels the structured options get once the page's own labels are applied. */
+const nameRange = (candidates: PriceCandidate[]) =>
+  nameRangeOptions(
+    candidates.filter(c => c.method === 'json-ld').map(c => ({
+      label: c.context ?? '', options: [], price: c.price, stockStatus: 'unknown' as const, inStock: false,
+    })),
+    candidates
+  ).map(o => o.label);
 
 describe('Issue #277: Multi-option and variant product selection', () => {
   beforeEach(() => {
@@ -55,7 +60,7 @@ describe('Issue #277: Multi-option and variant product selection', () => {
   });
 
   describe('extractJsonLdCandidates', () => {
-    it('extracts both lowPrice and highPrice from Apple Store AggregateOffer with option contexts', () => {
+    it('offers both ends of an Apple Store AggregateOffer as options, but tracks only the low one', () => {
       const $ = withJsonLd({
         '@context': 'https://schema.org',
         '@type': 'Product',
@@ -70,22 +75,12 @@ describe('Issue #277: Multi-option and variant product selection', () => {
         ],
       });
 
-      const candidates = extractJsonLdCandidates($);
-      expect(candidates).toEqual([
-        {
-          price: 1049,
-          currency: 'AUD',
-          method: 'json-ld',
-          confidence: 0.95,
-          context: 'Base / starting option',
-        },
-        {
-          price: 1249,
-          currency: 'AUD',
-          method: 'json-ld',
-          confidence: 0.95,
-          context: 'Upgraded / top option',
-        },
+      expect(extractJsonLdCandidates($)).toEqual([
+        expect.objectContaining({ price: 1049, currency: 'AUD', method: 'json-ld' }),
+      ]);
+      expect(options($)).toEqual([
+        ['range:low', 'Base / starting option', 1049, 'AUD'],
+        ['range:high', 'Upgraded / top option', 1249, 'AUD'],
       ]);
     });
 
@@ -134,29 +129,13 @@ describe('Issue #277: Multi-option and variant product selection', () => {
         },
       });
 
-      const candidates = extractJsonLdCandidates($);
-      expect(candidates).toHaveLength(3);
-      expect(candidates.find(c => c.price === 2897)).toEqual({
-        price: 2897,
-        currency: 'AUD',
-        method: 'json-ld',
-        confidence: 0.95,
-        context: '16GB / 256GB Platinum',
-      });
-      expect(candidates.find(c => c.price === 3299)).toEqual({
-        price: 3299,
-        currency: 'AUD',
-        method: 'json-ld',
-        confidence: 0.95,
-        context: '16GB / 512GB Platinum',
-      });
-      expect(candidates.find(c => c.price === 6299)).toEqual({
-        price: 6299,
-        currency: 'AUD',
-        method: 'json-ld',
-        confidence: 0.95,
-        context: 'SKU: EP2-9999',
-      });
+      // Two colours at 3299 stay two options.
+      expect(options($)).toEqual([
+        ['EP2-0001', '16GB / 256GB Platinum', 2897, 'AUD'],
+        ['EP2-0002', '16GB / 512GB Platinum', 3299, 'AUD'],
+        ['EP2-9999', 'EP2-9999', 6299, 'AUD'],
+        ['EP2-0003', '16GB / 512GB Black', 3299, 'AUD'],
+      ]);
     });
 
     it('extracts ProductGroup hasVariant names as option contexts (Apple iPad Pro pattern)', () => {
@@ -200,15 +179,12 @@ describe('Issue #277: Multi-option and variant product selection', () => {
         ],
       });
 
-      const candidates = extractJsonLdCandidates($);
-      expect(candidates).toHaveLength(3);
-      expect(candidates.find(c => c.price === 2349)?.context).toBe(
-        '11-inch iPad Pro Wi-Fi + Cellular 256GB with standard glass — Space Black'
-      );
-      expect(candidates.find(c => c.price === 2949)?.context).toBe(
-        '13-inch iPad Pro Wi-Fi 512GB with standard glass — Space Black'
-      );
-      expect(candidates.find(c => c.price === 3999)?.context).toBe('SKU: ME8D4X/A');
+      const found = options($);
+      expect(found.map(([id]) => id)).toEqual(['ME2N4X/A', 'MDYL4X/A', 'ME8D4X/A']);
+      expect(found.map(([, , price]) => price)).toEqual([2349, 2949, 3999]);
+      expect(found[0][1]).toContain('Wi-Fi + Cellular 256GB with standard glass');
+      // Named like its group: the SKU is all there is to tell it apart.
+      expect(found[2][1]).toBe('ME8D4X/A');
     });
 
     it('synthesizes variant labels from color, size, and additionalProperty when hasVariant repeats base name', () => {
@@ -234,9 +210,10 @@ describe('Issue #277: Multi-option and variant product selection', () => {
         ],
       });
 
-      const candidates = extractJsonLdCandidates($);
-      expect(candidates.find(c => c.price === 180)?.context).toBe('Black / 10');
-      expect(candidates.find(c => c.price === 220)?.context).toBe('Space Black / 512GB');
+      expect(options($).map(([, label, price]) => [price, label])).toEqual([
+        [180, '10 / Black'],
+        [220, 'Space Black / 512GB'],
+      ]);
     });
 
     it('uses Offer.itemOffered.name as option context when Offer.name is absent', () => {
@@ -260,9 +237,10 @@ describe('Issue #277: Multi-option and variant product selection', () => {
         ],
       });
 
-      const candidates = extractJsonLdCandidates($);
-      expect(candidates.find(c => c.price === 2499)?.context).toBe('Standard glass');
-      expect(candidates.find(c => c.price === 2999)?.context).toBe('Nano-texture glass');
+      expect(options($).map(([, label, price]) => [price, label])).toEqual([
+        [2499, 'Standard glass'],
+        [2999, 'Nano-texture glass'],
+      ]);
     });
 
     it('maps StrikethroughPrice and ListPrice priceSpecification entries to original-price without triggering multi-option review', () => {
@@ -327,9 +305,10 @@ describe('Issue #277: Multi-option and variant product selection', () => {
         ],
       });
 
-      const candidates = extractJsonLdCandidates($);
-      expect(candidates.find(c => c.price === 3499)?.context).toBe('M4 Max / 36GB / 512GB');
-      expect(candidates.find(c => c.price === 6999)?.context).toBe('M3 Ultra / 96GB / 1TB');
+      expect(options($).map(([, label, price]) => [price, label])).toEqual([
+        [3499, 'M4 Max / 36GB / 512GB'],
+        [6999, 'M3 Ultra / 96GB / 1TB'],
+      ]);
     });
   });
 
@@ -501,109 +480,7 @@ describe('Issue #277: Multi-option and variant product selection', () => {
     });
   });
 
-  describe('runConsensusPhase & selectAnchoredOptionCandidate', () => {
-    it('keeps the upgraded option (1249) on refresh when preferredMethod=json-ld and anchorPrice=1249', async () => {
-      const result: ScrapedProductWithVoting = {
-        name: 'MacBook Neo',
-        price: null,
-        imageUrl: null,
-        url: 'https://www.apple.com/au/shop/buy-mac/macbook-neo',
-        stockStatus: 'in_stock',
-        aiStatus: null,
-        needsReview: false,
-        priceCandidates: [
-          { price: 1049, currency: 'AUD', method: 'json-ld', confidence: 0.95, context: 'Base / starting option' },
-          { price: 1249, currency: 'AUD', method: 'json-ld', confidence: 0.95, context: 'Upgraded / top option' },
-          { price: 1049, currency: 'AUD', method: 'generic-css', confidence: 0.6, selector: '.price' },
-        ],
-      };
-
-      await runConsensusPhase(
-        {
-          url: result.url,
-          html: '<html></html>',
-          userId: 1,
-          productId: 77,
-          finalSkipAiExtraction: true,
-          anchorPrice: 1249,
-          preferredMethod: 'json-ld',
-          extractionSteps: [],
-        },
-        result
-      );
-
-      expect(result.price).toEqual({ price: 1249, currency: 'AUD' });
-      expect(result.selectedMethod).toBe('json-ld');
-      expect(result.aiStatus).toBe('confirmed');
-    });
-
-    it('keeps the upgraded option (1249) even without preferredMethod and when base tier has higher generic weight', async () => {
-      const result: ScrapedProductWithVoting = {
-        name: 'MacBook Neo',
-        price: null,
-        imageUrl: null,
-        url: 'https://www.apple.com/au/shop/buy-mac/macbook-neo',
-        stockStatus: 'in_stock',
-        aiStatus: null,
-        needsReview: false,
-        priceCandidates: [
-          { price: 1049, currency: 'AUD', method: 'json-ld', confidence: 0.95, context: 'Base / starting option' },
-          { price: 1249, currency: 'AUD', method: 'json-ld', confidence: 0.95, context: 'Upgraded / top option' },
-          { price: 1049, currency: 'AUD', method: 'generic-css', confidence: 0.6, selector: '.price' },
-        ],
-      };
-
-      await runConsensusPhase(
-        {
-          url: result.url,
-          html: '<html></html>',
-          userId: 1,
-          productId: 77,
-          finalSkipAiExtraction: true,
-          anchorPrice: 1249,
-          preferredMethod: null,
-          extractionSteps: [],
-        },
-        result
-      );
-
-      expect(result.price).toEqual({ price: 1249, currency: 'AUD' });
-      expect(result.selectedMethod).toBe('json-ld');
-      expect(result.aiStatus).toBe('confirmed');
-    });
-
-    it('tracks a price drop on the anchored upgraded tier (1249 -> 1149) without falling back to base (1049)', async () => {
-      const result: ScrapedProductWithVoting = {
-        name: 'MacBook Neo',
-        price: null,
-        imageUrl: null,
-        url: 'https://www.apple.com/au/shop/buy-mac/macbook-neo',
-        stockStatus: 'in_stock',
-        aiStatus: null,
-        needsReview: false,
-        priceCandidates: [
-          { price: 1049, currency: 'AUD', method: 'json-ld', confidence: 0.95 },
-          { price: 1149, currency: 'AUD', method: 'json-ld', confidence: 0.95 },
-        ],
-      };
-
-      await runConsensusPhase(
-        {
-          url: result.url,
-          html: '<html></html>',
-          userId: 1,
-          productId: 77,
-          finalSkipAiExtraction: true,
-          anchorPrice: 1249,
-          preferredMethod: null,
-          extractionSteps: [],
-        },
-        result
-      );
-
-      expect(result.price).toEqual({ price: 1149, currency: 'AUD' });
-    });
-
+  describe('runConsensusPhase', () => {
     it('still tracks normal price drops on single-option products and respects #308 custom-css over stale json-ld', async () => {
       const singleDrop: ScrapedProductWithVoting = {
         name: 'Single Product',
@@ -659,129 +536,9 @@ describe('Issue #277: Multi-option and variant product selection', () => {
       expect(ruleVsJsonLd.price).toEqual({ price: 100, currency: 'USD' });
       expect(ruleVsJsonLd.selectedMethod).toBe('custom-css');
     });
-
-    it('defines a strict total order regardless of candidate arrival permutation', () => {
-      const groups: PriceCandidate[][] = [
-        [{ price: 1049, currency: 'AUD', method: 'json-ld', confidence: 0.95 }],
-        [{ price: 1249, currency: 'AUD', method: 'json-ld', confidence: 0.95 }],
-        [{ price: 1449, currency: 'AUD', method: 'json-ld', confidence: 0.95 }],
-      ];
-      const winners = new Set<number>();
-      for (const perm of permutations(groups)) {
-        const picked = selectAnchoredOptionCandidate(perm.flat(), 1249);
-        expect(picked).not.toBeNull();
-        winners.add(picked!.candidate.price);
-      }
-      expect([...winners]).toEqual([1249]);
-    });
   });
 
-  describe('checkSchemaStock anchor-aware variant stock', () => {
-    const surfaceLaptopJsonLd = {
-      '@type': 'Product',
-      name: 'Surface Laptop',
-      offers: {
-        '@type': 'AggregateOffer',
-        lowPrice: 2897,
-        highPrice: 6299,
-        priceCurrency: 'AUD',
-        offers: [
-          { '@type': 'Offer', sku: 'SKU-2897-BLK', price: 2897, availability: 'https://schema.org/OutOfStock' },
-          { '@type': 'Offer', sku: 'SKU-2897-PLT', price: 2897, availability: 'https://schema.org/InStock' },
-          { '@type': 'Offer', sku: 'SKU-3499-BLK', price: 3499, availability: 'https://schema.org/OutOfStock' },
-          { '@type': 'Offer', sku: 'SKU-6299-PLT', price: 6299, availability: 'https://schema.org/InStock' },
-        ],
-      },
-    };
-
-    it('resolves in_stock when anchored to a price tier with an in-stock variant even if another colour at that price is OOS', () => {
-      const $ = withJsonLd(surfaceLaptopJsonLd);
-      const candidates = checkSchemaStock($, 'https://microsoft.com/en-au/store/configure/surface', 2897);
-      expect(candidates).toHaveLength(1);
-      expect(candidates[0].value).toBe('in_stock');
-    });
-
-    it('resolves out_of_stock when anchored to a tier whose matching offers are all OutOfStock', () => {
-      const $ = withJsonLd(surfaceLaptopJsonLd);
-      const candidates = checkSchemaStock($, 'https://microsoft.com/en-au/store/configure/surface', 3499);
-      expect(candidates).toHaveLength(1);
-      expect(candidates[0].value).toBe('out_of_stock');
-    });
-
-    it('resolves in_stock when anchored to an upgraded InStock tier', () => {
-      const $ = withJsonLd(surfaceLaptopJsonLd);
-      const candidates = checkSchemaStock($, 'https://microsoft.com/en-au/store/configure/surface', 6299);
-      expect(candidates).toHaveLength(1);
-      expect(candidates[0].value).toBe('in_stock');
-    });
-
-    it('still honours primary/buybox offer precedence when multiple distinct sellers exist (#169)', () => {
-      const $ = withJsonLd({
-        '@type': 'Product',
-        offers: [
-          { '@type': 'Offer', price: 99, seller: { name: 'Direct Retailer' }, availability: 'https://schema.org/OutOfStock' },
-          { '@type': 'Offer', price: 199, seller: { name: 'Marketplace Scalper' }, availability: 'https://schema.org/InStock' },
-        ],
-      });
-      const candidates = checkSchemaStock($, 'https://marketplace.example/item', 199);
-      expect(candidates).toHaveLength(1);
-      expect(candidates[0].value).toBe('out_of_stock');
-    });
-
-    it('uses offer or inherited EUR currency so thousands-separated European prices match anchorPrice', () => {
-      const $ = withJsonLd({
-        '@type': 'Product',
-        offers: {
-          '@type': 'AggregateOffer',
-          priceCurrency: 'EUR',
-          offers: [
-            { '@type': 'Offer', sku: 'DE-BASE', price: '1.099', availability: 'https://schema.org/OutOfStock' },
-            { '@type': 'Offer', sku: 'DE-PRO', price: '1.299', availability: 'https://schema.org/InStock' },
-          ],
-        },
-      });
-      const candidates = checkSchemaStock($, 'https://shop.example.de/laptop', 1299);
-      expect(candidates).toHaveLength(1);
-      expect(candidates[0].value).toBe('in_stock');
-    });
-
-    it('inherits hasVariant Product.sku for variant stock and URL matching without breaking #169 flat Product rules', () => {
-      const $group = withJsonLd({
-        '@type': 'ProductGroup',
-        name: 'Widget',
-        hasVariant: [
-          {
-            '@type': 'Product',
-            sku: 'VAR-1',
-            offers: { '@type': 'Offer', price: 100, availability: 'https://schema.org/OutOfStock' },
-          },
-          {
-            '@type': 'Product',
-            sku: 'VAR-2',
-            offers: { '@type': 'Offer', price: 150, availability: 'https://schema.org/InStock' },
-          },
-        ],
-      });
-
-      // Unanchored base URL: any variant in stock -> in_stock
-      expect(checkSchemaStock($group, 'https://shop.example/widget')[0]?.value).toBe('in_stock');
-      // URL targeting ?sku=VAR-1 matches variant Product.sku -> out_of_stock
-      expect(checkSchemaStock($group, 'https://shop.example/widget?sku=VAR-1')[0]?.value).toBe('out_of_stock');
-
-      // #169 invariant: flat Product with top-level sku and non-variant offers must NOT inherit Product.sku
-      const $flat = withJsonLd({
-        '@type': 'Product',
-        sku: 'FLAT-1',
-        offers: [
-          { '@type': 'Offer', price: 100, itemCondition: 'https://schema.org/NewCondition', availability: 'https://schema.org/OutOfStock' },
-          { '@type': 'Offer', price: 80, itemCondition: 'https://schema.org/UsedCondition', availability: 'https://schema.org/InStock' },
-        ],
-      });
-      expect(checkSchemaStock($flat)[0]?.value).toBe('out_of_stock');
-    });
-  });
-
-  describe('enrichJsonLdOptionLabels', () => {
+  describe('nameRangeOptions', () => {
     it('upgrades generic AggregateOffer labels using descriptive DOM labels, preferring custom-css over generic-css', () => {
       const candidates: PriceCandidate[] = [
         { price: 1049, currency: 'AUD', method: 'json-ld', confidence: 0.95, context: 'Base / starting option' },
@@ -791,9 +548,9 @@ describe('Issue #277: Multi-option and variant product selection', () => {
         { price: 1249, currency: 'AUD', method: 'generic-css', confidence: 0.6, context: '512GB Storage' },
       ];
 
-      const enriched = enrichJsonLdOptionLabels(candidates);
-      expect(enriched[0].context).toBe('256GB Storage');
-      expect(enriched[1].context).toBe('512GB Storage');
+      const enriched = nameRange(candidates);
+      expect(enriched[0]).toBe('256GB Storage');
+      expect(enriched[1]).toBe('512GB Storage');
     });
 
     it('ignores raw price-only DOM substrings', () => {
@@ -805,9 +562,9 @@ describe('Issue #277: Multi-option and variant product selection', () => {
         { price: 1049, currency: 'AUD', method: 'generic-css', confidence: 0.6, context: 'AUD 1,049' },
       ];
 
-      const enriched = enrichJsonLdOptionLabels(candidates);
-      expect(enriched[0].context).toBe('Base / starting option');
-      expect(enriched[1].context).toBe('Upgraded / top option');
+      const enriched = nameRange(candidates);
+      expect(enriched[0]).toBe('Base / starting option');
+      expect(enriched[1]).toBe('Upgraded / top option');
     });
 
     it('rejects price-boilerplate DOM text and accepts non-Latin Unicode variant labels', () => {
@@ -819,9 +576,9 @@ describe('Issue #277: Multi-option and variant product selection', () => {
         { price: 1249, currency: 'AUD', method: 'custom-css', confidence: 0.9, context: '256GB 日本語' },
       ];
 
-      const enriched = enrichJsonLdOptionLabels(candidates);
-      expect(enriched[0].context).toBe('Base / starting option');
-      expect(enriched[1].context).toBe('256GB 日本語');
+      const enriched = nameRange(candidates);
+      expect(enriched[0]).toBe('Base / starting option');
+      expect(enriched[1]).toBe('256GB 日本語');
     });
 
     it('does not overwrite existing specific JSON-LD offer names', () => {
@@ -831,19 +588,10 @@ describe('Issue #277: Multi-option and variant product selection', () => {
         { price: 3299, currency: 'AUD', method: 'custom-css', confidence: 0.9, context: 'Generic DOM Label' },
       ];
 
-      const enriched = enrichJsonLdOptionLabels(candidates);
-      expect(enriched[0].context).toBe('16GB / 256GB Platinum');
-      expect(enriched[1].context).toBe('16GB / 512GB Platinum');
+      const enriched = nameRange(candidates);
+      expect(enriched[0]).toBe('16GB / 256GB Platinum');
+      expect(enriched[1]).toBe('16GB / 512GB Platinum');
     });
 
-    it('leaves single-price json-ld candidates untouched', () => {
-      const candidates: PriceCandidate[] = [
-        { price: 1049, currency: 'AUD', method: 'json-ld', confidence: 0.95 },
-        { price: 1049, currency: 'AUD', method: 'custom-css', confidence: 0.9, context: '256GB Storage' },
-      ];
-
-      const enriched = enrichJsonLdOptionLabels(candidates);
-      expect(enriched[0].context).toBeUndefined();
-    });
   });
 });

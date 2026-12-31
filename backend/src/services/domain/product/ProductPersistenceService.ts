@@ -12,6 +12,7 @@ import { PoolClient } from 'pg';
 import { configCache, regionalMappingCache } from '../../../utils/cache';
 import { Product } from '../../../models/types';
 import { StockStatus } from '../../../models/types/base';
+import { isStockUnknownReason } from '../../../types/availability';
 
 /** A stock change that was actually written, as observed under the lock. */
 export interface StockTransition {
@@ -131,6 +132,13 @@ export class ProductPersistenceService {
       metadataUpdates.image_url = sanitizedImage;
     }
 
+    if (typeof scrapedData.isMarketplace === 'boolean' && scrapedData.isMarketplace !== Boolean(product.is_marketplace)) {
+      metadataUpdates.is_marketplace = scrapedData.isMarketplace;
+    }
+    if (typeof scrapedData.isOnlineOnly === 'boolean' && scrapedData.isOnlineOnly !== Boolean(product.is_online_only)) {
+      metadataUpdates.is_online_only = scrapedData.isOnlineOnly;
+    }
+
     if (Object.keys(metadataUpdates).length > 0) {
       await productRepository.update(productId, userId, metadataUpdates, client);
       logger.debug(`Product ${productId} | Metadata Updated | ${source}`, 'Products');
@@ -160,6 +168,8 @@ export class ProductPersistenceService {
       return null;
     }
 
+    await this.updateStockUnknownReason(client, productId, product, scrapedData);
+
     if (scrapedData.stockStatus !== product.stock_status) {
       await productRepository.updateStockStatus(productId, scrapedData.stockStatus, scrapedData.aiStatus, client);
       await stockHistoryRepository.recordChange(productId, scrapedData.stockStatus, client);
@@ -168,6 +178,29 @@ export class ProductPersistenceService {
     }
 
     return null;
+  }
+
+  /**
+   * Records why the status is unknown, or drops that reason once it is known.
+   *
+   * Only ever touches the stock reasons: a scrape that failed to read the page
+   * has already recorded its own, and that one must survive. A confirmation
+   * carries no reason of its own, so it leaves the column as it found it.
+   */
+  private async updateStockUnknownReason(
+    client: PoolClient,
+    productId: number,
+    product: Product,
+    scrapedData: ScrapedProductWithVoting
+  ): Promise<void> {
+    if (scrapedData.stockStatus === 'unknown') {
+      const reason = scrapedData.stockUnknownReason;
+      if (reason && !scrapedData.unavailableReason && reason !== product.unavailable_reason) {
+        await productRepository.setUnavailableReason(productId, reason, client);
+      }
+    } else if (isStockUnknownReason(product.unavailable_reason)) {
+      await productRepository.setUnavailableReason(productId, null, client);
+    }
   }
 
   /**

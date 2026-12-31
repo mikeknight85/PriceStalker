@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import type { DiscoveredVariant, VariantExtractionMode } from '../../../../types/api';
 import { ProductService } from '../../services/ProductService';
 import { formatPrice } from '../../../../utils/format';
+import { stockStatusLabel } from '../../../../utils/availability';
 import { apiErrorMessage } from '../../../../api/error';
 import Icon from '../../../../components/Icon';
 import {
@@ -20,6 +21,11 @@ interface VariantSelectorProps {
   userLocale?: string | null;
   disabled?: boolean;
   compact?: boolean;
+}
+
+/** False for an ID we made up ourselves (backend: PAGE_OPTION_ID_PREFIX, `range:`), which means nothing to a user. */
+function hasPageId(id?: string | null): boolean {
+  return Boolean(id) && !/^(option|range):/.test(id!);
 }
 
 function describeStrategy(strategy?: VariantExtractionMode): string {
@@ -218,7 +224,13 @@ export const VariantSelector: React.FC<VariantSelectorProps> = ({
         </div>
       )}
 
-      {value.variant_id && (
+      {value.variant_id && !hasPageId(value.variant_id) && (
+        <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+          Selected: {value.variant_label}
+        </div>
+      )}
+
+      {hasPageId(value.variant_id) && (
         <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
           Bound variant ID: <code>{value.variant_id}</code>
           {value.variant_label ? ` (${value.variant_label})` : ''}
@@ -281,14 +293,14 @@ export const VariantSelector: React.FC<VariantSelectorProps> = ({
                 >
                   <span style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
                     <strong>{variant.label}</strong>
-                    {variant.id && <code style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>{variant.id}</code>}
+                    {hasPageId(variant.id) && <code style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>{variant.id}</code>}
                   </span>
                   <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexShrink: 0 }}>
                     {typeof variant.price === 'number' && variant.price > 0 && (
                       <span>{formatPrice(variant.price, variant.currency || undefined, userLocale)}</span>
                     )}
                     <span className={`badge status-${variant.stockStatus}`}>
-                      {variant.inStock ? 'In Stock' : variant.stockStatus}
+                      {stockStatusLabel(variant.stockStatus)}
                     </span>
                   </span>
                 </button>

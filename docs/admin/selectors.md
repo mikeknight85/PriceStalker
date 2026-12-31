@@ -10,7 +10,7 @@ When configuring a retailer via **Admin → Retailers**, the configuration cards
 | Section | Key Settings & Fields | Description |
 | :--- | :--- | :--- |
 | **Retailer Identity** | `name`, `domain`, `description`, `retailer_name_selectors` | Domain lookup, display name, administrative notes, and selectors identifying the shop (not the product brand). |
-| **Page Acquisition** | `use_browser_scraper`, `use_proxy_http`, `use_proxy_browser`, `use_proxy` (legacy), `currency_hint`, `user_agent`, `referrer` | Offloading to the remote browser scraper, decoupled HTTP and browser proxy routing, fallback currency, and custom request headers. |
+| **Page Acquisition** | `use_browser_scraper`, `use_impersonated_http`, `use_proxy_http`, `use_proxy_browser`, `use_proxy` (legacy), `currency_hint`, `user_agent`, `referrer` | 3-tier Scrape Engine (`Standard HTTP (Auto)`, `Impersonated HTTP (Impit)`, `Browser Scraper (Chromium)`), decoupled HTTP and browser proxy routing, fallback currency, and custom request headers. |
 | **Product Information** | `name_selectors`, `image_selectors`, `jsonld_name_key`, `jsonld_image_key` | Selectors and JSON-LD keys for extracting the product title and image. |
 | **Pricing** | `price_selectors`, `deal_price_selectors`, `member_price_selectors`, `pre_order_price_selectors`, `original_price_selectors`, `jsonld_price_key`, `prefer_jsonld_image` | Selectors for each price type, JSON-LD price key override, and per-retailer JSON-LD image preference. |
 | **Availability & Phrases** | `stock_selectors`, `in_stock_phrases`, `out_of_stock_phrases`, `pre_order_phrases`, `member_only_phrases` | Stock element selectors and phrase lists evaluated in priority order: Member Only → Pre-Order → Out of Stock → In Stock. |
@@ -130,5 +130,11 @@ Each retailer can optionally configure how per-URL variants (sizes, colours, con
 | **Structured Data (`schema`)** | Automatic default for `ProductGroup` (`hasVariant`) and `Product` (`offers` arrays). | Automatic — no configuration required. |
 | **Embedded / Returned JSON (`json`)** | Next.js `__NEXT_DATA__`, Shopify `script[data-product-json]`, WooCommerce `form.variations_form\|data-product_variations`, or raw JSON. | `sourceType` (`css`/`regex`/`raw`), `source`, `variantsPath`, `optionPaths[]` (supports `*` wildcards), `availabilityPath`, optional `pricePath`, `priceMapPath` + `priceKeyPath`, `priceDivisor`, and `idPath`. |
 | **DOM Elements (`dom`)** | Static variant buttons/swatches in HTML. | `elementSelector`, optional `labelSelector` (`\|attr` or child), `outOfStockRule` (selector or `\|attr` ignoring `"false"`), optional `priceSelector`, and `idSelector`. |
+
+Prices with decimals are never divided by `priceDivisor`: a shop that states cents states whole numbers.
+
+A saved configuration is checked first. A selector or regular expression that cannot be used is refused with the reason. Regular expressions run on the whole page on every check, so avoid nested repetition such as `(a+)+`.
+
+Give an ID field (`idPath`, `idSelector`) wherever the page has one. A tracked option is found again by its ID, then by exactly the same option values, and never by anything looser. See [which option is tracked](../developer/SCRAPER_LIFECYCLE.md#which-option-of-the-page-is-tracked).
 
 Use **Detect Strategy** with a sample product URL to auto-detect Schema.org, WooCommerce, Shopify, or Next.js `__NEXT_DATA__` variant configurations without AI tokens.

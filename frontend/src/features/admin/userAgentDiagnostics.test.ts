@@ -62,4 +62,37 @@ describe('User-Agent Diagnostics and Presets', () => {
     expect(canonical).toBeDefined();
     expect(canonical?.value).toContain('Chrome/154.0.0.0');
   });
+
+  const mismatched = (useBrowserScraper: boolean, useImpersonatedHttp: boolean) =>
+    PRESET_USER_AGENTS
+      .filter(p => diagnoseRetailerUserAgent(p.value, useBrowserScraper, useImpersonatedHttp).isMismatchedEngine)
+      .map(p => p.label);
+
+  it('fits every preset to standard HTTP, which sends the text as it is', () => {
+    expect(mismatched(false, false)).toEqual([]);
+  });
+
+  it('fits only presets that really are Chromium to the Browser Scraper', () => {
+    const expected = [
+      'iPad - Chrome 154',
+      'macOS - Safari 18.4',
+      'iOS (iPhone) - Safari 18.4',
+      'Windows 11 / 10 - Firefox 140',
+      'Linux (x86_64) - Firefox 140',
+    ];
+    expect(mismatched(true, false)).toEqual(expected);
+    // The backend ignores the impersonation flag when the Browser Scraper is on.
+    expect(mismatched(true, true)).toEqual(expected);
+  });
+
+  it('fits Chrome and Firefox, but not Safari, to Impersonated HTTP', () => {
+    expect(mismatched(false, true)).toEqual(['macOS - Safari 18.4', 'iOS (iPhone) - Safari 18.4']);
+  });
+
+  it('says what each engine does with a User-Agent that does not fit', () => {
+    const preset = (label: string) => PRESET_USER_AGENTS.find(p => p.label.startsWith(label))!.value;
+    expect(diagnoseRetailerUserAgent(preset('iPad'), true).message).toContain('Chrome on iOS, which runs WebKit');
+    expect(diagnoseRetailerUserAgent(preset('macOS - Safari'), false, true).message).toContain('sent as Chrome');
+    expect(diagnoseRetailerUserAgent('MyBot/1.0', false, true).message).toContain('sent as Chrome');
+  });
 });

@@ -6,8 +6,9 @@ import { extractAllPriceCandidates } from '../prices';
 import { extractMetadata } from '../metadata';
 import { denoiseDomForExtraction } from '../extractors/dom-denoiser';
 import { settingsCache } from '../../../utils/cache';
-import { extractVariants, resolveVariantScrape } from '../extractors/variants';
-import { hasVariantTarget, type VariantTarget } from '../../../types/variants';
+import { extractVariants } from '../extractors/variants';
+import { chooseVariant } from '../arbitrators/variant-choice';
+import type { VariantTarget } from '../../../types/variants';
 
 export interface ExtractionOptions {
   url: string;
@@ -17,7 +18,7 @@ export interface ExtractionOptions {
   domainConfig: RetailerConfig | null;
   currencyHint: string | null;
   localeHint: string;
-  anchorPrice?: number;
+  /** The variant the user picked for this product, if any. */
   variantTarget?: VariantTarget;
   extractionSteps: string[];
 }
@@ -26,7 +27,7 @@ export async function runExtractionPhase(
   options: ExtractionOptions,
   result: ScrapedProductWithVoting
 ): Promise<{ currencyHint: string | null; localeHint: string }> {
-  const { url, userId, html, $, domainConfig, anchorPrice, variantTarget, extractionSteps } = options;
+  const { url, userId, html, $, domainConfig, variantTarget, extractionSteps } = options;
   let { currencyHint, localeHint } = options;
 
   // Re-resolve locale and currency with HTML content
@@ -60,7 +61,7 @@ export async function runExtractionPhase(
   }
 
   // 1. Metadata (Name, Image, Stock) first
-  await extractMetadata($, domainConfig || undefined, extractionSteps, result, url, anchorPrice);
+  await extractMetadata($, domainConfig || undefined, extractionSteps, result, url);
 
   // 2. Extract Price Candidates
   extractionSteps.push(`HTML | Metadata | Length: ${html.length} chars`);
@@ -70,7 +71,8 @@ export async function runExtractionPhase(
     domainConfig || undefined, 
     currencyHint || undefined, 
     localeHint, 
-    extractionSteps
+    extractionSteps,
+    url
   );
   // Merged, not replaced (issue #166).
   //
@@ -85,32 +87,38 @@ export async function runExtractionPhase(
   // evidence, and counting it twice would skew the consensus weighting.
   result.priceCandidates = mergeCandidates(result.priceCandidates, allCandidates);
 
-  // 3. Variant Extraction (and target resolution when a URL targets a specific variant)
+  // 3. The options this page sells, and which of them this product is
+  let found: ReturnType<typeof extractVariants> = { strategy: domainConfig?.variant_config?.mode ?? 'schema', variants: [] };
   try {
-    const [prePhrases, oosPhrases, isPhrases] = await Promise.all([
+    const [pre, oos, is] = await Promise.all([
       settingsCache.getGenericPreOrderPhrases(),
       settingsCache.getGenericOutOfStockPhrases(),
       settingsCache.getGenericInStockPhrases(),
     ]);
-    const { strategy, variants } = extractVariants($, html, domainConfig || undefined, {
+    found = extractVariants($, html, domainConfig || undefined, {
       currencyHint: currencyHint || undefined,
       localeHint,
-      phrases: { pre: prePhrases, oos: oosPhrases, is: isPhrases },
+      phrases: { pre, oos, is },
+      pageUrl: url,
     });
-    result.discoveredVariants = variants;
-    result.variantStrategy = strategy;
-
-    if (hasVariantTarget(variantTarget)) {
-      const resolution = resolveVariantScrape(variants, variantTarget!, strategy, currencyHint);
-      result.variantResolution = resolution;
-      extractionSteps.push(
-        `Extract | Variants | Strategy: ${strategy} | Found: ${resolution.totalVariants} | Matched: ${resolution.matchedVariants.length} | Status: ${resolution.status}`
-      );
-    } else if (variants.length > 0) {
-      extractionSteps.push(`Extract | Variants | Strategy: ${strategy} | Discovered: ${variants.length}`);
-    }
   } catch (err: any) {
+    // With a variant picked, this counts as "not found" below. It must never
+    // fall through to the page's own price, which may be another variant's.
     extractionSteps.push(`Extract | Variants | Error: ${err?.message || err}`);
+  }
+  result.discoveredVariants = found.variants;
+  result.variantStrategy = found.strategy;
+  result.variantChoice = chooseVariant({
+    ...found,
+    target: variantTarget,
+    url,
+    candidates: result.priceCandidates,
+    currencyHint,
+  });
+  if (found.variants.length > 0 || result.variantChoice.by !== 'none') {
+    extractionSteps.push(
+      `Extract | Variants | ${found.variants.length} via ${found.strategy} | Choice: ${result.variantChoice.by}`
+    );
   }
 
   return { currencyHint, localeHint };

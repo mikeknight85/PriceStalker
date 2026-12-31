@@ -344,11 +344,11 @@ describe('Per-URL Variant Tracking', () => {
       expect(res.price).toEqual({ price: 22, currency: 'USD' });
     });
 
-    it('marks URL out_of_stock when variants are present on page but none match', () => {
+    it('does not claim any status when variants are present on page but none match', () => {
       const res = resolveVariantScrape(sampleVariants, { variantOptions: ['XX Large'] }, 'schema', 'USD');
       expect(res.status).toBe('no_match');
-      expect(res.stockStatus).toBe('out_of_stock');
-      expect(res.price).toBeNull();
+      expect(res.stockStatus).toBeUndefined();
+      expect(res.price).toBeUndefined();
     });
 
     it('reports no_variants_found when no variants are extracted', () => {
@@ -385,7 +385,7 @@ describe('Per-URL Variant Tracking', () => {
         stock_status: 'in_stock',
       } as any);
       vi.spyOn(productRepository, 'findDuplicateUrl').mockResolvedValue(null);
-      const updateSpy = vi.spyOn(productRepository, 'update');
+      const updateSpy = vi.spyOn(productRepository, 'setVariant');
 
       vi.spyOn(scraperModule, 'scrapeProductWithVoting').mockResolvedValue({
         name: 'Shirt',
@@ -395,16 +395,15 @@ describe('Per-URL Variant Tracking', () => {
         stockStatus: 'out_of_stock',
         aiStatus: null,
         priceCandidates: [],
-        needsReview: false,
-        variantResolution: {
+        needsReview: true,
+        failureReason: 'variant_not_found',
+        variantChoice: { by: 'user', resolution: {
           status: 'no_match',
           strategy: 'schema',
           totalVariants: 2,
           matchedVariants: [],
-          stockStatus: 'out_of_stock',
-          price: null,
-          hasVariantPrice: true,
-        },
+          hasVariantPrice: false,
+        } },
       });
 
       await expect(
@@ -432,7 +431,7 @@ describe('Per-URL Variant Tracking', () => {
       } as any);
       vi.spyOn(productRepository, 'findDuplicateUrl').mockResolvedValue(null);
       vi.spyOn(productRepository, 'update').mockResolvedValue({ id: 11, user_id: 1 } as any);
-      vi.spyOn(productRepository, 'clearFailureState').mockResolvedValue(undefined as any);
+      const setVariant = vi.spyOn(productRepository, 'setVariant').mockResolvedValue();
       const saveSpy = vi.spyOn(productPersistenceService, 'saveScrapeResult').mockResolvedValue({
         from: 'out_of_stock',
         to: 'in_stock',
@@ -448,7 +447,7 @@ describe('Per-URL Variant Tracking', () => {
         aiStatus: null,
         priceCandidates: [],
         needsReview: false,
-        variantResolution: {
+        variantChoice: { by: 'user', resolution: {
           status: 'matched',
           strategy: 'schema',
           totalVariants: 2,
@@ -456,11 +455,12 @@ describe('Per-URL Variant Tracking', () => {
           stockStatus: 'in_stock',
           price: { price: 39.99, currency: 'USD' },
           hasVariantPrice: true,
-        },
+        } },
       });
 
       await productHistoryService.updateProduct(11, 1, { variant_options: ['Large'] });
 
+      expect(setVariant).toHaveBeenCalledWith(11, expect.objectContaining({ variant_key: 'opts:large' }), { startOver: true });
       expect(saveSpy).toHaveBeenCalledTimes(1);
       expect(backInStockSpy).not.toHaveBeenCalled();
     });
@@ -566,16 +566,15 @@ describe('Per-URL Variant Tracking', () => {
         stockStatus: 'out_of_stock',
         aiStatus: null,
         priceCandidates: [],
-        needsReview: false,
-        variantResolution: {
+        needsReview: true,
+        failureReason: 'variant_not_found',
+        variantChoice: { by: 'user', resolution: {
           status: 'no_match',
           strategy: 'schema',
           totalVariants: 2,
           matchedVariants: [],
-          stockStatus: 'out_of_stock',
-          price: null,
-          hasVariantPrice: true,
-        },
+          hasVariantPrice: false,
+        } },
       });
 
       await expect(
@@ -603,7 +602,7 @@ describe('Per-URL Variant Tracking', () => {
         stock_status: 'in_stock',
       } as any);
       const safetySpy = vi.spyOn(urlSafety, 'assertUrlIsSafe').mockRejectedValue(new Error('Unsafe URL'));
-      const updateSpy = vi.spyOn(productRepository, 'update');
+      const updateSpy = vi.spyOn(productRepository, 'setVariant');
 
       await expect(
         productHistoryService.updateProduct(12, 1, { url: 'http://127.0.0.1/secret' })

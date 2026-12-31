@@ -7,7 +7,7 @@ import { productRescanService } from './rescan';
 import { defaultCheckIntervalService } from '../DefaultCheckIntervalService';
 import { scrapeProductWithVoting } from '../../../scraper';
 import { assertUrlIsSafe } from '../../../../utils/system/url-safety';
-import { buildVariantKey, formatVariantDisplayLabel, normalizeVariantOptions, type VariantTarget } from '../../../../types/variants';
+import { buildVariantKey, readVariantTarget } from '../../../../types/variants';
 
 export class ProductAddService {
   /**
@@ -17,19 +17,7 @@ export class ProductAddService {
     const canonicalRules = await settingsCache.getUrlCanonicalRules();
     const cleanedUrl = cleanUrl(url, canonicalRules);
     
-    const normalizedOptions = normalizeVariantOptions(options.variant_options);
-    const variantId = typeof options.variant_id === 'string' && options.variant_id.trim()
-      ? options.variant_id.trim()
-      : null;
-    const variantTarget: VariantTarget | undefined = (variantId || normalizedOptions)
-      ? {
-          variantId,
-          variantOptions: normalizedOptions,
-          variantLabel: typeof options.variant_label === 'string' && options.variant_label.trim()
-            ? options.variant_label.trim()
-            : formatVariantDisplayLabel({ variantId, variantOptions: normalizedOptions }),
-        }
-      : undefined;
+    const variantTarget = readVariantTarget(options);
     const variantKey = buildVariantKey(variantTarget);
 
     // Check for duplicate
@@ -54,10 +42,6 @@ export class ProductAddService {
       return productConfirmationService.confirmNewProduct(userId, cleanedUrl, {
         ...options,
         refresh_interval: refreshInterval,
-        variant_options: normalizedOptions,
-        variant_id: variantId,
-        variant_label: variantTarget?.variantLabel ?? null,
-        variant_key: variantKey,
       });
     } 
     

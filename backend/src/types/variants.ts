@@ -1,4 +1,5 @@
 import type { StockStatus } from './scraper';
+import type { StockUnknownReason } from './availability';
 
 export type VariantExtractionMode = 'schema' | 'json' | 'dom';
 
@@ -45,7 +46,36 @@ export interface ExtractedVariant {
   inStock: boolean;
   price?: number | null;
   currency?: string | null;
+  /** The variant's own page, when the source states one. Used to match the tracked URL. */
+  url?: string;
+  /** The availability value as the page wrote it, kept so an unrecognised one can be reported. */
+  availabilityText?: string;
+  /** The source says nothing about this option's stock, so the page's status applies. */
+  usesPageStock?: boolean;
 }
+
+/** The identity of a variant, as stored on a product and sent by the price dialog. */
+export interface VariantIdentity {
+  variant_options: string[] | null;
+  variant_id: string | null;
+  variant_label: string | null;
+}
+
+/**
+ * Which variant a scrape is about, in order of precedence:
+ *
+ * - `user`: the user picked one. Only ever that one is tracked.
+ * - `url`: nobody picked, but the tracked URL names one.
+ * - `open`: nobody picked and the page sells several at different prices.
+ * - `none`: the page has nothing to choose between.
+ *
+ * Decided in `arbitrators/variant-choice.ts` and nowhere else.
+ */
+export type VariantChoice =
+  | { by: 'user'; resolution: VariantResolutionResult }
+  | { by: 'url'; resolution: VariantResolutionResult }
+  | { by: 'open'; options: ExtractedVariant[] }
+  | { by: 'none' };
 
 export interface VariantResolutionResult {
   status: 'matched' | 'no_match' | 'no_variants_found';
@@ -53,6 +83,10 @@ export interface VariantResolutionResult {
   totalVariants: number;
   matchedVariants: ExtractedVariant[];
   stockStatus?: StockStatus;
+  /** Why `stockStatus` is unknown, when it is. */
+  stockUnknownReason?: StockUnknownReason;
+  /** The source carries no stock of its own for this variant. */
+  usesPageStock?: boolean;
   price?: { price: number; currency: string } | null;
   hasVariantPrice: boolean;
 }
@@ -79,10 +113,15 @@ function decodeHtmlEntities(raw: string): string {
  * Normalizes a variant option token for comparison: decodes HTML entities,
  * trims, lowercases, and removes whitespace, hyphens, and underscores so
  * "x-large", "x_large", "XLarge", and "X Large" all normalize to "xlarge",
- * while "Small" ("small") never matches "X Small" ("xsmall").
+ * while "Small" ("small") never matches "X Small" ("xsmall"). A separator
+ * between two digits is kept, so "1-5" is not "15".
  */
 export function normalizeVariantToken(raw: string): string {
-  return decodeHtmlEntities(raw).trim().toLowerCase().replace(/[\s\-_]+/g, '');
+  return decodeHtmlEntities(raw)
+    .trim()
+    .toLowerCase()
+    .replace(/(?<=\d)[\s\-_]+(?=\d)/g, '~')
+    .replace(/[\s\-_]+/g, '');
 }
 
 /**
@@ -160,4 +199,35 @@ export function formatVariantDisplayLabel(target?: VariantTarget | null): string
     return target.variantId.trim();
   }
   return null;
+}
+
+/** The columns a chosen variant is stored in. */
+export function toVariantIdentity(target?: VariantTarget | null): VariantIdentity & { variant_key: string } {
+  const variant_id = target?.variantId?.trim() || null;
+  const variant_options = normalizeVariantOptions(target?.variantOptions);
+  const normalized: VariantTarget = {
+    variantId: variant_id,
+    variantOptions: variant_options,
+    variantLabel: target?.variantLabel?.trim() || null,
+  };
+  return {
+    variant_id,
+    variant_options,
+    variant_label: formatVariantDisplayLabel(normalized),
+    variant_key: buildVariantKey(normalized),
+  };
+}
+
+/** Reads a variant from an API request or a product row; undefined when none is named. */
+export function readVariantTarget(source: {
+  variant_id?: unknown;
+  variant_options?: unknown;
+  variant_label?: unknown;
+}): VariantTarget | undefined {
+  const target: VariantTarget = {
+    variantId: typeof source.variant_id === 'string' ? source.variant_id.trim().slice(0, 500) || null : null,
+    variantOptions: normalizeVariantOptions(source.variant_options)?.slice(0, 20) ?? null,
+    variantLabel: typeof source.variant_label === 'string' ? source.variant_label.trim().slice(0, 200) || null : null,
+  };
+  return hasVariantTarget(target) ? target : undefined;
 }

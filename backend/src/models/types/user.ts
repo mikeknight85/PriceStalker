@@ -45,10 +45,18 @@ export interface User {
   email_enabled: boolean;
   smtp_host: string | null;
   smtp_port: number;
+  smtp_user: string | null;
+  smtp_pass: string | null;
+  smtp_tls_mode: 'auto' | 'tls' | 'starttls' | 'none';
+  smtp_reject_unauthorized: boolean;
   email_from: string | null;
   email_to: string | null;
   email_subject_template: string | null;
   email_body_template: string | null;
+  email_notify_price: boolean;
+  email_notify_stock: boolean;
+  email_notify_unavailable_paused: boolean;
+  email_notify_unavailable_transient: boolean;
   /** @deprecated Currency guessing no longer uses a user preference. */
   preferred_currency: string | null;
   categories: string[];
@@ -115,8 +123,17 @@ export interface NotificationSettings {
   email_enabled: boolean;
   smtp_host: string | null;
   smtp_port: number;
+  smtp_user: string | null;
+  smtp_pass: string | null;
+  smtp_tls_mode: 'auto' | 'tls' | 'starttls' | 'none';
+  smtp_reject_unauthorized: boolean;
   email_from: string | null;
   email_to: string | null;
+  profile_email?: string | null;
   email_subject_template: string | null;
   email_body_template: string | null;
+  email_notify_price: boolean;
+  email_notify_stock: boolean;
+  email_notify_unavailable_paused: boolean;
+  email_notify_unavailable_transient: boolean;
 }

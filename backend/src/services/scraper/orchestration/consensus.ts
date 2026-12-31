@@ -1,7 +1,6 @@
 import { ScrapedProductWithVoting } from '../../../types/scraper';
 import { findPriceConsensus } from '../extractors/prices';
 import { selectPreferredCandidate } from '../arbitrators/preference';
-import { hasMultiplePriceOptions, selectAnchoredOptionCandidate } from '../arbitrators/multi-option';
 import { pricesMatch } from '../arbitrators/utils';
 import { performArbitration } from '../arbitration';
 import { PRICE_DRIFT_LOWER, PRICE_DRIFT_UPPER } from '../../../utils/scraping/price/constants';
@@ -95,93 +94,77 @@ export async function runConsensusPhase(
 
     result.price = { price: chosen.price, currency: chosen.currency };
     result.selectedMethod = chosen.method;
-    if (anchorPrice && hasMultiplePriceOptions(allCandidates, chosen.method)) {
-      result.aiStatus = 'confirmed';
-    }
 
     // The guardrails below judge corroboration from the sources behind the
     // price that actually won. Leaving the consensus group's sources in place
     // would have them grade a different candidate's evidence.
     winningGroupSources = preference.selection.sources;
-  } else {
-    const anchoredOption = selectAnchoredOptionCandidate(allCandidates, anchorPrice, consensus?.method);
-    if (anchoredOption) {
-      const chosen = anchoredOption.candidate;
-      const selectorInfo = chosen.selector ? ` (${chosen.selector})` : '';
-      result.price = { price: chosen.price, currency: chosen.currency };
-      result.selectedMethod = chosen.method;
-      result.aiStatus = 'confirmed';
-      winningGroupSources = anchoredOption.sources;
-      extractionSteps.push(
-        `Consensus | Anchor Option | Matched ${chosen.price} via ${chosen.method}${selectorInfo} (closest to anchor ${anchorPrice} among ${anchoredOption.optionCount} options)`
+  } else if (hasConsensus && consensus) {
+    const selectorInfo = consensus.selector ? ` (${consensus.selector})` : '';
+    extractionSteps.push(`Consensus | Win | ${consensus.price} via ${consensus.method}${selectorInfo}`);
+
+    // Say when a deal or pre-order price won by rule rather than by weight
+    // (issue #159).
+    //
+    // findPriceConsensus gives those methods strict priority: one deal-price
+    // candidate beats any number of standard ones, whatever their confidence
+    // and wherever their selector came from. That is deliberate -- a deal price
+    // is what you would actually pay -- but it is invisible. A user whose
+    // retailer rule found the right standard price saw a different figure win
+    // and had nothing in the trace to explain it, which reads as the retailer
+    // rules being ignored.
+    const strictPriority = consensus.method === 'deal-price' || consensus.method === 'pre-order-price';
+    if (strictPriority) {
+      const beaten = allCandidates.filter(c =>
+        c.method !== consensus.method &&
+        c.method !== 'member-price' &&
+        c.method !== 'original-price'
       );
-    } else if (hasConsensus && consensus) {
-      const selectorInfo = consensus.selector ? ` (${consensus.selector})` : '';
-      extractionSteps.push(`Consensus | Win | ${consensus.price} via ${consensus.method}${selectorInfo}`);
-
-      // Say when a deal or pre-order price won by rule rather than by weight
-      // (issue #159).
-      //
-      // findPriceConsensus gives those methods strict priority: one deal-price
-      // candidate beats any number of standard ones, whatever their confidence
-      // and wherever their selector came from. That is deliberate -- a deal price
-      // is what you would actually pay -- but it is invisible. A user whose
-      // retailer rule found the right standard price saw a different figure win
-      // and had nothing in the trace to explain it, which reads as the retailer
-      // rules being ignored.
-      const strictPriority = consensus.method === 'deal-price' || consensus.method === 'pre-order-price';
-      if (strictPriority) {
-        const beaten = allCandidates.filter(c =>
-          c.method !== consensus.method &&
-          c.method !== 'member-price' &&
-          c.method !== 'original-price'
-        );
-        if (beaten.length > 0) {
-          const others = [...new Set(beaten.map(c => `${c.method} ${c.price}`))].slice(0, 4).join(', ');
-          extractionSteps.push(
-            `Consensus | Priority | ${consensus.method} takes precedence over standard prices by rule, not by score. Also found: ${others}`
-          );
-        }
-      }
-      result.price = { price: consensus.price, currency: consensus.currency };
-      result.selectedMethod = consensus.method;
-    } else {
-      const arbResult = await performArbitration(
-        allCandidates,
-        url,
-        html,
-        userId,
-        productId,
-        finalSkipAiExtraction,
-        anchorPrice,
-        extractionSteps
-      );
-
-      if (arbResult.price) result.price = arbResult.price;
-      if (arbResult.selectedMethod) result.selectedMethod = arbResult.selectedMethod;
-
-      // Re-derive the sources behind the price that actually won (issue #308).
-      //
-      // `winningGroupSources` still held the pre-arbitration consensus group, so
-      // the guardrails below graded a different candidate's evidence -- the exact
-      // mistake the preference branch above fixes for its own path. Arbitration
-      // runs when consensus failed, which is when the corroboration test matters
-      // most, and it could read either way: a lone arbitrated price inheriting a
-      // two-source group looked corroborated, while a well-corroborated one
-      // inheriting a single-source group did not.
-      if (arbResult.price) {
-        winningGroupSources = new Set(
-          allCandidates
-            .filter(c => pricesMatch(c.price, arbResult.price!.price))
-            .map(c => `${c.method}:${c.selector || ''}`)
+      if (beaten.length > 0) {
+        const others = [...new Set(beaten.map(c => `${c.method} ${c.price}`))].slice(0, 4).join(', ');
+        extractionSteps.push(
+          `Consensus | Priority | ${consensus.method} takes precedence over standard prices by rule, not by score. Also found: ${others}`
         );
       }
-      if (arbResult.aiStatus) result.aiStatus = arbResult.aiStatus;
-      if (arbResult.needsReview) result.needsReview = arbResult.needsReview;
-      if (arbResult.reviewReason) result.reviewReason = arbResult.reviewReason;
-      if (arbResult.name && !result.name) result.name = arbResult.name;
-      if (arbResult.imageUrl && !result.imageUrl) result.imageUrl = arbResult.imageUrl;
     }
+    result.price = { price: consensus.price, currency: consensus.currency };
+    result.selectedMethod = consensus.method;
+  } else {
+    const arbResult = await performArbitration(
+      allCandidates,
+      url,
+      html,
+      userId,
+      productId,
+      finalSkipAiExtraction,
+      anchorPrice,
+      extractionSteps
+    );
+    
+    if (arbResult.price) result.price = arbResult.price;
+    if (arbResult.selectedMethod) result.selectedMethod = arbResult.selectedMethod;
+
+    // Re-derive the sources behind the price that actually won (issue #308).
+    //
+    // `winningGroupSources` still held the pre-arbitration consensus group, so
+    // the guardrails below graded a different candidate's evidence -- the exact
+    // mistake the preference branch above fixes for its own path. Arbitration
+    // runs when consensus failed, which is when the corroboration test matters
+    // most, and it could read either way: a lone arbitrated price inheriting a
+    // two-source group looked corroborated, while a well-corroborated one
+    // inheriting a single-source group did not.
+    if (arbResult.price) {
+      winningGroupSources = new Set(
+        allCandidates
+          .filter(c => pricesMatch(c.price, arbResult.price!.price))
+          .map(c => `${c.method}:${c.selector || ''}`)
+      );
+    }
+    if (arbResult.aiStatus) result.aiStatus = arbResult.aiStatus;
+    if (arbResult.needsReview) result.needsReview = arbResult.needsReview;
+    if (arbResult.reviewReason) result.reviewReason = arbResult.reviewReason;
+    if (arbResult.name && !result.name) result.name = arbResult.name;
+    if (arbResult.imageUrl && !result.imageUrl) result.imageUrl = arbResult.imageUrl;
   }
 
   // A winning price without a resolved currency cannot be persisted, so flag
@@ -217,6 +200,7 @@ export async function runConsensusPhase(
         'member-price',
         'pre-order-price',
         'json-ld',
+        'schema-microdata',
         'custom-css',
         'custom-regex',
         'expert-ai',
@@ -232,7 +216,8 @@ export async function runConsensusPhase(
       // straight through the guardrail this block exists to apply.
       const isCorroborated = !!winningGroupSources && winningGroupSources.size > 1;
 
-      const isJsonLdWithoutCorroboration = method === 'json-ld' && !isCorroborated;
+      const isStructuredDataWithoutCorroboration =
+        (method === 'json-ld' || method === 'schema-microdata') && !isCorroborated;
 
       // Drift in both directions. Only the downward half was checked, so a
       // price that spiked -- a currency mix-up, a wrong element, a bundle price
@@ -241,10 +226,10 @@ export async function runConsensusPhase(
       const isExtremeDrift = !!anchorPrice &&
         (resolvedPrice < anchorPrice * PRICE_DRIFT_LOWER || resolvedPrice > anchorPrice * PRICE_DRIFT_UPPER);
       
-      if (!isHighConfidence || isJsonLdWithoutCorroboration || isExtremeDrift) {
+      if (!isHighConfidence || isStructuredDataWithoutCorroboration || isExtremeDrift) {
         let reason = '';
         if (!isHighConfidence) reason = `low confidence method (${method})`;
-        else if (isJsonLdWithoutCorroboration) reason = 'uncorroborated json-ld';
+        else if (isStructuredDataWithoutCorroboration) reason = `uncorroborated ${method}`;
         else if (isExtremeDrift) reason = `extreme drift (price ${resolvedPrice} vs anchor ${anchorPrice})`;
         
         extractionSteps.push(`Consensus | Guardrail | Price nullified due to ${reason}`);

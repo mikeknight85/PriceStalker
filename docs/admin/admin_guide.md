@@ -6,10 +6,10 @@ This guide describes how to navigate and manage the administrative features of t
 
 ## Sidebar Navigation Tabs
 
-The System Administration screen is organized into eight specialized tabs:
+The System Administration screen is organized into nine specialized tabs:
 
 ### 1. System
-Configure network proxy routing, remote Puppeteer scraper links, instance-wide default product check intervals, browser timeouts/referrers, product discovery via SearXNG, security controls (registrations, password reset, scheduler/update circuit breakers), and system cache flushing.
+Configure network proxy routing, remote Patchright scraper links, instance-wide default product check intervals, browser timeouts/referrers, product discovery via SearXNG, security controls (registrations, password reset, scheduler/update circuit breakers), and system cache flushing.
 * *For details, see [system.md](system.md).*
 
 ### 2. Extraction Rules
@@ -86,3 +86,9 @@ View, search, and troubleshoot using the structured `system_logs` database table
 * Search log message content and metadata payloads.
 * Trace slow database queries (`SLOW_QUERY_MS`) and detailed scraper voting decisions.
 * Clear logs on demand to prune database storage.
+
+### 9. About
+Inspect live build and runtime diagnostics across the deployment:
+* View running **version**, **release channel** (`stable`, `beta`, `dev`), **commit SHA**, and **build date** for Frontend, Backend, and Scraper (when `remote_scraper_url` is configured).
+* View PostgreSQL version/migration status and non-secret integration flags (SSO, telemetry, proxy, remote scraper, AI).
+* Use **Copy Diagnostic Summary** to copy a pre-formatted, secret-free Markdown summary to paste into GitHub bug reports.

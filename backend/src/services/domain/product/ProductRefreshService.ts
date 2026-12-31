@@ -10,6 +10,7 @@ import { productNotificationService } from './notifications/index';
 import { productPersistenceService } from './ProductPersistenceService';
 import { isDefinitiveUnavailable, describeUnavailableReason } from '../../../types/availability';
 import { assertUrlIsSafe, UnsafeUrlError } from '../../../utils/system/url-safety';
+import { trackedVariant } from './ProductVariantService';
 import { StockStatus } from '../../../models/types/base';
 
 // Consecutive page-gone scrapes required before a product is marked
@@ -47,7 +48,24 @@ export function isBackInStockFrom(previous: StockStatus | null): boolean {
   return previous !== null && BACK_IN_STOCK_FROM.includes(previous);
 }
 
+function isBeforeVariantChange(product: Product, recordedAt: Date | string | undefined): boolean {
+  if (!product.variant_changed_at || !recordedAt) return false;
+  return new Date(recordedAt) < new Date(product.variant_changed_at);
+}
+
 export class ProductRefreshService {
+  /**
+   * Dispatches a notification without blocking the refresh caller (manual HTTP
+   * refresh or scheduler). Delivery errors are already caught inside
+   * `ProductNotificationOrchestrator.deliver`; this guard prevents unhandled
+   * rejections from any unexpected failure before delivery starts.
+   */
+  private dispatchNotification(promise: Promise<void>): void {
+    promise.catch((err) => {
+      logger.error('Product | Notify | Unexpected dispatch error', 'Products', { error: err });
+    });
+  }
+
   /**
    * Refreshes a product by scraping its URL and updating its state.
    * Orchestrates notifications for price drops and stock changes.
@@ -62,7 +80,10 @@ export class ProductRefreshService {
     const skipAiExtraction = await productRepository.isAiExtractionDisabled(productId);
 
     // 0. Capture state before refresh
-    const preScrapePrice = await priceHistoryRepository.getLatest(productId, 'standard');
+    const latestPrice = await priceHistoryRepository.getLatest(productId, 'standard');
+    // A price of the variant tracked before is nothing to compare with: moving
+    // from the 512 GB to the 256 GB model is not a price drop.
+    const preScrapePrice = latestPrice && isBeforeVariantChange(product, latestPrice.recorded_at) ? null : latestPrice;
 
     // A stored URL is not a trusted URL: rows added before the guard existed
     // were never checked, and a hostname that was public when the product was
@@ -81,14 +102,6 @@ export class ProductRefreshService {
       if (!(error instanceof UnsafeUrlError) || error.reason !== 'unresolvable') throw error;
     }
 
-    const variantTarget = product.variant_id || (product.variant_options && product.variant_options.length > 0)
-      ? {
-          variantId: product.variant_id ?? null,
-          variantOptions: product.variant_options ?? null,
-          variantLabel: product.variant_label ?? null,
-        }
-      : undefined;
-
     // 1. Scrape
     const scrapedData = await scrapeProductWithVoting(
       product.url,
@@ -99,7 +112,7 @@ export class ProductRefreshService {
       skipAiExtraction,
       undefined,
       productId,
-      variantTarget
+      trackedVariant(product)
     );
 
     // 1.5 Separate two things that used to be conflated.
@@ -114,43 +127,40 @@ export class ProductRefreshService {
     // nothing, so a retailer could be down for a week leaving no trace. It now
     // counts separately, never pauses, and never marks a product gone.
     const reason = scrapedData.unavailableReason;
-
-    // No variants found at all: treat scrape as failed (do not record price,
-    // do not alter stock status, and do not trigger alerts).
-    if (reason === 'variant_extraction_failed') {
-      const failures = await productRepository.recordFailure(productId, reason);
-      logger.warn(
-        `Product ${productId} | Variant | ${describeUnavailableReason(reason)} (failure ${failures}). Stock and price unchanged.`,
-        'Products',
-        { product_id: productId }
-      );
-      await productPersistenceService.saveScrapeResult(productId, userId, scrapedData, 'refresh');
-      return {
-        stockStatus: product.stock_status,
-        aiStatus: scrapedData.aiStatus,
-      };
-    }
-
     const isDefinitive = isDefinitiveUnavailable(reason);
     const isTransient = !!reason && !isDefinitive;
+    let retailerDomain: string | undefined;
+    try {
+      retailerDomain = new URL(product.url).hostname.replace(/^www\./, '');
+    } catch {
+      retailerDomain = undefined;
+    }
 
     if (isTransient) {
       const failures = await productRepository.recordFailure(productId, reason!);
-      logger.warn(
-        `Product ${productId} | Availability | ${describeUnavailableReason(reason)} (failure ${failures}). Status unchanged.`,
-        'Products',
-        { product_id: productId }
-      );
+      const transientMsg = `Product ${productId} | Availability | ${describeUnavailableReason(reason)} (failure ${failures}). Status unchanged.`;
+      const transientDetails = {
+        product_id: productId,
+        retailer_domain: retailerDomain,
+        product_url: product.url,
+        failure_streak: failures,
+        reason,
+      };
+      if (failures <= 3 || failures === SITE_FAILURE_NOTIFY_THRESHOLD || failures % 10 === 0) {
+        logger.warn(transientMsg, 'Products', transientDetails);
+      } else {
+        logger.debug(transientMsg, 'Products', transientDetails);
+      }
       if (failures === SITE_FAILURE_NOTIFY_THRESHOLD) {
         // Once, on crossing the threshold -- not every scrape thereafter.
-        await productNotificationService.notifyNotAvailable(product, reason!, false, failures);
+        this.dispatchNotification(productNotificationService.notifyNotAvailable(product, reason!, false, failures));
       }
     } else if (isDefinitive && product.stock_status !== 'not_available') {
       const streak = (product.page_gone_streak || 0) + 1;
       await productRepository.setPageGoneStreak(productId, streak);
       await productRepository.setUnavailableReason(productId, reason!);
       if (streak < PAGE_GONE_THRESHOLD) {
-        logger.warn(`Product ${productId} | Status | ${describeUnavailableReason(reason)} (${streak}/${PAGE_GONE_THRESHOLD} consecutive). Keeping status '${product.stock_status}' until the streak completes.`, 'Products', { product_id: productId });
+        logger.warn(`Product ${productId} | Status | ${describeUnavailableReason(reason)} (${streak}/${PAGE_GONE_THRESHOLD} consecutive). Keeping status '${product.stock_status}' until the streak completes.`, 'Products', { product_id: productId, retailer_domain: retailerDomain });
         scrapedData.stockStatus = product.stock_status;
       }
     } else if (!reason) {
@@ -178,7 +188,7 @@ export class ProductRefreshService {
       product.checking_paused = false;
       // Close the loop. Without this the lifecycle only ever reports bad news:
       // the user was told monitoring stopped and never told it started again.
-      await productNotificationService.notifyProductRestored(product);
+      this.dispatchNotification(productNotificationService.notifyProductRestored(product));
     }
 
     // 3. Handle Notifications (Side-effects of change)
@@ -186,9 +196,9 @@ export class ProductRefreshService {
       if (transition.to === 'not_available') {
         logger.warn(`Product ${productId} | Status | ${describeUnavailableReason(reason)}. Pausing further checks.`, 'Products', { product_id: productId });
         await productRepository.setPaused(productId, true, false);
-        await productNotificationService.notifyNotAvailable(product, reason, true, (product.page_gone_streak || 0) + 1);
+        this.dispatchNotification(productNotificationService.notifyNotAvailable(product, reason, true, (product.page_gone_streak || 0) + 1));
       } else if (transition.to === 'in_stock' && isBackInStockFrom(transition.from) && product.notify_back_in_stock) {
-        await productNotificationService.notifyBackInStock(product, scrapedData, transition.from);
+        this.dispatchNotification(productNotificationService.notifyBackInStock(product, scrapedData, transition.from));
       }
     }
 
@@ -196,15 +206,15 @@ export class ProductRefreshService {
       // Check if this was a pre-order product with no prior recorded price
       const isPreOrderNoPrice = product.stock_status === 'pre_order' && (!preScrapePrice || !preScrapePrice.price);
       if (isPreOrderNoPrice) {
-        await productNotificationService.notifyPriceAnnounced(product, scrapedData.price);
+        this.dispatchNotification(productNotificationService.notifyPriceAnnounced(product, scrapedData.price));
       }
 
       if (!preScrapePrice || preScrapePrice.price !== scrapedData.price.price) {
         if (preScrapePrice && product.price_drop_threshold) {
-          await productNotificationService.notifyPriceDrop(product, preScrapePrice.price, scrapedData.price);
+          this.dispatchNotification(productNotificationService.notifyPriceDrop(product, preScrapePrice.price, scrapedData.price));
         }
         if (product.target_price) {
-          await productNotificationService.notifyTargetHit(product, preScrapePrice?.price || null, scrapedData.price);
+          this.dispatchNotification(productNotificationService.notifyTargetHit(product, preScrapePrice?.price || null, scrapedData.price));
         }
         
         let statusLabel = scrapedData.aiStatus === 'confirmed' ? ' (System confirmed)' : (scrapedData.aiStatus ? ` (AI: ${scrapedData.aiStatus})` : '');

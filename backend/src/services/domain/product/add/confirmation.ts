@@ -1,9 +1,11 @@
 import { productRepository, ProductWithLatestPrice } from '../../../../models';
 import { productPersistenceService } from '../ProductPersistenceService';
+import { productVariantService } from '../ProductVariantService';
 import { sanitizeProductName } from '../utils';
 import { logger } from '../../../../utils/system/logger';
 import { FALLBACK_REFRESH_INTERVAL_SECONDS } from '../../../../utils/system/check-interval';
-import { buildVariantKey, formatVariantDisplayLabel, normalizeVariantOptions } from '../../../../types/variants';
+import { isStockUnknownReason } from '../../../../types/availability';
+import { readVariantTarget, toVariantIdentity } from '../../../../types/variants';
 
 export class ProductConfirmationService {
   /**
@@ -30,24 +32,7 @@ export class ProductConfirmationService {
       throw err;
     }
 
-    const normalizedOptions = normalizeVariantOptions(options.variant_options);
-    const variantId = typeof options.variant_id === 'string' && options.variant_id.trim()
-      ? options.variant_id.trim()
-      : null;
-    const variantLabel = typeof options.variant_label === 'string' && options.variant_label.trim()
-      ? options.variant_label.trim()
-      : formatVariantDisplayLabel({ variantId, variantOptions: normalizedOptions });
-    const variantKey = buildVariantKey({ variantId, variantOptions: normalizedOptions });
-
-    const variantPayload = variantKey
-      ? {
-          variant_options: normalizedOptions,
-          variant_id: variantId,
-          variant_label: variantLabel,
-          variant_key: variantKey,
-        }
-      : undefined;
-
+    const variant = readVariantTarget(options);
     const product = await productRepository.create(
       userId,
       url,
@@ -58,7 +43,7 @@ export class ProductConfirmationService {
       'confirmed',
       category || null,
       options.itemId ? Number(options.itemId) : undefined,
-      ...(variantPayload ? [variantPayload] : [])
+      ...(variant ? [toVariantIdentity(variant)] : [])
     );
 
     await productPersistenceService.saveScrapeResult(
@@ -66,6 +51,8 @@ export class ProductConfirmationService {
       userId, 
       {
         ...options,
+        // Picking a price is the review. Without this the pick itself would not
+        // be recorded, and the next check would have nothing to compare with.
         needsReview: false,
         price: { price: selectedPrice, currency: selectedCurrency },
         memberPrice,
@@ -92,6 +79,13 @@ export class ProductConfirmationService {
       const err: Error & { statusCode?: number } = new Error('A currency is required when confirming a price');
       err.statusCode = 400;
       throw err;
+    }
+
+    // Before saving, so that the save compares with the variant just picked and
+    // the status it records is not cleared again afterwards.
+    await productVariantService.setFromSelection(product, selection);
+    if (product.unavailable_reason && !isStockUnknownReason(product.unavailable_reason)) {
+      await productRepository.clearFailureState(productId);
     }
 
     await productPersistenceService.saveScrapeResult(

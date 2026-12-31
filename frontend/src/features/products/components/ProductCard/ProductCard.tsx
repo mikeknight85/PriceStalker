@@ -5,6 +5,7 @@ import { useAuth } from '../../../auth';
 import { formatPrice, formatDate, formatDateTime, formatRelativeDate, truncateUrl } from '../../../../utils/format';
 import Sparkline from '../Sparkline';
 import ProductBadges from '../ProductBadges';
+import StockUnknownNotice from '../StockUnknownNotice';
 import './ProductCard.css';
 import Icon from '../../../../components/Icon';
 
@@ -231,6 +232,8 @@ const ProductCard: React.FC<ProductCardProps> = ({
             </div>
           </div>
         </Link>
+
+        <StockUnknownNotice product={product} />
 
         {!isPaused && (
           <div className={`pb-progress-bar ${isComplete ? 'pb-complete' : ''}`} style={{ width: `${progress}%` }} />

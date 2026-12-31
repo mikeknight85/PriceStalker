@@ -8,8 +8,12 @@ digraph LifecyclePart1 {
   Context [label="Resolve context\ncurrency hint, locale, proxy, AI skip flags"]
   Browser [label="use_browser_scraper?", shape=diamond, fillcolor="#d97706", fontcolor="#ffffff"]
   Remote [label="Remote browser / local browser\nconfigured scraper service"]
+  ImpitConfig [label="use_impersonated_http?", shape=diamond, fillcolor="#d97706", fontcolor="#ffffff"]
   HTTP [label="Standard Axios fetch\nheaders, proxy, retry policy"]
+  Impit [label="Impit browser-impersonating HTTP\nTLS/HTTP2 profile, proxy, retry"]
   Challenge [label="Bot challenge detected?", shape=diamond, fillcolor="#d97706", fontcolor="#ffffff"]
+  ProxyRetry [label="Impit + HTTP Proxy\n(if unproxied & proxy available)"]
+  LearnedHttp [label="Escalation succeeded\nlearn use_impersonated_http=true\n(+ use_proxy_http if proxied)", fillcolor="#4f46e5", fontcolor="#ffffff"]
   Fallback [label="Challenge fallback eligible?\nmainly no existing retailer config", shape=diamond, fillcolor="#d97706", fontcolor="#ffffff"]
   Gone [label="404/410, error redirect, or soft 404", shape=diamond, fillcolor="#d97706", fontcolor="#ffffff"]
   Fail [label="Acquisition error\nreturn unknown or not_available result", fillcolor="#dc2626", fontcolor="#ffffff"]
@@ -18,13 +22,20 @@ digraph LifecyclePart1 {
 
   Start -> Init -> Context -> Browser
   Browser -> Remote [label="yes"]
-  Browser -> HTTP [label="no"]
+  Browser -> ImpitConfig [label="no"]
   Remote -> HTML [label="HTML"]
-  Remote -> HTTP [label="no scraper URL"]
+  Remote -> ImpitConfig [label="no scraper URL"]
   Remote -> Fail [label="scraper failed"]
-  HTTP -> Challenge
-  Challenge -> Fallback [label="yes"]
-  Challenge -> Gone [label="no"]
+  ImpitConfig -> Impit [label="yes"]
+  ImpitConfig -> HTTP [label="no"]
+  HTTP -> Impit [label="blocked / 403"]
+  HTTP -> Gone [label="200 OK"]
+  Impit -> Challenge
+  Challenge -> ProxyRetry [label="yes"]
+  Challenge -> Gone [label="no (if escalated)"]
+  ProxyRetry -> LearnedHttp [label="success"]
+  ProxyRetry -> Fallback [label="blocked"]
+  LearnedHttp -> Gone
   Fallback -> Remote [label="yes"]
   Fallback -> Fail [label="no"]
   Gone -> Fail [label="page unavailable"]

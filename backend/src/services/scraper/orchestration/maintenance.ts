@@ -6,6 +6,7 @@ import { ScrapedProductWithVoting } from '../../../types/scraper';
 import { parseSelector } from '../core/selectors';
 import { findInJsonLd } from '../metadata/utils';
 import { detectVariantConfigHeuristically } from '../extractors/variants';
+import { resolveJsonLdNode } from '../extractors/jsonld-utils';
 
 /**
  * Whether persisting `use_browser_scraper` can possibly help.
@@ -35,17 +36,24 @@ export async function handleRetailerMaintenance(
     domain: string;
     learnedFlags?: {
       use_browser_scraper?: boolean;
+      use_impersonated_http?: boolean;
       use_proxy_http?: boolean;
       use_proxy_browser?: boolean;
     };
   }
 ): Promise<RetailerConfig | null> {
   const wantsBrowserScraper = Boolean(fallbackContext?.learnedFlags?.use_browser_scraper);
+  const wantsImpersonatedHttp = Boolean(fallbackContext?.learnedFlags?.use_impersonated_http);
   const wantsProxyHttp = Boolean(fallbackContext?.learnedFlags?.use_proxy_http);
   const wantsProxyBrowser = Boolean(fallbackContext?.learnedFlags?.use_proxy_browser);
 
   if (challenge) {
-    logger.info(`Scraper | Block | Persistent challenge: ${challenge}`, 'Scraper', { product_id: productId });
+    const blockDomain = domainConfig?.domain || fallbackContext?.domain;
+    logger.warn(
+      `Scraper | Block | Persistent challenge${blockDomain ? ` (${blockDomain})` : ''}: ${challenge}`,
+      'Scraper',
+      { product_id: productId, retailer_domain: blockDomain, challenge }
+    );
     extractionSteps.push(`Scraper | Block | Persistent: ${challenge}`);
     
     if (domainConfig && !overrideConfig) {
@@ -78,8 +86,9 @@ export async function handleRetailerMaintenance(
       extractionSteps.push(`Retailer | Config | Auto-created as BLOCKED with Browser Scraper: ${useBrowserScraper}`);
       return created;
     }
-  } else if (!domainConfig && fallbackContext?.domain && (wantsBrowserScraper || wantsProxyHttp || wantsProxyBrowser)) {
-    if (wantsBrowserScraper && !await browserScraperIsAvailable()) {
+  } else if (!domainConfig && fallbackContext?.domain && (wantsBrowserScraper || wantsImpersonatedHttp || wantsProxyHttp || wantsProxyBrowser)) {
+    const useBrowserScraper = wantsBrowserScraper && await browserScraperIsAvailable();
+    if (!useBrowserScraper && !wantsImpersonatedHttp && !wantsProxyHttp && !wantsProxyBrowser) {
       // Nothing to learn for browser: writing the flag would only cut the domain off from HTTP.
       extractionSteps.push(`Retailer | Config | Browser Scraper not configured, no config auto-created`);
       return domainConfig;
@@ -89,7 +98,8 @@ export async function handleRetailerMaintenance(
       domain,
       name: autoNameFor(domain),
       status: 'OK',
-      use_browser_scraper: wantsBrowserScraper,
+      use_browser_scraper: useBrowserScraper,
+      use_impersonated_http: wantsImpersonatedHttp,
       use_proxy_http: wantsProxyHttp ? true : null,
       use_proxy_browser: wantsProxyBrowser ? true : null,
       description: 'Auto-created: extraction configuration learned',
@@ -97,8 +107,22 @@ export async function handleRetailerMaintenance(
     };
     const created = await retailerRepository.upsert(newConfig);
     configCache.invalidate(domain);
-    extractionSteps.push(`Retailer | Config | Auto-created with learned flags (Browser: ${wantsBrowserScraper}, ProxyHTTP: ${wantsProxyHttp}, ProxyBrowser: ${wantsProxyBrowser})`);
+    extractionSteps.push(`Retailer | Config | Auto-created with learned flags (Browser: ${useBrowserScraper}, Impit: ${wantsImpersonatedHttp}, ProxyHTTP: ${wantsProxyHttp}, ProxyBrowser: ${wantsProxyBrowser})`);
     return created;
+  } else if (domainConfig && !overrideConfig) {
+    const learnImpit = wantsImpersonatedHttp && !domainConfig.use_impersonated_http;
+    const learnProxyHttp = wantsProxyHttp && domainConfig.use_proxy_http !== false && !domainConfig.use_proxy_http;
+    if (learnImpit || learnProxyHttp) {
+      const updates: Partial<RetailerConfig> = {
+        domain: domainConfig.domain,
+        ...(learnImpit ? { use_impersonated_http: true } : {}),
+        ...(learnProxyHttp ? { use_proxy_http: true } : {}),
+      };
+      const updated = await retailerRepository.upsert(updates);
+      configCache.invalidate(domainConfig.domain);
+      extractionSteps.push(`Retailer | Config | Persisted learned flags (Impit: ${learnImpit}, ProxyHTTP: ${learnProxyHttp})`);
+      return updated;
+    }
   }
   return domainConfig;
 }
@@ -142,7 +166,7 @@ export async function handleAutoMapping(
         `Name: ${upsertData.name || 'Unknown'}`,
         `Domain: ${upsertData.domain}`,
         `Currency Hint: ${upsertData.currency_hint || 'None'}`,
-        `Engine: ${upsertData.use_browser_scraper ? 'Browser Scraper' : 'Standard (HTTP)'}`
+        `Engine: ${upsertData.use_browser_scraper ? 'Browser Scraper' : (upsertData.use_impersonated_http ? 'Impersonated HTTP (Impit)' : 'Standard (HTTP)')}`
       ];
       if (upsertData.name_selectors && upsertData.name_selectors.length > 0) autoMapTrace.push(`Name Selectors: ${JSON.stringify(upsertData.name_selectors)}`);
       if (upsertData.price_selectors && upsertData.price_selectors.length > 0) autoMapTrace.push(`Price Selectors: ${JSON.stringify(upsertData.price_selectors)}`);
@@ -267,14 +291,45 @@ export async function handleHeuristicAutoMapping(options: {
   let jsonldImageKey: string | null = null;
   let jsonldNameKey: string | null = null;
 
-  findInJsonLd($, 'Product', (obj) => {
-    if (obj.price || (obj.offers && (obj.offers.price || (Array.isArray(obj.offers) && obj.offers[0]?.price)))) {
-      jsonldPriceKey = obj.offers?.price ? 'offers.price' : (Array.isArray(obj.offers) ? 'offers[0].price' : 'price');
+  findInJsonLd($, ['ProductGroup', 'Product'], (obj, idIndex) => {
+    if (!jsonldPriceKey) {
+      const offersRaw = obj.offers;
+      if (Array.isArray(offersRaw)) {
+        const firstOffer = resolveJsonLdNode(offersRaw[0], idIndex);
+        if (firstOffer?.price !== undefined && firstOffer.price !== null) {
+          jsonldPriceKey = 'offers[0].price';
+        } else if (firstOffer?.lowPrice !== undefined && firstOffer.lowPrice !== null) {
+          jsonldPriceKey = 'offers[0].lowPrice';
+        }
+      } else if (offersRaw) {
+        const offerObj = resolveJsonLdNode(offersRaw, idIndex);
+        if (offerObj?.price !== undefined && offerObj.price !== null) {
+          jsonldPriceKey = 'offers.price';
+        } else if (offerObj?.lowPrice !== undefined && offerObj.lowPrice !== null) {
+          jsonldPriceKey = 'offers.lowPrice';
+        } else if (Array.isArray(offerObj?.offers)) {
+          const nested = resolveJsonLdNode(offerObj.offers[0], idIndex);
+          if (nested?.price !== undefined && nested.price !== null) {
+            jsonldPriceKey = 'offers.offers[0].price';
+          }
+        }
+      }
+
+      if (!jsonldPriceKey && obj.price !== undefined && obj.price !== null) {
+        jsonldPriceKey = 'price';
+      }
+
+      if (!jsonldPriceKey && Array.isArray(obj.hasVariant)) {
+        const firstVariant = resolveJsonLdNode(obj.hasVariant[0], idIndex);
+        if (firstVariant?.offers || firstVariant?.price) {
+          jsonldPriceKey = 'price';
+        }
+      }
     }
-    if (obj.image) {
+    if (!jsonldImageKey && obj.image) {
       jsonldImageKey = 'image';
     }
-    if (obj.name) {
+    if (!jsonldNameKey && obj.name) {
       jsonldNameKey = 'name';
     }
   });

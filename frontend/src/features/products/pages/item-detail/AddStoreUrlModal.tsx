@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { ProductService } from '../../services/ProductService';
 import PriceSelectionModal from '../../components/PriceSelectionModal';
 import { PriceReviewResponse } from '../../../../types/api';
+import type { CandidateVariant } from '../../components/PriceSelectionModal/utils';
 import { useToast } from '../../../../context/ToastContext';
 import { VariantSelector, type VariantSelectionValue } from '../../components/VariantSelector';
 import { useAuth } from '../../../auth';
@@ -71,7 +72,8 @@ export const AddStoreUrlModal: React.FC<AddStoreUrlModalProps> = ({
     selectedMethod: string,
     selectedCurrency: string,
     category: string | null,
-    selector?: string
+    selector?: string,
+    variant?: CandidateVariant
   ) => {
     if (!priceReviewData) return;
     try {
@@ -83,11 +85,14 @@ export const AddStoreUrlModal: React.FC<AddStoreUrlModalProps> = ({
         selectedCurrency,
         name: priceReviewData.name,
         imageUrl: priceReviewData.imageUrl,
+        stockStatus: variant?.stock_status ?? priceReviewData.stockStatus,
+        isMarketplace: priceReviewData.isMarketplace,
+        isOnlineOnly: priceReviewData.isOnlineOnly,
         category,
         selector,
-        variant_options: priceReviewData.variant_options ?? variantSelection.variant_options,
-        variant_id: priceReviewData.variant_id ?? variantSelection.variant_id,
-        variant_label: priceReviewData.variant_label ?? variantSelection.variant_label,
+        variant_options: (variant ?? priceReviewData).variant_options ?? null,
+        variant_id: (variant ?? priceReviewData).variant_id ?? null,
+        variant_label: (variant ?? priceReviewData).variant_label ?? null,
       });
       showToast('Store added to product successfully!', 'success');
       setPriceReviewData(null);

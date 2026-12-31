@@ -1,7 +1,189 @@
 import { CheerioAPI } from 'cheerio';
-import { PriceCandidate } from '../../../types/scraper';
+import { ExtractionMethod, PriceCandidate } from '../../../types/scraper';
 import { parsePrice } from '../../../utils/scraping/priceParser';
-import { CURRENCY_MAP } from '../../../utils/scraping/price/constants';
+import {
+  IGNORED_SCHEMA_KEYS,
+  JSONLD_MAX_DEPTH,
+  buildJsonLdIdIndex,
+  decodeBasicHtmlEntities,
+  hasSchemaType,
+  isIgnoredSchemaNode,
+  normalizeSchemaCurrency,
+  normalizeSchemaTypeToken,
+  parseJsonLdScripts,
+  resolveJsonLdNode,
+  resolveJsonLdPathWithParent,
+} from './jsonld-utils';
+import { selectMatchingVariantItem } from './schema-variant';
+import { classifySchemaPriceType, formatSchemaToken } from './schema-price-type';
+
+
+const SKIPPED_PRICE_TYPES: ReadonlySet<string> = new Set([
+  'downpayment',
+  'invoiceprice',
+]);
+
+const SINGLE_UNIT_CODES: ReadonlySet<string> = new Set([
+  'c62',
+  'h87',
+  'ea',
+  'each',
+  'pc',
+  'pcs',
+  'piece',
+  'pieces',
+  'unit',
+  'units',
+  '1',
+]);
+
+function isUnitRateReferenceQuantity(refQty: unknown): boolean {
+  if (refQty === undefined || refQty === null) return false;
+  if (typeof refQty !== 'object' || Array.isArray(refQty)) return true;
+
+  const rec = refQty as Record<string, unknown>;
+  if (Number(rec.value) !== 1) return true;
+
+  const unitCode = typeof rec.unitCode === 'string' ? rec.unitCode.trim().toLowerCase() : '';
+  const unitText = typeof rec.unitText === 'string' ? rec.unitText.trim().toLowerCase() : '';
+  if (unitCode && !SINGLE_UNIT_CODES.has(unitCode)) return true;
+  if (unitText && !SINGLE_UNIT_CODES.has(unitText)) return true;
+
+  return false;
+}
+
+function isScalarPriceValue(val: unknown): val is string | number {
+  if (typeof val === 'string') return val.trim().length > 0;
+  return typeof val === 'number' && Number.isFinite(val);
+}
+
+function parseSchemaDateBoundary(raw: unknown, boundary: 'start' | 'end'): number | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+    const iso = boundary === 'start' ? `${trimmed}T00:00:00.000Z` : `${trimmed}T23:59:59.999Z`;
+    const ms = Date.parse(iso);
+    return Number.isFinite(ms) ? ms : null;
+  }
+
+  const ms = Date.parse(trimmed);
+  return Number.isFinite(ms) ? ms : null;
+}
+
+function isPriceSpecInactive(spec: Record<string, unknown>, nowMs: number = Date.now()): boolean {
+  const validFromMs = parseSchemaDateBoundary(spec.validFrom, 'start');
+  if (validFromMs !== null && nowMs < validFromMs) return true;
+
+  const validThroughMs = parseSchemaDateBoundary(spec.validThrough, 'end');
+  if (validThroughMs !== null && nowMs > validThroughMs) return true;
+
+  return false;
+}
+
+function extractNodeVariantKeys(
+  node: Record<string, unknown>,
+  idIndex: ReadonlyMap<string, Record<string, unknown>>
+): { url?: string; sku?: string } {
+  let url = typeof node.url === 'string' ? node.url : undefined;
+  let sku = typeof node.sku === 'string' || typeof node.sku === 'number' ? String(node.sku) : undefined;
+
+  if ((!url || !sku) && node.offers) {
+    const firstOfferRaw = Array.isArray(node.offers) ? node.offers[0] : node.offers;
+    const firstOffer = resolveJsonLdNode(firstOfferRaw, idIndex);
+    if (firstOffer) {
+      if (!url && typeof firstOffer.url === 'string') url = firstOffer.url;
+      if (!sku && (typeof firstOffer.sku === 'string' || typeof firstOffer.sku === 'number')) {
+        sku = String(firstOffer.sku);
+      }
+    }
+  }
+
+  return { url, sku };
+}
+
+function collectSkippedVariantNodes(
+  roots: unknown[],
+  idIndex: ReadonlyMap<string, Record<string, unknown>>,
+  targetUrl?: string
+): WeakSet<object> {
+  const skipped = new WeakSet<object>();
+  if (!targetUrl) return skipped;
+
+  const visited = new WeakSet<object>();
+
+  const walk = (node: unknown, depth = 0) => {
+    if (!node || typeof node !== 'object' || depth > JSONLD_MAX_DEPTH) return;
+    if (visited.has(node)) return;
+    visited.add(node);
+
+    if (Array.isArray(node)) {
+      for (const item of node) walk(item, depth + 1);
+      return;
+    }
+
+    const record = resolveJsonLdNode(node, idIndex) || (node as Record<string, unknown>);
+    if (isIgnoredSchemaNode(record)) return;
+
+    const markNonMatching = (items: unknown[], extractKeys: (rec: Record<string, unknown>) => { url?: string; sku?: string }) => {
+      if (items.length <= 1) return;
+      const entries = items
+        .map(raw => {
+          const resolved = resolveJsonLdNode(raw, idIndex);
+          if (!resolved) return null;
+          return { raw, resolved, ...extractKeys(resolved) };
+        })
+        .filter((e): e is { raw: unknown; resolved: Record<string, unknown>; url?: string; sku?: string } => e !== null);
+
+      const matched = selectMatchingVariantItem(entries, targetUrl);
+      if (matched) {
+        for (const entry of entries) {
+          if (entry !== matched) {
+            if (entry.raw && typeof entry.raw === 'object') skipped.add(entry.raw);
+            skipped.add(entry.resolved);
+          }
+        }
+      }
+    };
+
+    if (Array.isArray(record.hasVariant)) {
+      markNonMatching(record.hasVariant, rec => extractNodeVariantKeys(rec, idIndex));
+    }
+    if (Array.isArray(record.offers)) {
+      markNonMatching(record.offers, rec => ({
+        url: typeof rec.url === 'string' ? rec.url : undefined,
+        sku: typeof rec.sku === 'string' || typeof rec.sku === 'number' ? String(rec.sku) : undefined,
+      }));
+    }
+
+    for (const [key, val] of Object.entries(record)) {
+      if (!IGNORED_SCHEMA_KEYS.has(key)) {
+        walk(val, depth + 1);
+      }
+    }
+  };
+
+  for (const root of roots) {
+    walk(root, 0);
+  }
+
+  return skipped;
+}
+
+function isNonUnitPriceSpecification(spec: Record<string, unknown>, priceTypeToken: string): boolean {
+  if (hasSchemaType(spec, 'DeliveryChargeSpecification')) return true;
+  if (isUnitRateReferenceQuantity(spec.referenceQuantity)) return true;
+  if (spec.billingDuration !== undefined || spec.billingIncrement !== undefined) return true;
+  if (SKIPPED_PRICE_TYPES.has(priceTypeToken)) return true;
+
+  if (spec.eligibleQuantity && typeof spec.eligibleQuantity === 'object' && !Array.isArray(spec.eligibleQuantity)) {
+    const minVal = Number((spec.eligibleQuantity as Record<string, unknown>).minValue);
+    if (Number.isFinite(minVal) && minVal > 1) return true;
+  }
+
+  return false;
+}
 
 /**
  * Extracts multiple string matches from HTML using regex patterns.
@@ -25,109 +207,61 @@ export function extractByRegex(html: string, patterns: string[]): string[] {
   return results;
 }
 
-function normalizeJsonLdCurrency(raw: any, fallback?: string): string {
-  let currency = raw || fallback || '';
-  if (currency === '$') {
-    currency = fallback || '';
-  } else {
-    currency = CURRENCY_MAP[currency] || currency;
-  }
-  return currency;
+interface SchemaNodeMeta {
+  variantName?: string;
+  sku?: string;
+  availability?: string;
+  seller?: string;
 }
 
-function isProductNode(obj: any): boolean {
-  const t = obj?.['@type'];
-  if (Array.isArray(t)) return t.includes('Product');
-  return t === 'Product';
+function extractNodeMeta(
+  record: Record<string, unknown>,
+  idIndex: ReadonlyMap<string, Record<string, unknown>>,
+  visitedIds: Set<string>,
+  inherited?: SchemaNodeMeta,
+  isVariantProduct = false
+): SchemaNodeMeta {
+  const isOfferOrVariant =
+    hasSchemaType(record, ['Offer', 'AggregateOffer', 'ProductModel', 'IndividualProduct']) ||
+    isVariantProduct;
+  const rawName = isOfferOrVariant && typeof record.name === 'string'
+    ? decodeBasicHtmlEntities(record.name.trim())
+    : '';
+  const variantName = rawName
+    ? (rawName.length > 50 ? `${rawName.slice(0, 47)}...` : rawName)
+    : inherited?.variantName;
+  const sku = typeof record.sku === 'string' && record.sku.trim()
+    ? decodeBasicHtmlEntities(record.sku.trim())
+    : inherited?.sku;
+  const availability = formatSchemaToken(record.availability) ?? inherited?.availability;
+  const sellerObj = record.seller ? resolveJsonLdNode(record.seller, idIndex, visitedIds) : null;
+  const seller = sellerObj && typeof sellerObj.name === 'string' && sellerObj.name.trim()
+    ? decodeBasicHtmlEntities(sellerObj.name.trim())
+    : inherited?.seller;
+  return { variantName, sku, availability, seller };
 }
 
-function isProductGroupNode(obj: any): boolean {
-  const t = obj?.['@type'];
-  if (Array.isArray(t)) return t.includes('ProductGroup');
-  return t === 'ProductGroup';
-}
-
-function formatJsonLdContext(raw: string): string | undefined {
-  const normalized = raw.replace(/\s+/g, ' ').trim();
-  if (!normalized) return undefined;
-  return normalized.length > 80 ? normalized.substring(0, 80).trimEnd() : normalized;
-}
-
-function readSchemaAttrValue(val: unknown): string | undefined {
-  if (typeof val === 'string') return val.trim() || undefined;
-  if (typeof val === 'number' && Number.isFinite(val)) return String(val);
-  if (val && typeof val === 'object') {
-    const obj = val as Record<string, unknown>;
-    if (typeof obj.name === 'string' && obj.name.trim()) return obj.name.trim();
-    if (typeof obj.value === 'string' && obj.value.trim()) return obj.value.trim();
-    if (typeof obj.value === 'number' && Number.isFinite(obj.value)) return String(obj.value);
-  }
-  return undefined;
-}
-
-function buildVariantAttributeLabel(obj: Record<string, unknown>): string | undefined {
-  const parts: string[] = [];
-  const seen = new Set<string>();
-  const pushPart = (raw: string | undefined) => {
-    if (!raw || raw.length > 40) return;
-    const normalized = raw.replace(/\s+/g, ' ').trim();
-    if (!normalized) return;
-    const key = normalized.toLowerCase();
-    if (seen.has(key)) return;
-    seen.add(key);
-    parts.push(normalized);
-  };
-
-  for (const prop of ['color', 'size', 'material', 'pattern']) {
-    pushPart(readSchemaAttrValue(obj[prop]));
-  }
-
-  if (obj.additionalProperty !== undefined) {
-    const props = Array.isArray(obj.additionalProperty) ? obj.additionalProperty : [obj.additionalProperty];
-    for (const entry of props) {
-      if (entry && typeof entry === 'object') {
-        pushPart(readSchemaAttrValue((entry as Record<string, unknown>).value));
-      }
-    }
-  }
-
-  if (parts.length === 0) return undefined;
-  return formatJsonLdContext(parts.slice(0, 4).join(' / '));
-}
-
-function resolveOfferContext(
-  obj: any,
-  productName: string | undefined,
-  currentVariantName: string | undefined,
-  allowSkuFallback: boolean
+function buildJsonLdContext(
+  meta: SchemaNodeMeta,
+  method: ExtractionMethod,
+  priceType?: string | null
 ): string | undefined {
-  if (!isProductNode(obj) && typeof obj.name === 'string') {
-    const offerName = obj.name.trim();
-    if (offerName && (!productName || offerName.toLowerCase() !== productName.toLowerCase())) {
-      return formatJsonLdContext(offerName);
-    }
+  const parts: string[] = [];
+  if (meta.variantName) {
+    parts.push(meta.variantName);
+  } else if (meta.sku) {
+    parts.push(`SKU: ${meta.sku}`);
   }
-  if (
-    !isProductNode(obj) &&
-    obj.itemOffered &&
-    typeof obj.itemOffered === 'object' &&
-    typeof obj.itemOffered.name === 'string'
-  ) {
-    const itemOfferedName = obj.itemOffered.name.trim();
-    if (itemOfferedName && (!productName || itemOfferedName.toLowerCase() !== productName.toLowerCase())) {
-      return formatJsonLdContext(itemOfferedName);
-    }
+  if (meta.seller) parts.push(meta.seller);
+  if (priceType) parts.push(priceType);
+  if (meta.availability) parts.push(meta.availability);
+
+  const isReclassified = method !== 'json-ld';
+  if (parts.length === 0) {
+    return isReclassified ? 'JSON-LD (schema.org)' : undefined;
   }
-  if (currentVariantName) {
-    return formatJsonLdContext(currentVariantName);
-  }
-  if (allowSkuFallback && (typeof obj.sku === 'string' || typeof obj.sku === 'number')) {
-    const sku = String(obj.sku).trim();
-    if (sku) {
-      return formatJsonLdContext(`SKU: ${sku}`);
-    }
-  }
-  return undefined;
+  const summary = parts.join(' · ');
+  return isReclassified ? `${summary} (JSON-LD)` : summary;
 }
 
 /**
@@ -137,187 +271,238 @@ export function extractJsonLdCandidates(
   $: CheerioAPI,
   currencyHint?: string,
   jsonLdPriceKey: string = 'price',
+  localeHint?: string,
+  targetUrl?: string
+): PriceCandidate[] {
+  const parsedDocs = parseJsonLdScripts($);
+  const idIndex = buildJsonLdIdIndex(parsedDocs);
+  return collectJsonLdCandidates(
+    parsedDocs,
+    idIndex,
+    collectSkippedVariantNodes(parsedDocs, idIndex, targetUrl),
+    currencyHint,
+    jsonLdPriceKey,
+    localeHint
+  );
+}
+
+/**
+ * The price a shopper pays for one offer, read by the same rules as the page's
+ * own price: member, list and unit prices never stand in for it.
+ */
+export function extractJsonLdNodePrice(
+  node: Record<string, unknown>,
+  idIndex: ReadonlyMap<string, Record<string, unknown>>,
+  currencyHint?: string,
+  jsonLdPriceKey: string = 'price',
+  localeHint?: string
+): { price: number; currency: string } | null {
+  const prices = collectJsonLdCandidates([node], idIndex, new WeakSet(), currencyHint, jsonLdPriceKey, localeHint)
+    .filter(c => c.method === 'json-ld')
+    .sort((a, b) => a.price - b.price);
+  return prices.length > 0 ? { price: prices[0].price, currency: prices[0].currency } : null;
+}
+
+function collectJsonLdCandidates(
+  parsedDocs: unknown[],
+  idIndex: ReadonlyMap<string, Record<string, unknown>>,
+  skippedVariantNodes: WeakSet<object>,
+  currencyHint?: string,
+  jsonLdPriceKey: string = 'price',
   localeHint?: string
 ): PriceCandidate[] {
-  const candidates: PriceCandidate[] = [];
-  const MAX_DEPTH = 64;
+  const customCandidates: PriceCandidate[] = [];
+  const defaultCandidates: PriceCandidate[] = [];
+  const secondaryCandidates: PriceCandidate[] = [];
 
-  $('script[type="application/ld+json"]').each((_, el) => {
+  const findData = (
+    obj: unknown,
+    depth = 0,
+    inheritedCurrency?: string,
+    visitedIds: Set<string> = new Set(),
+    visitedRefs: Set<object> = new Set(),
+    inheritedMeta?: SchemaNodeMeta,
+    isVariantProduct = false
+  ) => {
+    if (!obj || typeof obj !== 'object' || depth > JSONLD_MAX_DEPTH) return;
+
+    if (Array.isArray(obj)) {
+      obj.forEach((item) =>
+        findData(item, depth + 1, inheritedCurrency, visitedIds, visitedRefs, inheritedMeta, isVariantProduct)
+      );
+      return;
+    }
+
+    if (visitedRefs.has(obj) || skippedVariantNodes.has(obj)) return;
+
+    const record = resolveJsonLdNode(obj, idIndex, visitedIds);
+    if (!record || visitedRefs.has(record) || skippedVariantNodes.has(record)) return;
+    if (isIgnoredSchemaNode(record)) return;
+
+    const nodeId = typeof record['@id'] === 'string' ? record['@id'].trim() : '';
+    if (nodeId && visitedIds.has(nodeId)) return;
+
+    visitedRefs.add(obj);
+    visitedRefs.add(record);
+    if (nodeId) visitedIds.add(nodeId);
+
     try {
-      const data = JSON.parse($(el).html() || '');
-      const findData = (
-        obj: any,
-        depth = 0,
-        inheritedCurrency?: string,
-        parentProductName?: string,
-        isMultiOfferList = false,
-        variantName?: string,
-        isVariantEntry = false
-      ) => {
-        if (!obj || typeof obj !== 'object' || depth > MAX_DEPTH) return;
+      const resolvedCurrency = normalizeSchemaCurrency(record.priceCurrency, inheritedCurrency || currencyHint);
+      const nodeMeta = extractNodeMeta(record, idIndex, visitedIds, inheritedMeta, isVariantProduct);
 
-        if (Array.isArray(obj)) {
-          obj.forEach(item =>
-            findData(item, depth + 1, inheritedCurrency, parentProductName, isMultiOfferList, variantName, isVariantEntry)
-          );
-          return;
-        }
+      const activeSalePrices: number[] = [];
+      let hasOriginalSpec = false;
 
-        const resolvedCurrency = normalizeJsonLdCurrency(obj.priceCurrency, inheritedCurrency || currencyHint);
-        const productName =
-          (isProductGroupNode(obj) || (isProductNode(obj) && !isVariantEntry)) &&
-          typeof obj.name === 'string' &&
-          obj.name.trim()
-            ? obj.name.trim()
-            : parentProductName;
+      // Check priceSpecification first so active SalePrice specs can supersede regular price
+      if (record.priceSpecification) {
+        const specs = Array.isArray(record.priceSpecification)
+          ? record.priceSpecification
+          : [record.priceSpecification];
+        for (const spec of specs) {
+          const specRecord = resolveJsonLdNode(spec, idIndex, visitedIds);
+          if (!specRecord) continue;
 
-        let currentVariantName = variantName;
-        if (isVariantEntry && isProductNode(obj)) {
-          if (typeof obj.name === 'string' && obj.name.trim()) {
-            const trimmedVariantName = obj.name.trim();
-            if (!productName || trimmedVariantName.toLowerCase() !== productName.toLowerCase()) {
-              currentVariantName = trimmedVariantName;
-            }
-          }
-          if (!currentVariantName) {
-            currentVariantName = buildVariantAttributeLabel(obj);
-          }
-        }
+          const priceTypeToken = typeof specRecord.priceType === 'string'
+            ? normalizeSchemaTypeToken(specRecord.priceType)
+            : '';
 
-        if (obj.hasVariant !== undefined) {
-          const variants = Array.isArray(obj.hasVariant) ? obj.hasVariant : [obj.hasVariant];
-          for (const variant of variants) {
-            findData(variant, depth + 1, resolvedCurrency, productName, false, undefined, true);
-          }
-        }
+          if (priceTypeToken === 'saleprice' && isPriceSpecInactive(specRecord)) continue;
+          if (isNonUnitPriceSpecification(specRecord, priceTypeToken)) continue;
 
-        // Walk child offers first so specific Offer names/SKUs take precedence
-        // over synthetic AggregateOffer range labels during deduplication.
-        if (obj.offers !== undefined) {
-          const offers = Array.isArray(obj.offers) ? obj.offers : [obj.offers];
-          const multiOffers = offers.length > 1;
-          for (const offer of offers) {
-            findData(offer, depth + 1, resolvedCurrency, productName, multiOffers, currentVariantName, isVariantEntry);
-          }
-        }
+          const specCustomHit = jsonLdPriceKey !== 'price'
+            ? resolveJsonLdPathWithParent(specRecord, jsonLdPriceKey)
+            : { value: undefined, parent: null };
+          const hasSpecCustomScalar = isScalarPriceValue(specCustomHit.value);
+          const specVal = hasSpecCustomScalar
+            ? specCustomHit.value
+            : (specRecord.price ?? specRecord.minPrice);
 
-        const hasCustomKey = jsonLdPriceKey !== 'price' && obj[jsonLdPriceKey] !== undefined;
-        const hasSinglePrice = obj.price !== undefined;
-        const hasRangePrice = obj.lowPrice !== undefined || obj.highPrice !== undefined;
+          if (isScalarPriceValue(specVal)) {
+            const specCurrency = normalizeSchemaCurrency(specRecord.priceCurrency, resolvedCurrency);
+            // `validForMemberTier` is not the only way a page says "members
+            // only". Some publish `priceType: "Member Price"` or
+            // `TierBenefitLoyaltyPrice` with no tier at all, and those were
+            // emitted as plain `json-ld` -- a members-only price entering the
+            // standard-price pool (issue #377). Classified through the same
+            // helper the microdata extractor uses, so the two agree.
+            const priceClass = classifySchemaPriceType({
+              priceType: typeof specRecord.priceType === 'string' ? specRecord.priceType : null,
+              hasMemberTier: Boolean(specRecord.validForMemberTier),
+            });
+            const isMember = priceClass === 'member-price';
+            const isOriginal = priceClass === 'original-price';
+            const method: ExtractionMethod = isMember
+              ? 'member-price'
+              : isOriginal
+                ? 'original-price'
+                : 'json-ld';
 
-        if (hasCustomKey || hasSinglePrice) {
-          const val = hasCustomKey ? obj[jsonLdPriceKey] : obj.price;
-          if (val !== undefined && val !== null && val !== '') {
-            const p = parsePrice(String(val), resolvedCurrency, localeHint);
+            const p = parsePrice(String(specVal), specCurrency, localeHint);
             if (p && p.price > 0) {
-              const context = resolveOfferContext(
-                obj,
-                productName,
-                currentVariantName,
-                isMultiOfferList || isVariantEntry
-              );
+              if (priceTypeToken === 'saleprice' && method === 'json-ld') {
+                activeSalePrices.push(p.price);
+              }
+              if (method === 'original-price') {
+                hasOriginalSpec = true;
+              }
+              const specMeta = extractNodeMeta(specRecord, idIndex, visitedIds, nodeMeta);
+              const priceTypeDisplay = formatSchemaToken(specRecord.priceType)
+                ?? (specRecord.validForMemberTier ? 'MemberTier' : null);
 
-              candidates.push({
+              const target = method !== 'json-ld'
+                ? secondaryCandidates
+                : hasSpecCustomScalar
+                  ? customCandidates
+                  : defaultCandidates;
+              target.push({
                 price: p.price,
-                currency: resolvedCurrency,
-                method: 'json-ld',
-                confidence: 0.95,
-                ...(context ? { context } : {}),
+                currency: specCurrency,
+                method,
+                context: buildJsonLdContext(specMeta, method, priceTypeDisplay),
+                confidence: 0.95
               });
             }
           }
-        } else if (hasRangePrice) {
-          const lowP =
-            obj.lowPrice !== undefined && obj.lowPrice !== null && obj.lowPrice !== ''
-              ? parsePrice(String(obj.lowPrice), resolvedCurrency, localeHint)
-              : null;
-          const highP =
-            obj.highPrice !== undefined && obj.highPrice !== null && obj.highPrice !== ''
-              ? parsePrice(String(obj.highPrice), resolvedCurrency, localeHint)
-              : null;
-
-          const validLow = lowP && lowP.price > 0 ? lowP : null;
-          const validHigh = highP && highP.price > 0 ? highP : null;
-
-          if (validLow && validHigh && validHigh.price > validLow.price) {
-            candidates.push({
-              price: validLow.price,
-              currency: resolvedCurrency,
-              method: 'json-ld',
-              confidence: 0.95,
-              context: 'Base / starting option',
-            });
-            candidates.push({
-              price: validHigh.price,
-              currency: resolvedCurrency,
-              method: 'json-ld',
-              confidence: 0.95,
-              context: 'Upgraded / top option',
-            });
-          } else if (validLow) {
-            candidates.push({
-              price: validLow.price,
-              currency: resolvedCurrency,
-              method: 'json-ld',
-              confidence: 0.95,
-            });
-          } else if (validHigh) {
-            candidates.push({
-              price: validHigh.price,
-              currency: resolvedCurrency,
-              method: 'json-ld',
-              confidence: 0.95,
-            });
-          }
         }
+      }
 
-        // Check if it has priceSpecification
-        if (obj.priceSpecification) {
-          const specs = Array.isArray(obj.priceSpecification) ? obj.priceSpecification : [obj.priceSpecification];
-          for (const spec of specs) {
-            if (!spec || typeof spec !== 'object') continue;
-            const specVal = spec[jsonLdPriceKey] || spec.price;
-            if (specVal) {
-              const specCurrency = normalizeJsonLdCurrency(spec.priceCurrency, resolvedCurrency);
-              const isMember = !!spec.validForMemberTier;
-              const priceType = typeof spec.priceType === 'string' ? spec.priceType.toLowerCase() : '';
-              const isOriginal =
-                priceType.includes('strikethroughprice') || priceType.includes('listprice');
-              const method = isMember ? 'member-price' : isOriginal ? 'original-price' : 'json-ld';
+      // Check custom dot/bracket-path key first when configured, then standard price / lowPrice
+      const customHit = jsonLdPriceKey !== 'price'
+        ? resolveJsonLdPathWithParent(record, jsonLdPriceKey)
+        : { value: undefined, parent: null };
+      const hasCustomScalar = isScalarPriceValue(customHit.value);
+      const val = hasCustomScalar ? customHit.value : (record.price ?? record.lowPrice);
 
-              const p = parsePrice(String(specVal), specCurrency, localeHint);
-              if (p && p.price > 0) {
-                const context =
-                  method === 'json-ld'
-                    ? resolveOfferContext(
-                        obj,
-                        productName,
-                        currentVariantName,
-                        isMultiOfferList || isVariantEntry
-                      )
-                    : undefined;
-                candidates.push({
-                  price: p.price,
-                  currency: specCurrency,
-                  method,
-                  confidence: 0.95,
-                  ...(context ? { context } : {}),
-                });
-              }
+      if (isScalarPriceValue(val)) {
+        // No fabricated fallback: an unresolvable currency stays '' so the
+        // candidate is routed through manual currency review downstream.
+        const candidateCurrency = hasCustomScalar
+          ? normalizeSchemaCurrency(customHit.parent?.priceCurrency ?? customHit.inheritedCurrency, resolvedCurrency)
+          : resolvedCurrency;
+
+        // The retailer's locale is passed through rather than left
+        // undefined (issue #293). schema.org requires a dot decimal point
+        // and no readability separators, but non-compliant markup is
+        // common, and hardcoding `undefined` here meant a German site
+        // emitting "1.299" was always read as 1.30 -- a 1000x error in the
+        // direction that fires a price-drop alert.
+        const p = parsePrice(String(val), candidateCurrency, localeHint);
+        if (p && p.price > 0) {
+          if (hasCustomScalar) {
+            customCandidates.push({
+              price: p.price,
+              currency: candidateCurrency,
+              method: 'json-ld',
+              context: buildJsonLdContext(nodeMeta, 'json-ld'),
+              confidence: 0.95
+            });
+          } else if (activeSalePrices.length > 0) {
+            if (!hasOriginalSpec && p.price > Math.min(...activeSalePrices)) {
+              secondaryCandidates.push({
+                price: p.price,
+                currency: candidateCurrency,
+                method: 'original-price',
+                context: buildJsonLdContext(nodeMeta, 'original-price'),
+                confidence: 0.95
+              });
             }
+          } else {
+            defaultCandidates.push({
+              price: p.price,
+              currency: candidateCurrency,
+              method: 'json-ld',
+              context: buildJsonLdContext(nodeMeta, 'json-ld'),
+              confidence: 0.95
+            });
           }
         }
+      }
 
-        // Recurse into remaining child properties
-        for (const key of Object.keys(obj)) {
-          if (key !== 'offers' && key !== 'priceSpecification' && key !== 'hasVariant') {
-            findData(obj[key], depth + 1, resolvedCurrency, productName, false, undefined, false);
-          }
+      // Recurse into child properties, skipping noise containers
+      for (const key of Object.keys(record)) {
+        if (key === 'priceSpecification' || IGNORED_SCHEMA_KEYS.has(key)) continue;
+        if (key === 'offers') {
+          const offers = Array.isArray(record.offers) ? record.offers : [record.offers];
+          offers.forEach((offer) => {
+            findData(offer, depth + 1, resolvedCurrency, visitedIds, visitedRefs, nodeMeta, false);
+          });
+        } else {
+          findData(record[key], depth + 1, resolvedCurrency, visitedIds, visitedRefs, nodeMeta, key === 'hasVariant');
         }
-      };
-      findData(data);
-    } catch (e) {}
-  });
+      }
+    } finally {
+      visitedRefs.delete(obj);
+      visitedRefs.delete(record);
+      if (nodeId) visitedIds.delete(nodeId);
+    }
+  };
+
+  for (const data of parsedDocs) {
+    findData(data);
+  }
+
+  const primaryCandidates = customCandidates.length > 0 ? customCandidates : defaultCandidates;
+  const candidates = [...primaryCandidates, ...secondaryCandidates];
 
   // Deduplicated before returning (issue #169). A @graph that cross-references
   // by @id, or nests priceSpecification inside offers, yields the same figure
@@ -325,16 +510,11 @@ export function extractJsonLdCandidates(
   // price arriving three times counts as three sources agreeing when it is one
   // source repeated -- which is exactly the corroboration the guardrails rely
   // on being real.
-  // Preserve insertion order and keep richer context if a duplicate carries one.
-  const deduped = new Map<string, PriceCandidate>();
-  for (const c of candidates) {
+  const seen = new Set<string>();
+  return candidates.filter(c => {
     const key = `${c.price}|${c.currency}|${c.method}`;
-    const existing = deduped.get(key);
-    if (!existing) {
-      deduped.set(key, c);
-    } else if (!existing.context && c.context) {
-      existing.context = c.context;
-    }
-  }
-  return Array.from(deduped.values());
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 }

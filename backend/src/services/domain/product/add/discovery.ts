@@ -2,11 +2,12 @@ import { productRepository } from '../../../../models';
 import { scrapeProductWithVoting } from '../../../scraper';
 import { hasMultiplePriceOptions } from '../../../scraper/arbitrators/multi-option';
 import { productPersistenceService } from '../ProductPersistenceService';
+import { buildReviewCandidates } from './review-candidates';
 import { sanitizeProductName } from '../utils';
 import { assertUrlIsSafe } from '../../../../utils/system/url-safety';
 import { FALLBACK_REFRESH_INTERVAL_SECONDS } from '../../../../utils/system/check-interval';
 import type { ReviewReason, ScrapeFailureReason } from '../../../../types/scraper';
-import { buildVariantKey, formatVariantDisplayLabel, hasVariantTarget, type VariantTarget } from '../../../../types/variants';
+import { hasVariantTarget, toVariantIdentity, type VariantTarget } from '../../../../types/variants';
 
 /**
  * Turns the scrape's failure reason into something the person adding the
@@ -25,6 +26,8 @@ function describeScrapeFailure(reason?: ScrapeFailureReason, detail?: string, us
       return `The retailer blocked the request${detail ? ` (${detail})` : ''}. Enable the Browser Scraper for this retailer under Admin -> Retailers, or configure a proxy, then try again.`;
     case 'page_unavailable':
       return 'The product page could not be found. Check the URL is still live and points at a product rather than a search or category page.';
+    case 'site_maintenance':
+      return `The retailer's website appears to be temporarily down or under maintenance${detail ? ` (${detail})` : ''}. Please try again later.`;
     case 'auto_map_rejected':
       return 'AI auto-mapping could not find a usable price on this page, so no retailer configuration was saved. Add price selectors for this retailer under Admin -> Retailers, or use the Live Tester to work them out.';
     case 'browser_scraper_failed':
@@ -68,7 +71,7 @@ export class ProductDiscoveryService {
       variantTarget
     );
 
-    if (hasVariantTarget(variantTarget) && scrapedData.variantResolution?.status === 'no_match') {
+    if (hasVariantTarget(variantTarget) && scrapedData.failureReason === 'variant_not_found') {
       const err: Error & { statusCode?: number } = new Error(
         'The selected variant could not be found on the page. Check the variant options or choose one from Discover Variants.'
       );
@@ -76,25 +79,23 @@ export class ProductDiscoveryService {
       throw err;
     }
 
-    if (!scrapedData.price && scrapedData.stockStatus !== 'out_of_stock' && scrapedData.stockStatus !== 'pre_order') {
+    const choice = scrapedData.variantChoice;
+    // Several options and no agreed price is a question for the user, not a failure.
+    if (!scrapedData.price && choice?.by !== 'open' && scrapedData.stockStatus !== 'out_of_stock' && scrapedData.stockStatus !== 'pre_order') {
       const usedBrowserScraper = Boolean(scrapedData.learnedFlags?.use_browser_scraper);
-      throw new Error(describeScrapeFailure(scrapedData.failureReason, scrapedData.failureDetail, usedBrowserScraper));
+      const err: Error & { statusCode?: number } = new Error(
+        describeScrapeFailure(scrapedData.failureReason, scrapedData.failureDetail, usedBrowserScraper)
+      );
+      err.statusCode = 400;
+      throw err;
     }
 
     const requiresCurrencyReview = Boolean(scrapedData.price && !scrapedData.price.currency);
-    const variantMatched = hasVariantTarget(variantTarget) && scrapedData.variantResolution?.status === 'matched';
-    const hasMultipleOptions = variantMatched
-      ? false
-      : hasMultiplePriceOptions(scrapedData.priceCandidates || [], scrapedData.selectedMethod);
-
-    const variantPayload = hasVariantTarget(variantTarget)
-      ? {
-          variant_options: variantTarget?.variantOptions ?? null,
-          variant_id: variantTarget?.variantId ?? null,
-          variant_label: formatVariantDisplayLabel(variantTarget),
-          variant_key: buildVariantKey(variantTarget),
-        }
-      : undefined;
+    // A picked variant is the answer, and so is one named by the URL.
+    const hasMultipleOptions = choice?.by !== 'user' && choice?.by !== 'url' && (
+      choice?.by === 'open' || hasMultiplePriceOptions(scrapedData.priceCandidates || [], scrapedData.selectedMethod)
+    );
+    const variantPayload = variantTarget ? toVariantIdentity(variantTarget) : undefined;
 
     // AUTO-TRACK: Consensus is clear (either we have a price, or it's out of stock / pre-order).
     // A numeric price without a known currency or multi-option product page must be confirmed manually.
@@ -119,37 +120,6 @@ export class ProductDiscoveryService {
     }
 
     // REVIEW REQUIRED: Return voting data to client
-    const candidates: any[] = scrapedData.priceCandidates.map(c => ({
-      price: c.price,
-      currency: c.currency,
-      method: c.method,
-      context: c.context,
-      confidence: c.confidence,
-      selector: c.selector,
-    }));
-
-    if (scrapedData.memberPrice?.price) {
-      candidates.push({
-        price: scrapedData.memberPrice.price,
-        currency: scrapedData.memberPrice.currency,
-        method: 'member-price',
-        context: 'Member / loyalty price',
-        confidence: 0.90,
-        selector: undefined
-      });
-    }
-
-    if (scrapedData.originalPrice?.price) {
-      candidates.push({
-        price: scrapedData.originalPrice.price,
-        currency: scrapedData.originalPrice.currency,
-        method: 'original-price',
-        context: 'Original / RRP price',
-        confidence: 0.85,
-        selector: undefined
-      });
-    }
-
     let reviewReason: ReviewReason;
     if (requiresCurrencyReview) {
       reviewReason = scrapedData.reviewReason || 'missing_currency';
@@ -166,7 +136,9 @@ export class ProductDiscoveryService {
       name: scrapedData.name ? scrapedData.name.substring(0, 255) : null,
       imageUrl: scrapedData.imageUrl,
       stockStatus: scrapedData.stockStatus,
-      priceCandidates: candidates,
+      isMarketplace: scrapedData.isMarketplace,
+      isOnlineOnly: scrapedData.isOnlineOnly,
+      priceCandidates: buildReviewCandidates(scrapedData),
       reviewReason,
       url,
       category,

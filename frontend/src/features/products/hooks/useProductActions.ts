@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { ProductService } from '../services/ProductService';
+import type { CandidateVariant } from '../components/PriceSelectionModal/utils';
 import { useToast } from '../../../context/ToastContext';
 import { useAsyncAction } from '../../../hooks/useAsyncAction';
 import { apiErrorMessage } from '../../../api/error';
@@ -80,7 +81,7 @@ export function useProductActions({ onProductDeleted, onProductDeleteFailed, onP
     onErrorFallback: 'Failed to toggle pause state'
   });
 
-  const handlePriceSelected = async (selectedPrice: number, selectedMethod: string, selectedCurrency: string, _category: string | null, selector?: string) => {
+  const handlePriceSelected = async (selectedPrice: number, selectedMethod: string, selectedCurrency: string, _category: string | null, selector?: string, variant?: CandidateVariant) => {
     if (!priceReviewData || activeProductId === null) return;
 
     try {
@@ -90,9 +91,16 @@ export function useProductActions({ onProductDeleted, onProductDeleteFailed, onP
         selectedCurrency,
         name: priceReviewData.name,
         imageUrl: priceReviewData.imageUrl,
-        stockStatus: priceReviewData.stockStatus,
+        stockStatus: variant?.stock_status ?? priceReviewData.stockStatus,
+        isMarketplace: priceReviewData.isMarketplace,
+        isOnlineOnly: priceReviewData.isOnlineOnly,
         html: priceReviewData.html,
-        selector
+        selector,
+        ...(variant ? {
+          variant_options: variant.variant_options,
+          variant_id: variant.variant_id,
+          variant_label: variant.variant_label,
+        } : {}),
       });
       
       syncProductCaches(res);
