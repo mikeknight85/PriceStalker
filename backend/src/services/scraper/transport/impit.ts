@@ -115,9 +115,9 @@ function nodeErrorCodeFor(err: Error): string | undefined {
 }
 
 /** Adds the matching Node error code, and removes proxy credentials from the message. */
-function normalizeImpitError(err: unknown): unknown {
+function normalizeImpitError(err: unknown, timedOut: boolean): unknown {
   if (!(err instanceof Error)) return err;
-  const code = nodeErrorCodeFor(err);
+  const code = timedOut ? 'ECONNABORTED' : nodeErrorCodeFor(err);
   const normalized = new Error(scrubUrlCredentials(err.message));
   normalized.name = err.name;
   return code ? Object.assign(normalized, { code }) : normalized;
@@ -146,12 +146,16 @@ export async function fetchImpitHtml(options: ImpitFetchOptions): Promise<ImpitF
     headers['Referer'] = options.referrer;
   }
 
+  const signal = AbortSignal.timeout(timeoutMs);
   try {
     const client = getOrCreateClient(mod.Impit, browser, options.proxyUrl);
     const response = await client.fetch(options.url, {
       method: 'GET',
       headers,
+      // `timeout` restarts on every redirect hop, so a slow chain could hold a
+      // scrape for twenty times the setting. The signal bounds all of it.
       timeout: timeoutMs,
+      signal,
       redirect: 'follow',
     });
 
@@ -164,6 +168,7 @@ export async function fetchImpitHtml(options: ImpitFetchOptions): Promise<ImpitF
       retryAfter: response.headers.get('retry-after'),
     };
   } catch (err: unknown) {
-    throw normalizeImpitError(err);
+    // Whichever of the two limits fires first words its error differently.
+    throw normalizeImpitError(err, signal.aborted);
   }
 }

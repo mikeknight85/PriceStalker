@@ -385,6 +385,14 @@ describe('impit native transport & acquireImpitHtml', () => {
     ).rejects.toMatchObject({ code: 'ECONNABORTED' });
   });
 
+  it('applies the timeout to a redirect chain as a whole, not to each hop', async () => {
+    const start = Date.now();
+    await expect(
+      fetchImpitHtml({ url: `${baseUrl}/slow-hop/1`, timeoutMs: 500 })
+    ).rejects.toMatchObject({ code: 'ECONNABORTED' });
+    expect(Date.now() - start).toBeLessThan(1500);
+  });
+
   it('throws rather than falling back to direct when strictProxy is true', async () => {
     const deadProxy = net.createServer((socket) => socket.destroy());
     await new Promise<void>((resolve) => deadProxy.listen(0, '127.0.0.1', () => resolve()));
