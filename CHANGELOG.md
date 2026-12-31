@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Distinguished proxy tunnel timeouts/rejections from target-site timeouts (`proxy_failure` vs `remote_scraper_failure`) via a post-timeout `CONNECT` probe in the browser scraper, added an in-memory proxy circuit breaker, trimmed whitespace on `remote_scraper_url`, `scraper_proxy`, `remote_scraper_proxy`, and `searxng_url`, and added inline **Test** buttons and status indicators in **Admin -> System -> Network & Integration** (#344).
+
 - The log scrubber now redacts every notification credential, not just the ones
   whose field name happens to contain `password`, `token` or `secret`. It
   matched key names by substring, so `smtp_pass`, `pushover_user_key`,

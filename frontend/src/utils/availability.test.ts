@@ -22,6 +22,7 @@ describe('describeUnavailableReason', () => {
       'The page title indicates the product no longer exists'
     );
     expect(describeUnavailableReason('site_timeout')).toBe('The retailer did not respond in time');
+    expect(describeUnavailableReason('proxy_failure')).toBe('The configured scraper proxy did not respond in time');
     expect(describeUnavailableReason('bot_or_challenge')).toBe(
       'The retailer served a bot check instead of the product page'
     );

@@ -3,6 +3,11 @@ import axios from 'axios';
 import { AuthRequest } from '../../../middleware/auth';
 import { systemService } from '../../../services/domain/system';
 import { telemetryService } from '../../../services/domain/system/telemetry.service';
+import {
+  probeProxyDirect,
+  probeProxyViaRemoteScraper,
+  probeRemoteScraperHealth,
+} from '../../../services/domain/system/proxyProbe';
 import { asyncHandler } from '../../../utils/system/route-helpers';
 import { settingsCache } from '../../../utils/cache';
 import { cleanUrl, findMatchingCanonicalRule } from '../../../utils/scraping/urlHelper';
@@ -65,5 +70,50 @@ const handleReset = asyncHandler(async (req: AuthRequest, res: Response) => {
 }, 'Admin | Reset Settings', 'Admin', 'Failed to reset system settings');
 
 router.post('/reset', handleReset);
+
+// Test proxy connectivity / CONNECT tunnel (Admin UI -> Network & Integration)
+router.post('/test-proxy', asyncHandler(async (req: AuthRequest, res: Response) => {
+  const { proxyUrl, mode, remoteScraperUrl } = req.body as {
+    proxyUrl?: string;
+    mode?: 'direct' | 'remote';
+    remoteScraperUrl?: string;
+  };
+  if (!proxyUrl || typeof proxyUrl !== 'string' || !proxyUrl.trim()) {
+    return res.status(400).json({
+      ok: false,
+      stage: 'config',
+      latencyMs: 0,
+      code: 'PROXY_INVALID',
+      error: 'Proxy URL is required',
+    });
+  }
+
+  if (mode === 'remote') {
+    const rsUrl = (typeof remoteScraperUrl === 'string' && remoteScraperUrl.trim())
+      || (await settingsCache.getRemoteScraperUrl());
+    if (rsUrl) {
+      const result = await probeProxyViaRemoteScraper(proxyUrl, rsUrl);
+      return res.json(result);
+    }
+  }
+
+  const result = await probeProxyDirect(proxyUrl);
+  res.json(result);
+}, 'Admin | Test Proxy', 'Admin', 'Failed to test proxy'));
+
+// Test remote browser scraper /health endpoint (Admin UI -> Network & Integration)
+router.post('/test-remote-scraper', asyncHandler(async (req: AuthRequest, res: Response) => {
+  const { remoteScraperUrl } = req.body as { remoteScraperUrl?: string };
+  if (!remoteScraperUrl || typeof remoteScraperUrl !== 'string' || !remoteScraperUrl.trim()) {
+    return res.status(400).json({
+      ok: false,
+      latencyMs: 0,
+      error: 'Browser Scraper URL is required',
+    });
+  }
+
+  const result = await probeRemoteScraperHealth(remoteScraperUrl);
+  res.json(result);
+}, 'Admin | Test Remote Scraper', 'Admin', 'Failed to test browser scraper'));
 
 export default router;

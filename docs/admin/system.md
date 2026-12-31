@@ -5,14 +5,16 @@ The **System** tab in the Admin Panel provides the core configurations for netwo
 ---
 
 ## 1. Network & Integration
-* **Proxy URL/Port (`scraper_proxy`)**: Specify the HTTP/HTTPS proxy address used to route outgoing PDP requests (e.g. `http://user:pass@proxyhost:port`).
+* **Enable Proxy (`http_proxy_all`) & Proxy URL / Port (`scraper_proxy`)**: Specify the default HTTP/HTTPS or SOCKS5 proxy address used to route outgoing HTTP requests and remote browser scraper sessions (e.g. `http://tinyproxy:8888`, `http://user:pass@host:port`, or `socks5://host:1080`). Click **Test** beside the field to verify TCP + HTTP `CONNECT` tunnel connectivity before saving. Leading and trailing whitespace is trimmed automatically.
+* **Browser Scraper Proxy Override (`remote_scraper_proxy`)**: Optional dedicated proxy endpoint passed to the remote Chromium container when JavaScript rendering is required. Click **Test** to probe the proxy directly from the browser scraper container (`POST /probe-proxy`).
 * **Browser Scraper URL (`remote_scraper_url`)**: Sets the address of your
-  containerized stealth Puppeteer scraping service (`scraper`, e.g.
+  containerized stealth browser scraping service (`scraper`, e.g.
   `http://scraper:5100/scrape`). Retailers with **Use Browser Scraper**
   enabled are fetched through it. The stored setting key keeps its original
-  name so existing configurations are unaffected. The scraper service also
-  exposes `GET /health` on port `5100` (e.g. `http://scraper:5100/health`) for
-  container health checks and browser pool status.
+  name so existing configurations are unaffected. Click **Test** to verify
+  reachability (`GET /health`) and active browser pool status. The scraper
+  service also exposes `GET /health` and `POST /probe-proxy` on port `5100`
+  for container health checks and proxy tunnel diagnostics.
 
 ---
 

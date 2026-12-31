@@ -32,3 +32,18 @@ export class SiteMaintenanceError extends Error {
     this.name = 'SiteMaintenanceError';
   }
 }
+
+/**
+ * Error thrown when the configured scraper proxy fails TCP/CONNECT handshake
+ * or is temporarily short-circuited by the proxy circuit breaker.
+ */
+export class ProxyError extends Error {
+  readonly reason: UnavailableReason = 'proxy_failure';
+  readonly code: string;
+
+  constructor(message: string, code = 'PROXY_TIMEOUT') {
+    super(message);
+    this.name = 'ProxyError';
+    this.code = code;
+  }
+}

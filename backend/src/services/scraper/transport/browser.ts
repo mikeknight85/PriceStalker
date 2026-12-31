@@ -1,7 +1,7 @@
 import { logger } from '../../../utils/system/logger';
 import { settingsCache } from '../../../utils/cache';
 import { fetchRemoteHtml } from './remote';
-import { PageNotAvailableError } from './errors';
+import { PageNotAvailableError, ProxyError } from './errors';
 
 /**
  * Orchestrates a browser-rendered fetch, offloading to the remote scraper.
@@ -51,7 +51,7 @@ export async function fetchBrowserHtml(
     
     return await fetchRemoteHtml(url, rsUrl, options);
   } catch (error: any) {
-    if (error instanceof PageNotAvailableError) throw error;
+    if (error instanceof PageNotAvailableError || error instanceof ProxyError) throw error;
     logger.error(`Browser Scraper | Failed | Browser Rendering: ${url}: ${error.message}`, 'Scraper');
     return '';
   }

@@ -2,7 +2,10 @@ import { logger } from '../../../utils/system/logger';
 import { settingsCache } from '../../../utils/cache';
 import {
   fetchRemoteHtml,
-  PageNotAvailableError
+  PageNotAvailableError,
+  ProxyError,
+  isProxyCircuitOpen,
+  getProxyCircuitRemainingMs,
 } from '../transport';
 import { parseUserAgent } from '../transport/user-agent';
 import { RetailerConfig } from '../../../models';
@@ -111,6 +114,13 @@ export async function acquireRemoteHtml(options: RemoteAcquisitionOptions): Prom
     }
 
     if (currentProxy) {
+      if (isProxyCircuitOpen(currentProxy)) {
+        const remainingSec = Math.ceil(getProxyCircuitRemainingMs(currentProxy) / 1000);
+        throw new ProxyError(
+          `Proxy circuit open after consecutive tunnel failures (retrying in ${remainingSec}s)`,
+          'PROXY_CIRCUIT_OPEN',
+        );
+      }
       remoteOptions.useProxy = true;
       remoteOptions.proxyUrl = currentProxy;
     }
@@ -147,7 +157,7 @@ export async function acquireRemoteHtml(options: RemoteAcquisitionOptions): Prom
     extractionSteps.push(`Scraper | Remote | Success`);
     return html;
   } catch (e) {
-    if (e instanceof PageNotAvailableError) throw e;
+    if (e instanceof PageNotAvailableError || e instanceof ProxyError) throw e;
     const message = e instanceof Error ? e.message : String(e);
     extractionSteps.push(`Scraper | Remote | Failed: ${message}`);
     // This function only ever runs for a retailer whose config says

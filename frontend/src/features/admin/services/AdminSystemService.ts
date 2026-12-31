@@ -8,7 +8,9 @@ import {
   TelemetryStatusResponse,
   UrlCanonicalRule,
   TestCanonicalRuleResponse,
-  AdminAboutResponse
+  AdminAboutResponse,
+  TestProxyResponse,
+  TestRemoteScraperResponse
 } from '../../../types/api';
 
 export const AdminSystemService = {
@@ -23,6 +25,10 @@ export const AdminSystemService = {
   testCanonicalRule: (url: string, rules?: UrlCanonicalRule[]) =>
     api.post<TestCanonicalRuleResponse>('/admin/settings/test-canonical-rule', { url, rules }),
   testSearXNG: (url: string, engines?: string) => api.post<{ success: boolean; message: string; error?: string }>('/admin/command', { command: 'test-searxng', params: { url, engines } }),
+  testProxy: (proxyUrl: string, mode: 'direct' | 'remote' = 'direct', remoteScraperUrl?: string) =>
+    api.post<TestProxyResponse>('/admin/settings/test-proxy', { proxyUrl, mode, remoteScraperUrl }),
+  testRemoteScraper: (remoteScraperUrl: string) =>
+    api.post<TestRemoteScraperResponse>('/admin/settings/test-remote-scraper', { remoteScraperUrl }),
   executeCommand: (command: string, params?: any) => api.post('/admin/command', { command, params }),
 
   // Logs
