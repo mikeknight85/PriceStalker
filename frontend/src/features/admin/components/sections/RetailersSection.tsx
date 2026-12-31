@@ -4,7 +4,9 @@ import { RetailerConfig, GlobalCurrency } from '../../../../types/api';
 import RetailerConfigEditor from './RetailerConfigEditor';
 import Icon from '../../../../components/Icon';
 import { queryClient } from '../../../../api/queryClient';
-import { adminRetailersQuery } from '../../../../api/queries';
+import Badge from '../../../../components/Badge';
+import { browserScraperState, describeUnusableBrowser } from '../../browserScraperState';
+import { adminRetailersQuery, adminSystemSettingsQuery } from '../../../../api/queries';
 import { diagnoseRetailerUserAgent } from '../constants';
 
 interface RetailersSectionProps {
@@ -17,6 +19,7 @@ export default function RetailersSection({ globalCurrencies, initialSearch }: Re
   const [editingRetailer, setEditingRetailer] = useState<Partial<RetailerConfig> | null>(null);
   const retailersResult = useQuery(adminRetailersQuery());
   const retailers = retailersResult.data ?? [];
+  const browserState = browserScraperState(useQuery(adminSystemSettingsQuery()).data);
 
   const handleEditRetailer = (r: Partial<RetailerConfig>) => {
     setEditingRetailer(r);
@@ -108,8 +111,9 @@ export default function RetailersSection({ globalCurrencies, initialSearch }: Re
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: '1.25rem' }}>
           {retailers.filter(r => r.domain.toLowerCase().includes(retailerSearch.toLowerCase())).map(r => {
             const diag = diagnoseRetailerUserAgent(r.user_agent, r.use_browser_scraper, r.use_impersonated_http);
+            const browserWarning = describeUnusableBrowser(browserState, r);
             return (
-              <div key={r.id} className="settings-card" style={{ padding: '1.25rem', cursor: 'pointer', borderLeft: `4px solid ${r.active === false ? 'var(--danger)' : 'var(--primary)'}`, marginBottom: 0 }} onClick={() => handleEditRetailer(r)}>
+              <div key={r.id} title={browserWarning ?? undefined} className="settings-card" style={{ padding: '1.25rem', cursor: 'pointer', borderLeft: `4px solid ${r.active === false ? 'var(--danger)' : 'var(--primary)'}`, marginBottom: 0 }} onClick={() => handleEditRetailer(r)}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.5rem' }}>
                   <div style={{ fontWeight: 700, fontSize: '1rem', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>{r.name || r.domain}</div>
                   <div style={{ display: 'flex', gap: '0.25rem', alignItems: 'center' }}>
@@ -125,25 +129,26 @@ export default function RetailersSection({ globalCurrencies, initialSearch }: Re
                   </div>
                 </div>
                 <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginBottom: '0.75rem' }}>{r.domain}</div>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem', fontSize: '0.7rem' }}>
-                  <div style={{ opacity: (r.use_browser_scraper || r.use_impersonated_http) ? 1 : 0.4 }}>
-                    <Icon name="globe" /> {
-                      r.use_browser_scraper
-                        ? 'Browser Scraper'
-                        : (r.use_impersonated_http ? 'Impersonated HTTP' : 'Standard HTTP')
-                    }
-                  </div>
-                  <div style={{ opacity: (r.use_proxy_http === true || r.use_proxy_browser === true || r.use_proxy) ? 1 : 0.4 }}>
-                    <Icon name="shield" /> {
-                      r.use_proxy_http === false && r.use_proxy_browser === false
-                        ? 'Direct Only'
-                        : (r.use_proxy_http === true && r.use_proxy_browser === true
-                            ? 'Proxy: Always'
-                            : (r.use_proxy_http === true
-                                ? 'Proxy: HTTP'
-                                : (r.use_proxy_browser === true ? 'Proxy: Browser' : 'System Proxy')))
-                    }
-                  </div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.375rem' }}>
+                  <Badge size="small" icon={<Icon name="globe" />} variant={r.use_browser_scraper || r.use_impersonated_http ? 'info' : 'neutral'}>
+                    {r.use_browser_scraper
+                      ? 'Browser Scraper'
+                      : (r.use_impersonated_http ? 'Impersonated HTTP' : 'Standard HTTP')}
+                  </Badge>
+                  <Badge size="small" icon={<Icon name="shield" />} variant={r.use_proxy_http === true || r.use_proxy_browser === true ? 'info' : 'neutral'}>
+                    {r.use_proxy_http === false && r.use_proxy_browser === false
+                      ? 'Direct Only'
+                      : (r.use_proxy_http === true && r.use_proxy_browser === true
+                          ? 'Proxy: Always'
+                          : (r.use_proxy_http === true
+                              ? 'Proxy: HTTP'
+                              : (r.use_proxy_browser === true ? 'Proxy: Browser' : 'System Proxy')))}
+                  </Badge>
+                  {browserWarning && (
+                    <Badge size="small" icon={<Icon name="alertTriangle" />} variant="warning">
+                      {browserState === 'off' ? 'Browser off system-wide' : 'No browser set up'}
+                    </Badge>
+                  )}
                 </div>
               </div>
             );

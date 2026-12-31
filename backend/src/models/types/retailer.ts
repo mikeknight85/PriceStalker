@@ -41,6 +41,8 @@ export interface RetailerConfig {
   prefer_jsonld_image: boolean | null;
   /** When true, the next scrape will regenerate retailer selectors (issue #265) */
   re_auto_map?: boolean;
+  /** False: the scraper created this retailer and no admin has saved it (issue #306). */
+  admin_managed?: boolean;
   user_agent: string | null;
   referrer: string | null;
   custom_selectors: any;

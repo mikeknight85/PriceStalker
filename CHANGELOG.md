@@ -9,6 +9,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Switch for the Browser Scraper** (#306): **Admin → System → Network &
+  Integration** has an **Enable Browser Scraper** switch and a **Test** button
+  that shows whether the service answers. The switch is on after the update, so
+  nothing changes until you turn it off.
+  - While it is off, nothing uses the Browser Scraper, and its URL is kept.
+    Retailers set to it are read over plain HTTP. If that finds no price, the
+    last price and stock stay, and the product says why.
+  - **Admin → Retailers** marks the retailers this affects.
+- **Adding products from shops that need JavaScript** (#306): when a page from a
+  new retailer has no price and looks like a JavaScript app, the Browser Scraper
+  now opens it once. If it finds the price on that product's page, the product is
+  added and the retailer is set to **Browser Scraper (Chromium)**. Retailers you
+  already have are not changed.
+
 - **Stock from Browser** (#391): for shops that show the price without JavaScript
   but not the stock, the Browser Scraper can now read the stock alone. HTTP is
   still used for the price, name and image.
@@ -57,6 +71,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Errors when adding a product** (#306): the page now shows why it failed and
+  what to change, instead of only "Failed to add product". Administrators get a
+  link to the setting, other users are told what to ask for. The message no
+  longer refers to a retailer that does not exist.
+- A failed attempt to add a product could leave a retailer behind that changed how
+  the next attempt worked. Such a retailer is now ignored while adding, unless an
+  administrator has edited it (#306).
+- **Admin → About** shows the Browser Scraper's version when its URL ends in
+  `/scrape`, as the documentation recommends (#306).
 - Marketplace and online-only products displaying store-level unavailability
   notices (such as `"Not available in store"`, `"Not available for pickup"`, or
   `"Unavailable for click & collect"`) alongside an active `"Add to cart"`

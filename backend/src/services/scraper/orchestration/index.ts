@@ -1,13 +1,15 @@
 import { randomUUID } from 'node:crypto';
+import { load } from 'cheerio';
 import { logger } from '../../../utils/system/logger';
 import { getLogContext, runWithLogContext } from '../../../utils/system/logging/context';
 import { 
+  BrowserRenderOutcome,
   ScrapedProduct, 
   ScrapedProductWithVoting, 
   ExtractionMethod 
 } from '../../../types/scraper';
 
-import { RetailerConfig } from '../../../models';
+import { RetailerConfig, retailerRepository } from '../../../models';
 import { PageNotAvailableError, SiteMaintenanceError } from '../transport';
 import { acquireHtml } from '../acquisition';
 
@@ -15,10 +17,11 @@ import { initScrapeSession } from './init';
 import { runExtractionPhase } from './extraction';
 import { runConsensusPhase } from './consensus';
 import { runVerificationPhase } from './verification';
-import { runBrowserStockPass } from './browser-stock';
+import { looksClientRendered, runBrowserStockPass } from './browser-stock';
+import { pageAddressVerdict, renderForPrice } from './browser-render';
 import { handleRetailerMaintenance, handleAutoMapping, handleHeuristicAutoMapping, handleRestoreStatus } from './maintenance';
 import { retailerMutationRepository } from '../../domain/retailer/repositories/retailer-mutation.repository';
-import { configCache } from '../../../utils/cache';
+import { configCache, settingsCache } from '../../../utils/cache';
 import { classifyTransportError } from '../../../types/availability';
 import type { BrowserStockRequest } from '../../../types/browser-stock';
 import type { VariantTarget } from '../../../types/variants';
@@ -58,9 +61,54 @@ function emptyResult(url: string): ScrapedProductWithVoting {
   };
 }
 
+/** Whether `renderForPrice` got as far as calling the browser. */
+function askedToRender(outcome: BrowserRenderOutcome | undefined): boolean {
+  return outcome === 'found' || outcome === 'failed' || outcome === 'blocked' || outcome === 'no_price' || outcome === 'other_page';
+}
+
+/** Saves that a retailer's pages have to be read with the browser, once one of them gave up its price. */
+async function saveBrowserNeeded(domain: string, config: RetailerConfig | null, extractionSteps: string[]): Promise<void> {
+  try {
+    await retailerRepository.upsert({
+      domain,
+      use_browser_scraper: true,
+      active: true,
+      ...(config ? {} : { status: 'OK', description: 'Auto-created: extraction configuration learned' }),
+    });
+    configCache.invalidate(domain);
+    extractionSteps.push('Retailer | Config | Learned to read this retailer with the Browser Scraper');
+  } catch (error) {
+    // Saving the product tries again with the learned flag.
+    logger.warn(`Retailer ${domain} | Could not save that it needs the Browser Scraper`, 'Scraper', { retailer_domain: domain, error });
+  }
+}
+
 /** True when the user picked a variant and this page has it. */
 function hasChosenVariant(result: ScrapedProductWithVoting): boolean {
   return result.variantChoice?.by === 'user' && result.variantChoice.resolution.status === 'matched';
+}
+
+/**
+ * A retailer set to the browser scraper whose page HTTP could not read while the
+ * master switch is off. HTTP is the wrong way to read that shop, so nothing it
+ * said is evidence: not a 404, not "out of stock". Unknown keeps what is stored.
+ */
+function discardUnreadPage(result: ScrapedProductWithVoting, extractionSteps: string[]): void {
+  extractionSteps.push('Scraper | Browser | Switched off for the whole system, and HTTP could not read this shop; keeping the last price and stock');
+  Object.assign(result, {
+    price: null,
+    memberPrice: null,
+    originalPrice: null,
+    stockStatus: 'unknown',
+    stockCandidates: [],
+    stockUnknownReason: undefined,
+    isMarketplace: undefined,
+    isOnlineOnly: undefined,
+    needsReview: false,
+    failureReason: 'browser_scraper_disabled',
+    failureDetail: undefined,
+    unavailableReason: 'browser_scraper_disabled',
+  } satisfies Partial<ScrapedProductWithVoting>);
 }
 
 /**
@@ -77,7 +125,9 @@ export async function scrapeProductWithVoting(
   productId?: number,
   variantTarget?: VariantTarget,
   /** Lets the browser scraper supply a stock status HTTP does not show. Left out by tests and previews. */
-  browserStock?: BrowserStockRequest
+  browserStock?: BrowserStockRequest,
+  /** A product is being added. Lets the browser scraper find a price HTTP does not show. */
+  isAdding = false
 ): Promise<ScrapedProductWithVoting> {
   const requestId = getLogContext()?.requestId || `REQ-${randomUUID()}`;
   return runWithLogContext({ requestId }, async () => {
@@ -87,6 +137,8 @@ export async function scrapeProductWithVoting(
     let $: any = null;
     const extractionSteps: string[] = [];
     let scrapedDomain: string | undefined;
+    /** This shop needs the browser scraper, and the master switch keeps it from being used. */
+    let isBrowserPaused = false;
 
     try {
     // --- Phase 0: Initialization ---
@@ -94,6 +146,11 @@ export async function scrapeProductWithVoting(
     scrapedDomain = session.domain;
     let domainConfig = session.domainConfig;
     let { currencyHint, localeHint } = session;
+    if (isAdding && domainConfig && !domainConfig.use_browser_scraper && await retailerRepository.isLeftover(domainConfig.domain)) {
+      extractionSteps.push(`Retailer | Config | Ignoring ${domainConfig.domain}: left by an earlier attempt, without products or admin changes`);
+      domainConfig = null;
+    }
+    isBrowserPaused = Boolean(domainConfig?.use_browser_scraper) && await settingsCache.isBrowserScraperOff();
     // Read now: Phase 4 clears the flag.
     const isFirstScrapeOrRemap = !domainConfig || domainConfig.re_auto_map === true;
 
@@ -148,6 +205,39 @@ export async function scrapeProductWithVoting(
     currencyHint = extResults.currencyHint;
     localeHint = extResults.localeHint;
 
+    // Whether the browser read a page over HTTP had no price on, so that a price
+    // from it proves the retailer needs the browser.
+    let isRendered = false;
+    const lacksPrice = result.priceCandidates.length === 0 && !hasChosenVariant(result);
+    const needsJavaScript = isAdding && !overrideConfig && !challenge && !maintenance && lacksPrice
+      && !acqResult.usedRemoteFallback
+      && (result.stockStatus === 'unknown' || result.stockStatus === 'in_stock')
+      && looksClientRendered(html);
+    if (needsJavaScript && acqResult.askedBrowser) {
+      result.browserRender = 'failed';
+    } else if (needsJavaScript && domainConfig) {
+      result.browserRender = 'configured_retailer';
+    } else if (needsJavaScript) {
+      const { outcome, page } = await renderForPrice({
+        url,
+        userId,
+        requestId,
+        domain: session.lookupDomain,
+        httpHtml: html,
+        currencyHint: session.currencyHint,
+        localeHint: session.localeHint,
+        variantTarget,
+        extractionSteps
+      });
+      if (page) {
+        const { learnedFlags: httpFlags } = result;
+        Object.assign(result, page.result, { learnedFlags: httpFlags });
+        ({ html, $, currencyHint, localeHint } = page);
+        isRendered = true;
+      }
+      result.browserRender = outcome;
+    }
+
     // The browser was asked only because impit's page showed no structured
     // price. Selectors may still find one there, so extract that page as well:
     // it wins when the browser's page has no price, and it alone decides what
@@ -156,7 +246,6 @@ export async function scrapeProductWithVoting(
     let learnedFlags = acqResult.learnedFlags;
     if (acqResult.unprovenPage) {
       const { html: impitHtml, learnedFlags: impitFlags } = acqResult.unprovenPage;
-      const { load } = await import('cheerio');
       const impit$ = load(impitHtml);
       const impitResult = emptyResult(url);
       const impitSteps: string[] = [];
@@ -171,6 +260,13 @@ export async function scrapeProductWithVoting(
         variantTarget,
         extractionSteps: impitSteps
       }, impitResult);
+
+      if (result.priceCandidates.length > 0 && pageAddressVerdict(url, load(impitHtml), load(html)) === 'other') {
+        extractionSteps.push('Scraper | Fallback | Browser ended up on another page; ignoring its prices');
+        result.priceCandidates = [];
+        result.variantChoice = undefined;
+        result.stockStatus = 'unknown';
+      }
 
       const priceKeys = (r: ScrapedProductWithVoting) => (r.priceCandidates || []).map(c => `${c.price}|${c.currency}`);
       const browserPrices = priceKeys(result);
@@ -200,6 +296,13 @@ export async function scrapeProductWithVoting(
       ) {
         extractionSteps.push('Scraper | Fallback | Impit page has the same prices; no browser needed for this retailer');
         learnedFlags = impitFlags;
+      } else if (browserPrices.length === 0 && !browserHasVariant && ['unknown', 'in_stock'].includes(result.stockStatus)) {
+        // Neither has a price, so nothing shows that the browser is needed.
+        Object.assign(result, impitResult);
+        html = impitHtml;
+        $ = impit$;
+        learnedFlags = {};
+        if (isAdding && looksClientRendered(impitHtml)) result.browserRender = 'no_price';
       }
       result.learnedFlags = learnedFlags;
     }
@@ -240,7 +343,8 @@ export async function scrapeProductWithVoting(
       result.isMarketplace = undefined;
       result.isOnlineOnly = undefined;
     } else {
-      const maintainedConfig = await handleRetailerMaintenance(
+      // While its browser is off, a shop's answer to HTTP teaches nothing about it.
+      const maintainedConfig = isBrowserPaused ? null : await handleRetailerMaintenance(
         domainConfig,
         challenge,
         !!overrideConfig,
@@ -288,7 +392,7 @@ export async function scrapeProductWithVoting(
       const priceExtracted = result.price !== null;
 
       // Never auto-map against anti-bot walls or 404/410 unavailable pages (issue #265, #274)
-      const canAttemptAutoMap = !challenge && !isDefinitivelyUnavailable;
+      const canAttemptAutoMap = !challenge && !isDefinitivelyUnavailable && !isBrowserPaused;
       const wantsReAutoMap = canAttemptAutoMap && domainConfig?.re_auto_map === true;
       const isNewRetailerWithoutPrice = canAttemptAutoMap && !priceExtracted && (!domainConfig || isShellConfig);
 
@@ -396,6 +500,11 @@ export async function scrapeProductWithVoting(
           }, result);
         }
 
+        if (isRendered && (result.price || result.variantChoice?.by === 'open')) {
+          result.learnedFlags = { ...result.learnedFlags, use_browser_scraper: true };
+          await saveBrowserNeeded(session.lookupDomain, domainConfig, extractionSteps);
+        }
+
         // Last, so that the price is settled before the browser is asked.
         if (browserStock && !overrideConfig) {
           await runBrowserStockPass({
@@ -407,7 +516,8 @@ export async function scrapeProductWithVoting(
             domainConfig,
             mayLearn: isFirstScrapeOrRemap,
             html,
-            readByBrowser: acqResult.usedRemoteFallback,
+            // One browser call per add, so one that failed counts too.
+            readByBrowser: acqResult.usedRemoteFallback || (isAdding && acqResult.askedBrowser) || askedToRender(result.browserRender),
             currencyHint,
             localeHint,
             variantTarget,
@@ -420,6 +530,7 @@ export async function scrapeProductWithVoting(
 
     result.html = html;
     result.extractionSteps = extractionSteps;
+    if (isBrowserPaused && !result.price) discardUnreadPage(result, extractionSteps);
 
     const isOosOrPreOrderSuccess = !result.price && 
       (result.stockStatus === 'out_of_stock' || result.stockStatus === 'pre_order' || result.stockStatus === 'not_available');
@@ -523,6 +634,7 @@ export async function scrapeProductWithVoting(
         requestId,
       });
     }
+    if (isBrowserPaused) discardUnreadPage(result, extractionSteps);
     result.extractionSteps = extractionSteps;
     } finally {
       // Nullify Cheerio references to ensure garbage collection of DOM elements

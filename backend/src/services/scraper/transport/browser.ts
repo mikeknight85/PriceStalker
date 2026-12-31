@@ -15,7 +15,8 @@ export async function fetchBrowserHtml(
 ): Promise<string> {
   const rsUrl = await settingsCache.getRemoteScraperUrl();
   if (!rsUrl) {
-    logger.warn('Browser Scraper | Warning | Browser rendering requested but remote_scraper_url is not configured', 'Scraper');
+    const why = await settingsCache.isBrowserScraperOff() ? 'it is switched off for the whole system' : 'remote_scraper_url is not configured';
+    logger.warn(`Browser Scraper | Warning | Browser rendering requested but ${why}`, 'Scraper');
     return '';
   }
 

@@ -23,6 +23,7 @@ export class RetailerMutationService {
     }
 
     const updated = await retailerRepository.upsert({ ...config, forceNameRemoval });
+    await retailerRepository.markAdminManaged(updated.domain);
 
     // Invalidate cache
     configCache.invalidate(domain);

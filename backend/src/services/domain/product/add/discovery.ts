@@ -1,44 +1,15 @@
-import { productRepository } from '../../../../models';
+import { productRepository, userRepository } from '../../../../models';
 import { scrapeProductWithVoting } from '../../../scraper';
 import { hasMultiplePriceOptions } from '../../../scraper/arbitrators/multi-option';
 import { productPersistenceService } from '../ProductPersistenceService';
+import { describeAddFailure, type AdminLink } from './failure-message';
 import { buildReviewCandidates } from './review-candidates';
 import { sanitizeProductName } from '../utils';
+import { regionalMappingCache, settingsCache } from '../../../../utils/cache';
 import { assertUrlIsSafe } from '../../../../utils/system/url-safety';
 import { FALLBACK_REFRESH_INTERVAL_SECONDS } from '../../../../utils/system/check-interval';
-import type { ReviewReason, ScrapeFailureReason } from '../../../../types/scraper';
+import type { ReviewReason } from '../../../../types/scraper';
 import { hasVariantTarget, toVariantIdentity, type VariantTarget } from '../../../../types/variants';
-
-/**
- * Turns the scrape's failure reason into something the person adding the
- * product can act on.
- *
- * Every one of these previously surfaced as "Could not extract price from the
- * provided URL" with a bare 400, while the log recorded exactly what happened
- * a few lines earlier.
- */
-function describeScrapeFailure(reason?: ScrapeFailureReason, detail?: string, usedBrowserScraper?: boolean): string {
-  switch (reason) {
-    case 'bot_challenge':
-      if (usedBrowserScraper) {
-        return `The retailer blocked the request${detail ? ` (${detail})` : ''}. The Browser Scraper was used, but the retailer presented a persistent challenge. Configure a Browser Proxy for this retailer under Admin -> Retailers, then try again.`;
-      }
-      return `The retailer blocked the request${detail ? ` (${detail})` : ''}. Enable the Browser Scraper for this retailer under Admin -> Retailers, or configure a proxy, then try again.`;
-    case 'page_unavailable':
-      return 'The product page could not be found. Check the URL is still live and points at a product rather than a search or category page.';
-    case 'site_maintenance':
-      return `The retailer's website appears to be temporarily down or under maintenance${detail ? ` (${detail})` : ''}. Please try again later.`;
-    case 'auto_map_rejected':
-      return 'AI auto-mapping could not find a usable price on this page, so no retailer configuration was saved. Add price selectors for this retailer under Admin -> Retailers, or use the Live Tester to work them out.';
-    case 'browser_scraper_failed':
-      return `The Browser Scraper failed to fetch the page${detail ? ` (${detail})` : ''}. Check the Browser Scraper container and settings in Admin -> System.`;
-    case 'no_variants_found':
-      return 'No variants could be found on this page using the retailer variant strategy. Check Admin -> Retailers -> Variant Tracking or try without a variant filter.';
-    case 'no_price_found':
-    default:
-      return 'No price could be found on this page. If the price is rendered by JavaScript, enable the Browser Scraper for this retailer under Admin -> Retailers.';
-  }
-}
 
 export class ProductDiscoveryService {
   /**
@@ -69,7 +40,8 @@ export class ProductDiscoveryService {
       undefined,
       undefined,
       variantTarget,
-      { manual: true }
+      { manual: true },
+      true
     );
 
     if (hasVariantTarget(variantTarget) && scrapedData.failureReason === 'variant_not_found') {
@@ -83,10 +55,14 @@ export class ProductDiscoveryService {
     const choice = scrapedData.variantChoice;
     // Several options and no agreed price is a question for the user, not a failure.
     if (!scrapedData.price && choice?.by !== 'open' && scrapedData.stockStatus !== 'out_of_stock' && scrapedData.stockStatus !== 'pre_order') {
-      const usedBrowserScraper = Boolean(scrapedData.learnedFlags?.use_browser_scraper);
-      const err: Error & { statusCode?: number } = new Error(
-        describeScrapeFailure(scrapedData.failureReason, scrapedData.failureDetail, usedBrowserScraper)
-      );
+      const user = await userRepository.findById(userId);
+      const { message, adminLink } = describeAddFailure(scrapedData, {
+        isAdmin: user?.is_admin === true,
+        retailer: await regionalMappingCache.getLookupDomain(url),
+        isBrowserScraperOff: await settingsCache.isBrowserScraperOff(),
+      });
+      const err: Error & { statusCode?: number; adminLink?: AdminLink } = new Error(message);
+      err.adminLink = adminLink;
       err.statusCode = 400;
       throw err;
     }

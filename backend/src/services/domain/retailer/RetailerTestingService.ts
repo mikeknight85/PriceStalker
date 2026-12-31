@@ -33,7 +33,11 @@ export class RetailerTestingService {
       priceCandidates: result.priceCandidates,
       discoveredVariants: result.discoveredVariants || [],
       html: result.html?.substring(0, 50000), // Include snippet of HTML for debugging
-      error: !result.price ? 'No price could be extracted with these settings' : undefined
+      error: result.price
+        ? undefined
+        : result.failureReason === 'browser_scraper_disabled'
+          ? 'This retailer uses the Browser Scraper, which is switched off for the whole system. Switch it on under Admin -> System to test it.'
+          : 'No price could be extracted with these settings'
     };
   }
 

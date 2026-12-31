@@ -154,6 +154,19 @@ describe('Admin Logs and Commands Routes', () => {
       expect(data.error).toBe('SearXNG URL is required');
     });
 
+    it('requires a URL to test the browser scraper, and reports one that does not answer', async () => {
+      const run = (params: object) => fetch(`${baseUrl}/api/admin/commands`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ command: 'test-browser-scraper', params }),
+      });
+      expect((await run({})).status).toBe(400);
+      // This server is up, but it has no /health.
+      expect(await (await run({ url: `${baseUrl}/scrape` })).json()).toEqual({
+        success: false, error: 'The Browser Scraper did not answer (HTTP 404).',
+      });
+    });
+
     it('returns 400 for unknown command', async () => {
       const res = await fetch(`${baseUrl}/api/admin/commands`, {
         method: 'POST',

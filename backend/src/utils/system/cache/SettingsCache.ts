@@ -451,7 +451,17 @@ export class SystemSettingsCache {
   async getBrowserTimeout(): Promise<number> { return this.getInt('browser_timeout', DEFAULT_CONFIG.browserTimeout); }
   async getBrowserDelay(): Promise<number> { return this.getInt('browser_delay', DEFAULT_CONFIG.browserDelay); }
   
-  async getRemoteScraperUrl(): Promise<string | null> { await this.refresh(); return this.settings.remote_scraper_url || null; }
+  /**
+   * Where to reach the browser scraper, or null when it must not be called: no
+   * URL is set, or the master switch is off (issue #306). Everything that calls
+   * the scraper gets its address here, so this is where the switch takes effect.
+   */
+  async getRemoteScraperUrl(): Promise<string | null> {
+    if (await this.isBrowserScraperOff()) return null;
+    return this.settings.remote_scraper_url || null;
+  }
+  /** Only a stored 'false' is off: a missing key must not disable a configured scraper. */
+  async isBrowserScraperOff(): Promise<boolean> { await this.refresh(); return this.settings.browser_scraper_enabled === 'false'; }
   async getSearXNGUrl(): Promise<string | null> { await this.refresh(); return this.settings.searxng_url || null; }
   async isSearXNGEnabled(): Promise<boolean> { await this.refresh(); return this.settings.searxng_enabled === 'true'; }
   async getSearXNGEngines(): Promise<string | null> { await this.refresh(); return this.settings.searxng_engines || null; }

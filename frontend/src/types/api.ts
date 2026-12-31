@@ -397,6 +397,7 @@ export interface SystemSettings {
   remote_scraper_proxy?: string;
   http_proxy_all?: boolean | string;
   remote_scraper_url?: string;
+  browser_scraper_enabled?: boolean | string;
   default_user_agent?: string;
   default_referrer?: string;
   searxng_url?: string;
@@ -671,6 +672,7 @@ export interface AdminAboutResponse {
   };
   scraper: {
     configured: boolean;
+    enabled?: boolean;
     reachable: boolean;
     version: string | null;
     channel: string | null;

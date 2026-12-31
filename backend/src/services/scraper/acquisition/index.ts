@@ -46,6 +46,8 @@ export interface AcquisitionResult {
   challengeReason: string | null;
   maintenanceReason?: string | null;
   usedRemoteFallback: boolean;
+  /** The browser scraper was called, whatever came of it. */
+  askedBrowser: boolean;
   learnedFlags: LearnedAcquisitionFlags;
   /** Set when `html` came from the browser because this page looked like a shell. */
   unprovenPage?: UnprovenPage;
@@ -58,6 +60,7 @@ export async function acquireHtml(options: AcquisitionOptions): Promise<Acquisit
   let challengeReason: string | null = null;
   let maintenanceReason: string | null = null;
   let usedRemoteFallback = false;
+  let askedBrowser = false;
 
   const useBrowserScraper = domainConfig?.use_browser_scraper || false;
   const impitAvailable = await isImpitAvailable();
@@ -65,7 +68,7 @@ export async function acquireHtml(options: AcquisitionOptions): Promise<Acquisit
   let impitPrimaryRan = false;
 
   // Set when the retailer asks for the browser scraper but this install has no
-  // `remote_scraper_url`. The remote scraper is optional, so that is a
+  // `remote_scraper_url`, or its master switch is off. The remote scraper is optional, so that is a
   // configuration gap rather than a scrape failure: HTTP is still tried, which
   // is what stops a once-flagged domain from being pinned to a path that
   // cannot run. See `acquireRemoteHtml`.
@@ -76,6 +79,7 @@ export async function acquireHtml(options: AcquisitionOptions): Promise<Acquisit
     usedRemoteFallback = true;
     learnedFlags = { use_browser_scraper: true };
     const remoteHtml = await acquireRemoteHtml(options);
+    askedBrowser = remoteHtml !== null;
     if (remoteHtml === null) {
       remoteScraperUnavailable = true;
       usedRemoteFallback = false;
@@ -337,6 +341,7 @@ export async function acquireHtml(options: AcquisitionOptions): Promise<Acquisit
   const { unproven, notFound } = retry;
   const fallbackReason = challengeReason || (unproven ? 'Page without a structured price' : null);
   if (fallbackReason && !usedRemoteFallback && !domainConfig) {
+    askedBrowser = Boolean(await settingsCache.getRemoteScraperUrl());
     const fallbackResult = await handleAcquisitionFallback({
       url,
       domain,
@@ -354,12 +359,12 @@ export async function acquireHtml(options: AcquisitionOptions): Promise<Acquisit
         && !fallbackResult.challengeReason
         && !detectSiteMaintenance(fallbackResult.html, fallbackResult.$);
       if (browserPageUsable) {
-        return { ...fallbackResult, maintenanceReason: null, usedRemoteFallback: true, unprovenPage: unproven };
+        return { ...fallbackResult, maintenanceReason: null, usedRemoteFallback: true, askedBrowser, unprovenPage: unproven };
       }
       // No browser, or it did no better: the impit page is still the best one.
       if (notFound) throw notFound;
       extractionSteps.push('Scraper | Fallback | No usable browser page; keeping the Impit page');
-      return { html, $, challengeReason, maintenanceReason, usedRemoteFallback, learnedFlags };
+      return { html, $, challengeReason, maintenanceReason, usedRemoteFallback, askedBrowser, learnedFlags };
     }
 
     if (fallbackResult) {
@@ -371,14 +376,16 @@ export async function acquireHtml(options: AcquisitionOptions): Promise<Acquisit
             ...fallbackResult,
             learnedFlags: {},
             maintenanceReason: fallbackMaintenance,
-            usedRemoteFallback: true
+            usedRemoteFallback: true,
+            askedBrowser
           };
         }
       }
       return {
         ...fallbackResult,
         maintenanceReason: null,
-        usedRemoteFallback: true
+        usedRemoteFallback: true,
+        askedBrowser
       };
     }
     // Deliberately no `learnedFlags = { use_browser_scraper: true }` here.
@@ -392,10 +399,10 @@ export async function acquireHtml(options: AcquisitionOptions): Promise<Acquisit
     // stay self-healing on the next scrape.
   }
 
-  return { html, $, challengeReason, maintenanceReason, usedRemoteFallback, learnedFlags };
+  return { html, $, challengeReason, maintenanceReason, usedRemoteFallback, askedBrowser, learnedFlags };
 }
 
-function checkSoft404($: CheerioAPI, html: string, extractionSteps: string[]) {
+export function checkSoft404($: CheerioAPI, html: string, extractionSteps: string[]) {
   // 1. Check title for "not found" / "404" markers
   const title = $('title').text().trim().toLowerCase();
   const notFoundPatterns = [

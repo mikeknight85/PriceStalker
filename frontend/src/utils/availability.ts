@@ -20,6 +20,7 @@ const DESCRIPTIONS: Record<string, string> = {
   dns_failure: "The retailer's domain could not be resolved",
   connection_failure: 'The connection to the retailer failed',
   remote_scraper_failure: 'The browser scraper could not fetch the page',
+  browser_scraper_disabled: 'This shop needs the Browser Scraper, which is switched off for the whole system. The last known price and stock are kept',
   bot_or_challenge: 'The retailer served a bot check instead of the product page',
   site_maintenance: "The retailer's website is temporarily down or under maintenance",
   variant_extraction_failed: 'The options on the product page could not be read',
