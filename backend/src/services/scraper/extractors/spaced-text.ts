@@ -1,4 +1,6 @@
-import type { AnyNode } from 'domhandler';
+import type { CheerioAPI } from 'cheerio';
+
+type AnyNode = ReturnType<CheerioAPI>[number];
 
 /**
  * Text of a DOM subtree with a space between text nodes and whitespace collapsed.

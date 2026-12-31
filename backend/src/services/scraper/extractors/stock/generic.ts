@@ -35,7 +35,7 @@ const MAX_BUY_BUTTON_LABEL_LENGTH = 60;
 
 /** Labels that contain a buy phrase but do not buy the product right now. */
 const NON_PURCHASE_LABEL_PATTERN =
-  /\b(?:buy\s+now[,.\s]+pay\s+later|afterpay|klarna|zip\s*pay|affirm|sezzle|humm|laybuy|pay\s+in\s+4|pay\s+later|learn\s+more|how\s+it\s+works|why\s+can'?t)\b/i;
+  /\b(?:buy\s+now[,.\s]+pay\s+later|afterpay|klarna|zip\s*pay|affirm|sezzle|humm|laybuy|pay\s+in\s+\d+|pay\s+(?:later|monthly|over\s+time)|learn\s+more|how\s+it\s+works|why\s+can'?t|pre\s+order|back\s+order)\b/i;
 
 const NON_PURCHASE_LABEL_PHRASES = [
   'pre-order',
@@ -48,12 +48,16 @@ const NON_PURCHASE_LABEL_PHRASES = [
 
 /** Containers whose buy buttons belong to some other product. */
 const SECONDARY_CONTAINER_SELECTOR =
-  'nav, header, footer, aside, [class*="recommend" i], [class*="related" i], [class*="similar" i], [class*="carousel" i], [class*="upsell" i], [class*="cross-sell" i], [class*="frequently-bought" i], [class*="also-bought" i], [id*="recommend" i], [id*="related" i], [id*="carousel" i], [id*="upsell" i]';
+  'nav, header, footer, aside, [class*="recommend" i], [class*="related" i], [class*="similar" i], [class*="carousel" i], [class*="upsell" i], [class*="cross-sell" i], [class*="frequently-bought" i], [class*="also-bought" i], [class*="also-like" i], [class*="also-viewed" i], [class*="recently-viewed" i], [id*="recommend" i], [id*="related" i], [id*="carousel" i], [id*="upsell" i]';
 
 const INACTIVE_BUTTON_CLASS_PATTERN =
   /(?:^|[-_])(disabled|sold[-_]?out|out[-_]?of[-_]?stock|unavailable)(?:$|[-_])/;
 
 const HIDDEN_CLASS_TOKENS = new Set(['hidden', 'is-hidden', 'visually-hidden', 'sr-only']);
+
+// Tailwind's `hidden md:block`: hidden on small screens only.
+const RESPONSIVE_VISIBLE_HIDDEN_TOKEN =
+  /^(?:sm|md|lg|xl|2xl):(?:block|inline|inline-block|flex|inline-flex|grid|inline-grid|contents|table)$/;
 
 const RESPONSIVE_VISIBLE_D_NONE_PATTERN =
   /\bd-(sm|md|lg|xl|xxl)-(block|inline|flex|grid|table)\b/i;
@@ -115,6 +119,14 @@ function hasHiddenInlineStyle(node: CheerioNode): boolean {
   );
 }
 
+function hasHiddenClass(node: CheerioNode): boolean {
+  const tokens = (node.attr('class') || '').toLowerCase().split(/\s+/);
+  return (
+    tokens.some((t) => HIDDEN_CLASS_TOKENS.has(t)) &&
+    !tokens.some((t) => RESPONSIVE_VISIBLE_HIDDEN_TOKEN.test(t))
+  );
+}
+
 function isButtonInactive($: CheerioAPI, $el: CheerioNode): boolean {
   if ($el.attr('disabled') !== undefined) return true;
   if (($el.attr('aria-disabled') || '').toLowerCase() === 'true') return true;
@@ -137,7 +149,7 @@ function isButtonInactive($: CheerioAPI, $el: CheerioNode): boolean {
 
   let ancestorHidden = false;
   $el.parents().each((_, parent) => {
-    if (hasHiddenInlineStyle($(parent))) {
+    if (hasHiddenInlineStyle($(parent)) || hasHiddenClass($(parent))) {
       ancestorHidden = true;
       return false;
     }
