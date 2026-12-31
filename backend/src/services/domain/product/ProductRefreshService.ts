@@ -70,10 +70,11 @@ export class ProductRefreshService {
   /**
    * Refreshes a product by scraping its URL and updating its state.
    * Orchestrates notifications for price drops and stock changes.
+   * `manual`: the user asked for this check.
    */
-  async refreshProduct(product: Product): Promise<any> {
+  async refreshProduct(product: Product, options: { manual?: boolean } = {}): Promise<any> {
     try {
-      return await this.checkProduct(product);
+      return await this.checkProduct(product, options);
     } catch (error) {
       if (!(error instanceof StaleScrapeError)) throw error;
       // The change that overtook this check has read the page itself.
@@ -83,7 +84,7 @@ export class ProductRefreshService {
     }
   }
 
-  private async checkProduct(product: Product): Promise<any> {
+  private async checkProduct(product: Product, options: { manual?: boolean }): Promise<any> {
     const productId = product.id;
     const userId = product.user_id;
 
@@ -125,7 +126,12 @@ export class ProductRefreshService {
       skipAiExtraction,
       undefined,
       productId,
-      trackedVariant(product)
+      trackedVariant(product),
+      {
+        lastPassAt: product.browser_stock_checked_at,
+        manual: options.manual,
+        storedStatus: product.stock_status,
+      }
     );
 
     // Before anything is counted or cleared. Saving checks again under the lock.

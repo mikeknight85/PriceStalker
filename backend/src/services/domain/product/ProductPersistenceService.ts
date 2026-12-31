@@ -165,10 +165,19 @@ export class ProductPersistenceService {
     product: Product,
     scrapedData: ScrapedProductWithVoting
   ): Promise<StockTransition | null> {
+    const browserStock = scrapedData.browserStock;
+    // The exception to the rule below. A status only the browser could see is
+    // not kept up any more once the retailer stops using it, so it would stay
+    // the same whatever happens in the shop.
+    const isAbandoned = product.stock_from_browser === true
+      && browserStock?.active === false
+      && !scrapedData.unavailableReason;
+    await this.updateBrowserStock(client, productId, product, scrapedData, isAbandoned);
+
     // 'unknown' means the scrape could not determine anything (blocked page,
     // failed extraction) — it is not an observation, so never let it
     // overwrite a real previously-known status.
-    if (scrapedData.stockStatus === 'unknown' && product.stock_status && product.stock_status !== 'unknown') {
+    if (scrapedData.stockStatus === 'unknown' && product.stock_status && product.stock_status !== 'unknown' && !isAbandoned) {
       logger.debug(`Product ${productId} | Stock | Scrape returned unknown; keeping '${product.stock_status}'`, 'Products', { product_id: productId });
       return null;
     }
@@ -183,6 +192,29 @@ export class ProductPersistenceService {
     }
 
     return null;
+  }
+
+  /** Records that a browser pass for stock ran, and whether the status about to be stored is from one. */
+  private async updateBrowserStock(
+    client: PoolClient,
+    productId: number,
+    product: Product,
+    scrapedData: ScrapedProductWithVoting,
+    isAbandoned: boolean
+  ): Promise<void> {
+    const browserStock = scrapedData.browserStock;
+    if (!browserStock) {
+      // A confirmed price dialog: the scrape behind it was not saved itself.
+      const { stockFromBrowser } = scrapedData;
+      if (typeof stockFromBrowser === 'boolean' && scrapedData.stockStatus && scrapedData.stockStatus !== 'unknown') {
+        await productRepository.setBrowserStock(productId, { fromBrowser: stockFromBrowser }, client);
+      }
+      return;
+    }
+    const isObserved = scrapedData.stockStatus !== 'unknown';
+    const fromBrowser = isObserved ? browserStock.found : isAbandoned ? false : Boolean(product.stock_from_browser);
+    if (!browserStock.passedAt && fromBrowser === Boolean(product.stock_from_browser)) return;
+    await productRepository.setBrowserStock(productId, { checkedAt: browserStock.passedAt, fromBrowser }, client);
   }
 
   /**

@@ -1,6 +1,7 @@
 import { retailerRepository, RetailerConfig } from '../../../models';
 import { configCache } from '../../../utils/cache';
 import { logger } from '../../../utils/system/logger';
+import { BROWSER_STOCK_MODES } from '../../../types/browser-stock';
 import { assertValidVariantConfig } from './variant-config-validation';
 import { RetailerQueryService } from './RetailerQueryService';
 
@@ -16,6 +17,10 @@ export class RetailerMutationService {
       throw new Error('Domain is required');
     }
     assertValidVariantConfig(config.variant_config);
+    const stockMode = config.browser_stock_mode;
+    if (stockMode !== undefined && stockMode !== null && !BROWSER_STOCK_MODES.includes(stockMode)) {
+      throw Object.assign(new Error('Stock from Browser must be automatic, on or off.'), { statusCode: 400 });
+    }
 
     const updated = await retailerRepository.upsert({ ...config, forceNameRemoval });
 
@@ -44,6 +49,8 @@ export class RetailerMutationService {
     if (jsonldKeys.length > 0) {
       manualTrace.push(`JSON-LD Keys: { ${jsonldKeys.join(', ')} }`);
     }
+
+    if (updated.browser_stock_mode) manualTrace.push(`Stock from Browser: ${updated.browser_stock_mode}`);
 
     const settingsList = [];
     if (updated.use_proxy_http && updated.use_proxy_browser) {

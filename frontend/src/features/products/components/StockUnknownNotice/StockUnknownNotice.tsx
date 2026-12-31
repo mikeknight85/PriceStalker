@@ -56,8 +56,8 @@ const StockUnknownNotice: React.FC<StockUnknownNoticeProps> = ({ product, defaul
         <p>{EXPLANATIONS[reason]}</p>
         {user?.is_admin && reason === 'stock_not_found' && (
           <p>
-            If the page shows a stock status in a browser, add a stock selector for {domain} or turn on the Browser
-            Scraper for it. <Link to="/admin/retailers" search={{ retailer: domain }}>Open retailer settings</Link>
+            If the page shows a stock status in a browser, set Stock from Browser to Always on for {domain}, or add a
+            stock selector for it. <Link to="/admin/retailers" search={{ retailer: domain }}>Open retailer settings</Link>
           </p>
         )}
         {user?.is_admin && reason === 'stock_unrecognised' && (

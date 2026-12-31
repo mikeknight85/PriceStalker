@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { ProductService } from '../services/ProductService';
-import type { CandidateVariant } from '../components/PriceSelectionModal/utils';
+import { reviewedStock, type CandidateVariant } from '../components/PriceSelectionModal/utils';
 import { useToast } from '../../../context/ToastContext';
 import { useAsyncAction } from '../../../hooks/useAsyncAction';
 import { apiErrorMessage } from '../../../api/error';
@@ -91,7 +91,7 @@ export function useProductActions({ onProductDeleted, onProductDeleteFailed, onP
         selectedCurrency,
         name: priceReviewData.name,
         imageUrl: priceReviewData.imageUrl,
-        stockStatus: variant?.stock_status ?? priceReviewData.stockStatus,
+        ...reviewedStock(priceReviewData, variant),
         isMarketplace: priceReviewData.isMarketplace,
         isOnlineOnly: priceReviewData.isOnlineOnly,
         html: priceReviewData.html,

@@ -1,3 +1,4 @@
+import type { BrowserStockMode } from '../../types/browser-stock';
 import type { RetailerVariantConfig } from '../../types/variants';
 
 export interface RetailerConfig {
@@ -11,6 +12,10 @@ export interface RetailerConfig {
   use_proxy_browser: boolean | null;
   use_browser_scraper: boolean;
   use_impersonated_http?: boolean;
+  /** Whether the browser scraper supplies the stock status HTTP does not show (issue #391). */
+  browser_stock_mode?: BrowserStockMode | null;
+  /** Browser passes in a row that found no stock status. */
+  browser_stock_misses?: number;
   currency_hint: string | null;
   name_selectors: string[];
   retailer_name_selectors: string[];

@@ -68,7 +68,8 @@ export class ProductDiscoveryService {
       undefined,
       undefined,
       undefined,
-      variantTarget
+      variantTarget,
+      { manual: true }
     );
 
     if (hasVariantTarget(variantTarget) && scrapedData.failureReason === 'variant_not_found') {
@@ -136,6 +137,7 @@ export class ProductDiscoveryService {
       name: scrapedData.name ? scrapedData.name.substring(0, 255) : null,
       imageUrl: scrapedData.imageUrl,
       stockStatus: scrapedData.stockStatus,
+      stockFromBrowser: scrapedData.browserStock?.found === true,
       isMarketplace: scrapedData.isMarketplace,
       isOnlineOnly: scrapedData.isOnlineOnly,
       priceCandidates: buildReviewCandidates(scrapedData),

@@ -92,6 +92,7 @@ export const ProductService = {
     name?: string | null,
     imageUrl?: string | null,
     stockStatus?: string | null,
+    stockFromBrowser?: boolean,
     isMarketplace?: boolean,
     isOnlineOnly?: boolean,
     html?: string | null,
@@ -110,6 +111,7 @@ export const ProductService = {
     name: data.name,
     imageUrl: data.imageUrl,
     stockStatus: data.stockStatus,
+    stockFromBrowser: data.stockFromBrowser,
     isMarketplace: data.isMarketplace,
     isOnlineOnly: data.isOnlineOnly,
     html: data.html,
@@ -132,6 +134,7 @@ export const ProductService = {
     name?: string | null;
     imageUrl?: string | null;
     stockStatus?: string | null;
+    stockFromBrowser?: boolean;
     isMarketplace?: boolean;
     isOnlineOnly?: boolean;
     html?: string | null;

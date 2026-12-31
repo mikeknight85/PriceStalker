@@ -140,6 +140,7 @@ describe.skipIf(!connectionString)('retailer_configs upsert parameter binding', 
       { column: 'use_proxy_http', store: true },
       { column: 'use_proxy_browser', store: true },
       { column: 'use_impersonated_http', store: true },
+      { column: 'browser_stock_mode', store: 'off' },
       { column: 'variant_config', store: { mode: 'dom', dom: { elementSelector: '.size', outOfStockRule: '[disabled]' } } },
     ];
 
@@ -200,6 +201,17 @@ describe.skipIf(!connectionString)('retailer_configs upsert parameter binding', 
 
       await upsert({ domain: DOMAIN, variant_config: null });
       expect(await read()).toMatchObject({ variant_config: null, use_impersonated_http: false });
+    });
+
+    it('stores, replaces and clears browser_stock_mode ($66/$67) without touching $64/$65', async () => {
+      const config = { mode: 'schema' };
+      await upsert({ domain: DOMAIN, variant_config: config, browser_stock_mode: 'on' });
+      await upsert({ domain: DOMAIN, browser_stock_mode: 'off' });
+      expect(await read()).toMatchObject({ browser_stock_mode: 'off', variant_config: config });
+      await upsert({ domain: DOMAIN, variant_config: null });
+      expect(await read()).toMatchObject({ browser_stock_mode: 'off', variant_config: null });
+      await upsert({ domain: DOMAIN, browser_stock_mode: null });
+      expect((await read()).browser_stock_mode).toBeNull();
     });
 
     it('keeps use_impersonated_http ($62/$63) independent from name ($61)', async () => {
