@@ -33,6 +33,32 @@ function truncateErrorSummary(msg: string, maxLen: number = 160): string {
   return singleLine.length > maxLen ? `${singleLine.slice(0, maxLen - 3)}...` : singleLine;
 }
 
+const MAX_LOGGED_BODY_CHARS = 8192;
+const MAX_LOGGED_BODY_DEPTH = 20;
+
+function exceedsDepth(value: unknown, remaining: number): boolean {
+  if (!value || typeof value !== 'object') return false;
+  if (remaining === 0) return true;
+  return Object.values(value).some(child => exceedsDepth(child, remaining - 1));
+}
+
+/**
+ * The scrubbed request body for `details`, or a placeholder when it is too big
+ * or too deeply nested to log.
+ *
+ * Failed requests are logged before authentication, and `express.json` accepts
+ * 50mb. The scrubber recurses, so a few KB of nested arrays would overflow the
+ * stack inside the `finish` handler and take the process down with it. An
+ * oversized body is dropped rather than cut, because a cut can split a
+ * credential so that the scrubber no longer recognises it.
+ */
+function loggableBody(body: object): unknown {
+  if (exceedsDepth(body, MAX_LOGGED_BODY_DEPTH)) return '[Omitted: nested too deeply]';
+  const size = JSON.stringify(body).length;
+  if (size > MAX_LOGGED_BODY_CHARS) return `[Omitted: ${size} characters]`;
+  return scrubSensitiveData(body);
+}
+
 // Express middleware for request logging
 export const requestLogger = (req: RequestWithUser, res: Response, next: NextFunction) => {
   const start = Date.now();
@@ -108,8 +134,8 @@ export const requestLogger = (req: RequestWithUser, res: Response, next: NextFun
       }
       if (req.body && typeof req.body === 'object' && Object.keys(req.body as Record<string, unknown>).length > 0) {
         const bodyObj = req.body as Record<string, unknown>;
-        details.body = scrubSensitiveData(bodyObj);
-        if (typeof bodyObj.url === 'string') {
+        details.body = loggableBody(bodyObj);
+        if (typeof bodyObj.url === 'string' && bodyObj.url.length <= MAX_LOGGED_BODY_CHARS) {
           const domain = extractDomainSafe(bodyObj.url);
           if (domain) details.retailer_domain = domain;
           details.product_url = scrubSensitiveData(bodyObj.url);
@@ -147,7 +173,7 @@ export const requestLogger = (req: RequestWithUser, res: Response, next: NextFun
       }
 
       if (req.body && typeof req.body === 'object' && Object.keys(req.body as Record<string, unknown>).length > 0) {
-        debugDetails.body = scrubSensitiveData(req.body);
+        debugDetails.body = loggableBody(req.body);
       }
 
       logger.debug(`${req.method} ${req.originalUrl} | Request Details`, 'HTTP', debugDetails);

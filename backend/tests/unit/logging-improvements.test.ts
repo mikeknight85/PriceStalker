@@ -144,6 +144,26 @@ describe('Logging improvements', () => {
       });
     });
 
+    it.each([
+      ['nested deeply enough to overflow the scrubber', () => ({ x: JSON.parse('['.repeat(5000) + ']'.repeat(5000)), password: 'hunter2' }), 'nested too deeply'],
+      ['larger than the limit', () => ({ x: 'http://a:'.repeat(5000), password: 'hunter2' }), 'characters'],
+    ])('omits a request body %s', async (_name, buildBody, placeholder) => {
+      vi.resetModules();
+      const { logger } = await import('../../src/utils/system/logging/logger');
+      const { requestLogger } = await import('../../src/utils/system/logging/middleware');
+      const warnSpy = vi.spyOn(logger, 'warn').mockImplementation(() => {});
+
+      const { req, res } = createMockReqRes({ originalUrl: '/api/auth/login', body: buildBody() });
+      requestLogger(req as any, res as any, () => {
+        res.statusCode = 401;
+        res.emit('finish');
+      });
+
+      const details = warnSpy.mock.calls[0][2];
+      expect(details.body).toContain(placeholder);
+      expect(details.body).not.toContain('hunter2');
+    });
+
     it('downgrades expected OIDC 404 and unauthenticated GET 401 probes to DEBUG', async () => {
       vi.resetModules();
       const { logger } = await import('../../src/utils/system/logging/logger');
