@@ -52,7 +52,9 @@ export function checkCustomStockSelectors(
 
         if (lowerText) {
           const shouldMaskFulfillment = isGlobal || !domainConfig.out_of_stock_phrases?.length;
-          const oosSearchText = shouldMaskFulfillment
+          // In-stock phrases read the masked text too: "not available in store"
+          // contains "available", which would otherwise read as in stock.
+          const searchText = shouldMaskFulfillment
             ? maskFulfillmentNegationPhrases(lowerText, phrases?.fulfillmentNegation)
             : lowerText;
 
@@ -61,9 +63,9 @@ export function checkCustomStockSelectors(
             matchedStatus = 'member_only';
           } else if (prePhrases.some((p: string) => lowerText.includes(p.toLowerCase()))) {
             matchedStatus = 'pre_order';
-          } else if (oosPhrases.some((p: string) => oosSearchText.includes(p.toLowerCase()))) {
+          } else if (oosPhrases.some((p: string) => searchText.includes(p.toLowerCase()))) {
             matchedStatus = 'out_of_stock';
-          } else if (isPhrases.some((p: string) => lowerText.includes(p.toLowerCase()))) {
+          } else if (isPhrases.some((p: string) => searchText.includes(p.toLowerCase()))) {
             matchedStatus = 'in_stock';
           }
 

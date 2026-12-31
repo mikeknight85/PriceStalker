@@ -1,6 +1,7 @@
 import { CheerioAPI } from 'cheerio';
 import { RetailerConfig } from '../../../../models';
 import { CANONICAL_SELECTOR_ARRAYS } from '../../../../utils/system/cache/SettingsCache';
+import { getSpacedText } from '../spaced-text';
 import { StockCandidate } from './index';
 
 export interface StockPhraseSet {
@@ -65,33 +66,45 @@ function escapeRegex(value: string): string {
 }
 
 /**
+ * A notice that goes on to name the online channel ("not available in store or
+ * online") is about the product, not about one channel, so it is not masked.
+ */
+const ALSO_UNAVAILABLE_ONLINE =
+  '(?!\\s*(?:,\\s*)?(?:or|and|nor|&|/)\\s*(?:for\\s+|via\\s+|home\\s+)*(?:online|delivery|shipping)\\b(?!\\s+only))';
+
+let cachedMask: { key: string; regex: RegExp } | null = null;
+
+function getMaskRegex(phrases: string[]): RegExp | null {
+  const cleaned = phrases.map((p) => p.trim()).filter(Boolean);
+  if (cleaned.length === 0) return null;
+
+  // The list changes only when an admin edits it, and this runs per selector match.
+  const key = cleaned.join('\n');
+  if (cachedMask?.key !== key) {
+    const body = [...cleaned]
+      .sort((a, b) => b.length - a.length)
+      .map((phrase) => {
+        const prefix = /^[a-z0-9]/i.test(phrase) ? '\\b' : '';
+        const suffix = /[a-z0-9]$/i.test(phrase) ? '\\b' : '';
+        return `${prefix}${escapeRegex(phrase).replace(/\s+/g, '\\s+')}${suffix}`;
+      })
+      .join('|');
+    cachedMask = { key, regex: new RegExp(`(?:${body})${ALSO_UNAVAILABLE_ONLINE}`, 'gi') };
+  }
+  return cachedMask.regex;
+}
+
+/**
  * Masks channel-specific fulfillment negation phrases (e.g. "Not available in store",
  * "Not available for pickup") before running out-of-stock phrase matching so items
  * available for online delivery are not falsely classified as out_of_stock.
  */
 export function maskFulfillmentNegationPhrases(text: string, negationPhrases?: string[]): string {
   const normalized = text.replace(/\s+/g, ' ');
-  const phrases = negationPhrases !== undefined
-    ? negationPhrases
-    : CANONICAL_SELECTOR_ARRAYS.generic_fulfillment_negation_phrases;
-
-  const sorted = phrases
-    .map(p => p.trim())
-    .filter(Boolean)
-    .sort((a, b) => b.length - a.length);
-
-  if (sorted.length === 0) return normalized;
-
-  let masked = normalized;
-  for (const phrase of sorted) {
-    const patternBody = escapeRegex(phrase).replace(/\s+/g, '\\s+');
-    const prefix = /^[a-z0-9]/i.test(phrase) ? '\\b' : '';
-    const suffix = /[a-z0-9]$/i.test(phrase) ? '\\b' : '';
-    const regex = new RegExp(`${prefix}${patternBody}${suffix}`, 'gi');
-    masked = masked.replace(regex, ' ');
-  }
-
-  return masked.replace(/\s+/g, ' ');
+  const regex = getMaskRegex(
+    negationPhrases ?? CANONICAL_SELECTOR_ARRAYS.generic_fulfillment_negation_phrases
+  );
+  return regex ? normalized.replace(regex, ' ').replace(/\s+/g, ' ') : normalized;
 }
 
 function hasHiddenInlineStyle(node: CheerioNode): boolean {
@@ -139,28 +152,36 @@ function getButtonLabel($el: CheerioNode): string {
 }
 
 /**
- * The single answer to "can this product be bought from this page right now?".
+ * The single answer to "can this product be bought from this page right now?":
+ * `active` if a working buy button exists, `inactive` if only dead ones do.
  *
  * A control counts only if its label is an explicit purchase action, nothing in
  * the label says otherwise (instalment plans, pre-orders, sold out), it does not
  * sit in a widget selling another product, and it is neither disabled nor hidden.
  * Checks run cheapest first: ancestors are walked only for matching labels.
  */
-function hasActiveBuyButton($: CheerioAPI, area: CheerioNode, phrases: StockPhraseSet): boolean {
+function findBuyButton(
+  $: CheerioAPI,
+  area: CheerioNode,
+  phrases: StockPhraseSet
+): 'active' | 'inactive' | null {
   const disqualifyingPhrases = [...NON_PURCHASE_LABEL_PHRASES, ...phrases.pre, ...phrases.oos]
     .map((p) => p.trim().toLowerCase())
     .filter(Boolean);
 
-  return area.find(BUY_BUTTON_SELECTOR).toArray().some((el) => {
+  let found: 'inactive' | null = null;
+  for (const el of area.find(BUY_BUTTON_SELECTOR).toArray()) {
     const $el = $(el);
     const label = getButtonLabel($el);
-    if (!label || label.length > MAX_BUY_BUTTON_LABEL_LENGTH) return false;
-    if (!BUY_BUTTON_PHRASES.some((p) => label.includes(p))) return false;
-    if (NON_PURCHASE_LABEL_PATTERN.test(label)) return false;
-    if (disqualifyingPhrases.some((p) => label.includes(p))) return false;
-    if ($el.closest(SECONDARY_CONTAINER_SELECTOR).length > 0) return false;
-    return !isButtonInactive($, $el);
-  });
+    if (!label || label.length > MAX_BUY_BUTTON_LABEL_LENGTH) continue;
+    if (!BUY_BUTTON_PHRASES.some((p) => label.includes(p))) continue;
+    if (NON_PURCHASE_LABEL_PATTERN.test(label)) continue;
+    if (disqualifyingPhrases.some((p) => label.includes(p))) continue;
+    if ($el.closest(SECONDARY_CONTAINER_SELECTOR).length > 0) continue;
+    if (!isButtonInactive($, $el)) return 'active';
+    found = 'inactive';
+  }
+  return found;
 }
 
 /**
@@ -194,7 +215,8 @@ export function checkGenericStockPhrases(
     }
   });
   const textToSearch = prunedArea.text().toLowerCase();
-  const maskedText = maskFulfillmentNegationPhrases(textToSearch, phrases.fulfillmentNegation);
+  const spacedText = getSpacedText(prunedArea.toArray()).toLowerCase();
+  const maskedText = maskFulfillmentNegationPhrases(spacedText, phrases.fulfillmentNegation);
 
   // Specific generic tokens
   if (textToSearch.includes('schema.org/instock') || textToSearch.includes('schema.org/onlineonly')) {
@@ -219,11 +241,21 @@ export function checkGenericStockPhrases(
   if (phrases.pre.some((p: string) => textToSearch.includes(p.toLowerCase()))) {
     return { value: 'pre_order', method: 'generic-phrases', context: 'generic-pre-phrases', confidence: 0.50 };
   }
-  if (hasActiveBuyButton($, prunedArea, phrases)) {
+  const buyButton = findBuyButton($, prunedArea, phrases);
+  if (buyButton === 'active') {
     return { value: 'in_stock', method: 'generic-phrases', context: 'active-buy-button', confidence: 0.50 };
   }
   if (phrases.oos.some((p: string) => maskedText.includes(p.toLowerCase()))) {
     return { value: 'out_of_stock', method: 'generic-phrases', context: 'generic-oos-phrases', confidence: 0.50 };
+  }
+  // The only out-of-stock text was a store or pickup notice. That excuses the
+  // notice, but it is not evidence the item can be bought online: a dead buy
+  // button says it cannot, and without any button there is nothing to go on.
+  // Weak in-stock words such as "available" must not decide it.
+  if (phrases.oos.some((p: string) => spacedText.includes(p.toLowerCase()))) {
+    return buyButton === 'inactive'
+      ? { value: 'out_of_stock', method: 'generic-phrases', context: 'store-notice-inactive-buy-button', confidence: 0.50 }
+      : null;
   }
   if (phrases.is.some((p: string) => maskedText.includes(p.toLowerCase()))) {
     return { value: 'in_stock', method: 'generic-phrases', context: 'generic-is-phrases', confidence: 0.50 };

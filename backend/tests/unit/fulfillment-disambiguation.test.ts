@@ -572,3 +572,44 @@ describe('issue #261: adversarial e-commerce edge cases', () => {
     expect(extractFulfillmentSignals(cheerio.load(thirdPartyBuyBoxHtml), 'https://www.walmart.com/ip/1').isMarketplace).toBe(true);
   });
 });
+
+describe('issue #261: store notices are not proof of online stock', () => {
+  const defaultPhrases = {
+    pre: CANONICAL_SELECTOR_ARRAYS.generic_pre_order_phrases,
+    oos: CANONICAL_SELECTOR_ARRAYS.generic_out_of_stock_phrases,
+    is: CANONICAL_SELECTOR_ARRAYS.generic_in_stock_phrases,
+    fulfillmentNegation: CANONICAL_SELECTOR_ARRAYS.generic_fulfillment_negation_phrases,
+  };
+  const statusOf = async (body: string) => {
+    const html = `<html><body><main>${body}</main></body></html>`;
+    const { status } = await extractStock(
+      cheerio.load(html), undefined, defaultPhrases, [], CANONICAL_SELECTOR_ARRAYS.generic_stock_selectors, html
+    );
+    return status;
+  };
+
+  it.each([
+    ['notice in a stock element, dead button', '<div class="availability">Not available in store</div><button disabled>Add to cart</button>', 'out_of_stock'],
+    ['notice in prose, dead button', '<p>Not available in store</p><button disabled>Add to cart</button>', 'out_of_stock'],
+    ['notice plus a weak in-stock word', '<p>Out of stock in store</p><p>Available in 3 colours</p>', 'unknown'],
+    ['notice alone in a stock element', '<div class="availability">Not available in store</div>', 'unknown'],
+    ['notice next to an explicit in-stock element', '<div class="availability">In stock online. Not available in store</div>', 'in_stock'],
+    ['notice plus an active button', '<p>Not available in store</p><button>Add to cart</button>', 'in_stock'],
+  ])('%s', async (_label, body, expected) => {
+    expect(await statusOf(body)).toBe(expected);
+  });
+
+  it.each([
+    'Not available in store or online',
+    'Out of stock in stores and online.',
+    'Not available for pickup or delivery',
+    'Unavailable in store & online',
+    'Out of stock for pickup and for shipping',
+  ])('does not mask %j, which covers online too', async (notice) => {
+    expect(await statusOf(`<p>${notice}</p><p>On sale</p>`)).toBe('out_of_stock');
+  });
+
+  it('still masks a notice followed by "and online only"', () => {
+    expect(maskFulfillmentNegationPhrases('Not available in store and online only')).not.toContain('available');
+  });
+});
