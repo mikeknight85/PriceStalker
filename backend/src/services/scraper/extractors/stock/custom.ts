@@ -6,7 +6,7 @@ import { evaluateSelector } from '../../core/engine';
 import { logger } from '../../../../utils/system/logger';
 
 import type { StockCandidate } from './index';
-import { maskFulfillmentNegationPhrases, type StockPhraseSet } from './generic';
+import { findFulfillmentNotice, maskFulfillmentNegationPhrases, type StockPhraseSet } from './generic';
 
 /**
  * Extracts stock status using site-specific custom selectors.
@@ -58,6 +58,10 @@ export function checkCustomStockSelectors(
             ? maskFulfillmentNegationPhrases(lowerText, phrases?.fulfillmentNegation)
             : lowerText;
 
+          const notice = shouldMaskFulfillment
+            ? findFulfillmentNotice(lowerText.replace(/\s+/g, ' '), phrases?.fulfillmentNegation)
+            : null;
+
           let matchedStatus: StockStatus | null = null;
           if (memberPhrases.some((p: string) => lowerText.includes(p.toLowerCase()))) {
             matchedStatus = 'member_only';
@@ -77,6 +81,9 @@ export function checkCustomStockSelectors(
               context: text.trim(),
               confidence
             });
+          } else if (notice) {
+            // Never wins; it only explains why the status is unknown (issue #391).
+            candidates.push({ value: 'unknown', method: methodLabel, selector: s, context: notice, confidence: 0.10 });
           } else {
             // Not pushed as a candidate (issue #167).
             //

@@ -111,6 +111,14 @@ export function maskFulfillmentNegationPhrases(text: string, negationPhrases?: s
   return regex ? normalized.replace(regex, ' ').replace(/\s+/g, ' ') : normalized;
 }
 
+/** The first store-only or pickup-only notice in the text, if any. */
+export function findFulfillmentNotice(text: string, negationPhrases?: string[]): string | null {
+  const regex = getMaskRegex(
+    negationPhrases ?? CANONICAL_SELECTOR_ARRAYS.generic_fulfillment_negation_phrases
+  );
+  return (regex && text.match(regex)?.[0]) || null;
+}
+
 function hasHiddenInlineStyle(node: CheerioNode): boolean {
   const style = (node.attr('style') || '').toLowerCase();
   return (
@@ -264,14 +272,20 @@ export function checkGenericStockPhrases(
   // notice, but it is not evidence the item can be bought online: a dead buy
   // button says it cannot, and without any button there is nothing to go on.
   // Weak in-stock words such as "available" must not decide it.
+  // `unknown` never wins. It records that the page did say something about stock,
+  // so the user is not told it has no stock information (issue #391).
+  const notice = findFulfillmentNotice(spacedText, phrases.fulfillmentNegation);
+  const noticeOnly: StockCandidate | null = notice
+    ? { value: 'unknown', method: 'generic-phrases', context: notice, confidence: 0.10 }
+    : null;
   if (phrases.oos.some((p: string) => spacedText.includes(p.toLowerCase()))) {
     return buyButton === 'inactive'
       ? { value: 'out_of_stock', method: 'generic-phrases', context: 'store-notice-inactive-buy-button', confidence: 0.50 }
-      : null;
+      : noticeOnly;
   }
   if (phrases.is.some((p: string) => maskedText.includes(p.toLowerCase()))) {
     return { value: 'in_stock', method: 'generic-phrases', context: 'generic-is-phrases', confidence: 0.50 };
   }
 
-  return null;
+  return noticeOnly;
 }

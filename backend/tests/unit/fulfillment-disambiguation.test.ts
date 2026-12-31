@@ -475,13 +475,16 @@ describe('issue #261: adversarial e-commerce edge cases', () => {
     expect(checkGenericStockPhrases(cheerio.load(html), defaultPhrases)?.value).toBe('out_of_stock');
   });
 
-  it('returns null (unknown) when only a masked store notice is present with no buy button or other stock text', () => {
+  it('returns unknown, naming the notice, when only a masked store notice is present with no buy button or other stock text', () => {
     const html = `
       <html><body><main>
         <div class="availability">Not available in store</div>
       </main></body></html>
     `;
-    expect(checkGenericStockPhrases(cheerio.load(html), defaultPhrases)).toBeNull();
+    expect(checkGenericStockPhrases(cheerio.load(html), defaultPhrases)).toMatchObject({
+      value: 'unknown',
+      context: 'not available in store',
+    });
   });
 
   it('reads the primary product isHomeDeliveryOnly=false in __NEXT_DATA__ without being overridden by recommendations', () => {
