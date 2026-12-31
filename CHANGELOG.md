@@ -14,6 +14,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The daily AI model refresh polls only the active AI provider (#398). It polled
+  every provider with a saved key or base URL, so an old key or a switched-off
+  Ollama host logged a warning each day. Other providers can still be refreshed
+  from the admin UI.
+
+- Warnings logged with an error keep its message and stack, instead of only
+  `{"name":"AxiosError"}` (#398).
+
 - The log scrubber now redacts every notification credential, not just the ones
   whose field name happens to contain `password`, `token` or `secret`. It
   matched key names by substring, so `smtp_pass`, `pushover_user_key`,
