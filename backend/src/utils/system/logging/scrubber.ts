@@ -2,6 +2,10 @@
  * Scrubs inline credentials from a URL string (e.g., http://user:pass@host -> http://[REDACTED]:[REDACTED]@host)
  */
 export const scrubUrlCredentials = (val: string): string => {
+  // Everything up to the last `@` before the path is userinfo. The pattern
+  // below stops at the first `@` and needs a non-empty password, so it leaves
+  // part of `user:p@ss@host` and all of `apikey@host` and `apikey:@host`.
+  if (typeof val === 'string') val = val.replace(/(:\/\/)[^\s/?#"'<>]+@/g, '$1[REDACTED]:[REDACTED]@');
   if (typeof val !== 'string') return val;
   // Replace username:password in URL (http://user:pass@host)
   return val.replace(/(https?:\/\/)([^:]+):([^@]+)(@[^\s/?#]+)/gi, '$1[REDACTED]:[REDACTED]$4');
