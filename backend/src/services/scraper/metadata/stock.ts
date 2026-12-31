@@ -16,7 +16,7 @@ export async function extractProductStock(
   const globalStockSelectors = await settingsCache.getGenericStockSelectors(); // Fetched ONCE
 
   // Run the primary extraction for both final status and candidates
-  const { status, candidates } = await extractStock(
+  const { status, candidates, unknownReason } = await extractStock(
     $,
     domainConfig || undefined,
     { pre: prePhrases, oos: oosPhrases, is: isPhrases },
@@ -27,6 +27,7 @@ export async function extractProductStock(
   );
 
   result.stockStatus = status;
+  result.stockUnknownReason = unknownReason;
 
   // Deduplicate and filter debug candidates
   if (candidates.length > 0) {

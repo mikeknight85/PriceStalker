@@ -11,7 +11,7 @@ export interface Product {
   next_check_at: Date | null;
   stock_status: StockStatus;
   page_gone_streak?: number;
-  /** Why the product is unavailable, when it is. See types/availability. */
+  /** Why the page could not be read, or why its stock is unknown. See types/availability. */
   unavailable_reason?: string | null;
   /** True when the system paused monitoring, false when a user did. */
   auto_paused?: boolean;

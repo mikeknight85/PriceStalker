@@ -82,6 +82,8 @@ Runs in this order:
 
 Winner = highest-confidence candidate where `value !== 'unknown'`. Supported final statuses are `in_stock`, `out_of_stock`, `pre_order`, `member_only`, `not_available`, and `unknown`. An `unknown` result does not overwrite an existing known product status during persistence.
 
+When the result is `unknown`, extraction also records why: `stock_unrecognised` if schema.org or one of the retailer's own `stock_selectors` returned a value nothing could interpret, otherwise `stock_not_found`. It is stored in `products.unavailable_reason` while the status stays unknown, and the UI explains it to the user (issue #391). These are not scrape failures, so they are not part of `UnavailableReason`.
+
 ### Price Extraction Cascade
 
 | # | Method | Confidence | Weight |

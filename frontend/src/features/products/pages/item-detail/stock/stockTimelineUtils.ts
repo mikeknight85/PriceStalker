@@ -1,3 +1,6 @@
+import type { Product } from '../../../../../types/api';
+import { describeUncheckedStock, stockUnknownReason } from '../../../../../utils/availability';
+
 export interface TimelineSegment {
   status: string;
   startPercent: number;
@@ -35,6 +38,13 @@ export function formatStatusLabel(status?: string): string {
     default:
       return status ? status.replace(/_/g, ' ') : 'Unknown';
   }
+}
+
+/** A store's current status, naming why there is none when it has not had a usable check. */
+export function currentStatusLabel(status: string | undefined, listing?: Product): string {
+  return status === 'unknown' && listing && !stockUnknownReason(listing)
+    ? describeUncheckedStock(listing)
+    : formatStatusLabel(status);
 }
 
 /**

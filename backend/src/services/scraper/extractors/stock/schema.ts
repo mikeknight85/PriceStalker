@@ -81,7 +81,8 @@ function pushOfferCandidate(
   offerObj: Record<string, unknown>,
   jsonLdOffers: ExtractedOffer[],
   idIndex: ReadonlyMap<string, Record<string, unknown>>,
-  seenOfferObjects: WeakSet<object>
+  seenOfferObjects: WeakSet<object>,
+  unrecognised: string[]
 ): void {
   const resolvedOffer = resolveJsonLdNode(offerObj, idIndex);
   if (!resolvedOffer) return;
@@ -89,7 +90,10 @@ function pushOfferCandidate(
   if (!resolvedOffer.availability) return;
 
   const status = parseAvailability(resolvedOffer.availability);
-  if (!status) return;
+  if (!status) {
+    unrecognised.push(String(resolvedOffer.availability));
+    return;
+  }
 
   seenOfferObjects.add(resolvedOffer);
   const seller = extractSeller(resolvedOffer, idIndex);
@@ -151,6 +155,7 @@ export function checkSchemaStock($: CheerioAPI, targetUrl?: string): StockCandid
 
   // JSON-LD Availability Check
   const jsonLdOffers: ExtractedOffer[] = [];
+  const unrecognisedOffers: string[] = [];
   const parsedDocs = parseJsonLdScripts($);
   const idIndex = buildJsonLdIdIndex(parsedDocs);
   const seenOfferObjects = new WeakSet<object>();
@@ -190,7 +195,7 @@ export function checkSchemaStock($: CheerioAPI, targetUrl?: string): StockCandid
         for (const o of offersList) {
           const offerRec = resolveJsonLdNode(o, idIndex, visitedIds);
           if (!offerRec) continue;
-          pushOfferCandidate(offerRec, jsonLdOffers, idIndex, seenOfferObjects);
+          pushOfferCandidate(offerRec, jsonLdOffers, idIndex, seenOfferObjects, unrecognisedOffers);
 
           /*
            * An AggregateOffer holds the real Offer entries in its own
@@ -226,7 +231,7 @@ export function checkSchemaStock($: CheerioAPI, targetUrl?: string): StockCandid
           }
         }
       } else if (hasSchemaType(record, 'Offer')) {
-        pushOfferCandidate(record, jsonLdOffers, idIndex, seenOfferObjects);
+        pushOfferCandidate(record, jsonLdOffers, idIndex, seenOfferObjects, unrecognisedOffers);
       } else if (
         hasSchemaType(record, 'AggregateOffer') &&
         !record.availability &&
@@ -313,6 +318,16 @@ export function checkSchemaStock($: CheerioAPI, targetUrl?: string): StockCandid
       selector: 'json-ld.offers.availability',
       context: resolvedOffer.context,
       confidence: 0.99
+    });
+  } else if (unrecognisedOffers.length > 0) {
+    // Same as the microdata branch above: `unknown` never wins, it only records
+    // that the page did state something (issue #391).
+    candidates.push({
+      value: 'unknown',
+      method: 'json-ld',
+      selector: 'json-ld.offers.availability',
+      context: unrecognisedOffers[0],
+      confidence: 0.10
     });
   }
 

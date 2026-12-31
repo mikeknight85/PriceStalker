@@ -718,6 +718,12 @@
   border: 1px solid rgba(239, 68, 68, 0.3);
 }
 
+.item-stock-summary-badge.unconfirmed {
+  background: var(--background);
+  color: var(--text-muted);
+  border: 1px solid var(--border);
+}
+
 .item-stock-stores-stack {
   display: flex;
   flex-direction: column;

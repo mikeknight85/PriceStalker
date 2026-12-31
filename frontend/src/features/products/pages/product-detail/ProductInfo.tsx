@@ -1,5 +1,6 @@
 import React from 'react';
 import ProductBadges from '../../components/ProductBadges';
+import StockUnknownNotice from '../../components/StockUnknownNotice';
 import { formatPrice, formatDate } from '../../../../utils/format';
 
 interface ProductImageProps {
@@ -91,6 +92,7 @@ export const ProductPriceStatus: React.FC<ProductPriceStatusProps> = ({
         showAiStatus={product.stock_status !== 'out_of_stock' && product.stock_status !== 'pre_order' && product.stock_status !== 'not_available'} 
         showInStock={true} 
       />
+      <StockUnknownNotice product={product} defaultOpen />
 
       <div className="product-detail-price" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap', marginTop: '0.5rem' }}>
         {isOutOfStock ? (

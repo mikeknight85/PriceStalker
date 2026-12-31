@@ -14,6 +14,7 @@ const product = {
   updateAnchorPrice: vi.fn().mockResolvedValue(undefined),
   updateExtractionMethod: vi.fn().mockResolvedValue(undefined),
   updateStockStatus: vi.fn().mockResolvedValue(undefined),
+  setUnavailableReason: vi.fn().mockResolvedValue(undefined),
 };
 const stockHistory = {
   recordChange: vi.fn().mockResolvedValue(undefined),
@@ -191,6 +192,56 @@ describe('Price history persistence rules', () => {
       expect(transition).toEqual({ from: 'out_of_stock', to: 'in_stock' });
       expect(product.updateStockStatus).toHaveBeenCalledWith(42, 'in_stock', null, CLIENT);
       expect(stockHistory.recordChange).toHaveBeenCalledWith(42, 'in_stock', CLIENT);
+    });
+  });
+
+  describe('why the stock status is unknown (issue #391)', () => {
+    async function updateStock(current: object, scraped: object) {
+      const { ProductPersistenceService } = await import(
+        '../../src/services/domain/product/ProductPersistenceService'
+      );
+      const service = new ProductPersistenceService();
+      return (service as never as { updateStockState: Function }).updateStockState(
+        CLIENT,
+        42,
+        { id: 42, stock_status: 'unknown', unavailable_reason: null, ...current },
+        { stockStatus: 'unknown', aiStatus: null, ...scraped }
+      );
+    }
+
+    it.each(['stock_not_found', 'stock_unrecognised'])(
+      'stores %s on the transaction client',
+      async (stockUnknownReason) => {
+        await updateStock({}, { stockUnknownReason });
+        expect(product.setUnavailableReason).toHaveBeenCalledWith(42, stockUnknownReason, CLIENT);
+      }
+    );
+
+    it('does not replace the reason of a scrape that could not read the page', async () => {
+      await updateStock(
+        { unavailable_reason: 'bot_or_challenge' },
+        { stockUnknownReason: 'stock_not_found', unavailableReason: 'bot_or_challenge' }
+      );
+      expect(product.setUnavailableReason).not.toHaveBeenCalled();
+    });
+
+    it('stores nothing when a previously known status is kept', async () => {
+      await updateStock({ stock_status: 'in_stock' }, { stockUnknownReason: 'stock_not_found' });
+      expect(product.setUnavailableReason).not.toHaveBeenCalled();
+    });
+
+    it('leaves the stored reason alone when a confirmation does not carry one', async () => {
+      await updateStock({ unavailable_reason: 'stock_unrecognised' }, {});
+      expect(product.setUnavailableReason).not.toHaveBeenCalled();
+    });
+
+    it('drops the reason once the status is known, but only a stock reason', async () => {
+      await updateStock({ unavailable_reason: 'stock_not_found' }, { stockStatus: 'in_stock' });
+      expect(product.setUnavailableReason).toHaveBeenCalledWith(42, null, CLIENT);
+
+      product.setUnavailableReason.mockClear();
+      await updateStock({ unavailable_reason: 'http_404' }, { stockStatus: 'in_stock' });
+      expect(product.setUnavailableReason).not.toHaveBeenCalled();
     });
   });
 });
