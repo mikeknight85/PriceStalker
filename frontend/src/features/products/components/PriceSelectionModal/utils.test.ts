@@ -3,6 +3,7 @@ import {
   REVIEW_REASON_COPY,
   getModalTitle,
   prepareModalCandidates,
+  type ModalPriceCandidate,
 } from './utils';
 
 describe('PriceSelectionModal multi-option helpers (#277)', () => {
@@ -91,7 +92,7 @@ describe('options that carry an identity (#277)', () => {
   });
 
   it('lists the options before other prices of the page', () => {
-    const pagePrice = { price: 10, currency: 'USD', method: 'custom-css', confidence: 0.99 };
+    const pagePrice: ModalPriceCandidate = { price: 10, currency: 'USD', method: 'custom-css', confidence: 0.99 };
     expect(prepareModalCandidates([pagePrice, option('red', 50)], 'multiple_options')[0].variant?.variant_id).toBe('red');
   });
 });
