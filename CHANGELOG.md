@@ -14,6 +14,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Retailers behind a WAF that answers plain HTTP with a bare `HTTP 406 Not
+  Acceptable` are now retried through the proxy and the browser scraper (#394).
+  Only `403` and `429` escalated as a bot challenge, so a `406` surfaced as
+  `unknown_scrape_failure`: no proxy retry, no browser fallback, and nothing
+  learned, so every later scrape repeated the same dead request.
+
 - The log scrubber now redacts every notification credential, not just the ones
   whose field name happens to contain `password`, `token` or `secret`. It
   matched key names by substring, so `smtp_pass`, `pushover_user_key`,
