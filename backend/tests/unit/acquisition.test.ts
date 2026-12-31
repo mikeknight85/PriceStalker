@@ -1039,6 +1039,48 @@ describe('acquireHtml impit escalation and learning', () => {
     expect(impitTransport.fetchImpitHtml).toHaveBeenCalledTimes(1);
   });
 
+  /**
+   * Every path that yields HTML applies challenge, then maintenance, then soft
+   * 404. The noindex tag makes order visible: read as a soft 404 first, this
+   * page would throw PageNotAvailableError and count towards "listing removed".
+   */
+  describe('a maintenance page served to impit', () => {
+    const maintenancePage = {
+      status: 200,
+      body: '<html><head><title>Site Maintenance</title><meta name="robots" content="noindex"></head><body>We are down for scheduled maintenance.</body></html>',
+      finalUrl: 'http://example.com/product',
+      browser: 'chrome' as const,
+    };
+    const blocked = { ...maintenancePage, status: 403, body: 'Forbidden' };
+    const scrape = (domainConfig?: RetailerConfig) =>
+      acquireHtml({ url: 'http://example.com/product', domain: 'example.com', domainConfig, extractionSteps: [] });
+    const expectMaintenance = (result: Awaited<ReturnType<typeof scrape>>) => {
+      expect(result.maintenanceReason).toBe('Site Maintenance Page');
+      expect(result.challengeReason).toBeNull();
+      expect(result.learnedFlags).toEqual({});
+      expect(axios.post).not.toHaveBeenCalled();
+    };
+
+    it('is reported, and teaches nothing, on the escalation path', async () => {
+      vi.mocked(axios.get).mockRejectedValueOnce(httpStatusError(403, 'Forbidden'));
+      vi.mocked(impitTransport.fetchImpitHtml).mockResolvedValueOnce(maintenancePage);
+      expectMaintenance(await scrape());
+    });
+
+    it('is reported, and teaches nothing, on the proxy retry path', async () => {
+      vi.mocked(axios.get).mockRejectedValueOnce(httpStatusError(403, 'Forbidden'));
+      vi.mocked(impitTransport.fetchImpitHtml)
+        .mockResolvedValueOnce(blocked)
+        .mockResolvedValueOnce(maintenancePage);
+      expectMaintenance(await scrape());
+    });
+
+    it('is reported when impit is the primary transport', async () => {
+      vi.mocked(impitTransport.fetchImpitHtml).mockResolvedValueOnce(maintenancePage);
+      expectMaintenance(await scrape({ use_impersonated_http: true } as unknown as RetailerConfig));
+    });
+  });
+
   it('skips both Axios and Impit when domainConfig.use_browser_scraper is true', async () => {
     vi.mocked(axios.post).mockResolvedValueOnce({
       status: 200,

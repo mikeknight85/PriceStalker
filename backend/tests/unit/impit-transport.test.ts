@@ -138,6 +138,36 @@ describe('impit native transport & acquireImpitHtml', () => {
         return;
       }
 
+      if (url === '/always-503') {
+        res.writeHead(503, { 'Content-Type': 'text/html' });
+        res.end('Busy');
+        return;
+      }
+
+      if (url === '/challenge-503') {
+        res.writeHead(503, { 'Content-Type': 'text/html' });
+        res.end('<html><head><title>Just a moment...</title></head><body></body></html>');
+        return;
+      }
+
+      if (url === '/406') {
+        res.writeHead(406);
+        res.end();
+        return;
+      }
+
+      if (url === '/redirect-to-maintenance') {
+        res.writeHead(302, { Location: '/maintenance' });
+        res.end();
+        return;
+      }
+
+      if (url === '/maintenance') {
+        res.writeHead(200, { 'Content-Type': 'text/html' });
+        res.end('<html><body>Back later</body></html>');
+        return;
+      }
+
       if (url === '/stalled-body') {
         res.writeHead(200, { 'Content-Type': 'text/html' });
         res.write('<html>');
@@ -469,11 +499,9 @@ describe('impit native transport & acquireImpitHtml', () => {
    * then the browser fallback. Nothing else in the chain recognises a raw
    * status error, so without this a rate-limited scrape just fails.
    *
-   * The escalation has to be repeated on this transport. `isRetryableStatus`
-   * catches 429 before `classifyHttpStatus` is reached, so the status never
-   * passes through the shared classifier that handles 403 and 406 -- and the
-   * domains this transport is turned on for are bot-walled ones, which are
-   * precisely the ones that answer 429.
+   * 429 is also retryable, so it reaches the shared classifier only after
+   * `withRetry` gives up. The domains this transport is turned on for are
+   * bot-walled ones, which are precisely the ones that answer 429.
    */
   it('escalates a persistent 429 to BotChallengeError once retries are exhausted', async () => {
     await expect(
@@ -495,6 +523,22 @@ describe('impit native transport & acquireImpitHtml', () => {
     // The trace is what the Scrape Inspector and the voting modal read, so a
     // challenge that is escalated but not recorded is invisible to an operator.
     expect(extractionSteps.some(step => step.includes('HTTP 429 Too Many Requests'))).toBe(true);
+  });
+
+  // The same rules `site-maintenance-detection.test.ts` holds Axios to.
+  it.each([
+    ['/always-503', 'SiteMaintenanceError', 'HTTP 503 Service Unavailable'],
+    ['/challenge-503', 'BotChallengeError', 'Cloudflare Challenge (served as HTTP 503)'],
+    ['/406', 'BotChallengeError', 'HTTP 406 Not Acceptable'],
+    ['/redirect-to-maintenance', 'SiteMaintenanceError', 'Redirected to maintenance page'],
+  ])('classifies %s as %s', async (path, name, message) => {
+    const failure = await acquireImpitHtml({
+      url: `${baseUrl}${path}`,
+      domain: '127.0.0.1',
+      extractionSteps: [],
+    }).catch((err: unknown) => err);
+
+    expect(failure).toMatchObject({ name, message: expect.stringContaining(message) });
   });
 
   it('decompresses gzip and decodes iso-8859-1 currency/accented characters', async () => {
