@@ -89,6 +89,8 @@ export const ProductService = {
     name?: string | null,
     imageUrl?: string | null,
     stockStatus?: string | null,
+    isMarketplace?: boolean,
+    isOnlineOnly?: boolean,
     html?: string | null,
     selector?: string | null,
     itemId?: number
@@ -102,6 +104,8 @@ export const ProductService = {
     name: data.name,
     imageUrl: data.imageUrl,
     stockStatus: data.stockStatus,
+    isMarketplace: data.isMarketplace,
+    isOnlineOnly: data.isOnlineOnly,
     html: data.html,
     selector: data.selector,
     itemId: data.itemId,
@@ -116,6 +120,8 @@ export const ProductService = {
     name?: string | null;
     imageUrl?: string | null;
     stockStatus?: string | null;
+    isMarketplace?: boolean;
+    isOnlineOnly?: boolean;
     html?: string | null;
     selector?: string | null;
   }) => api.post<Product>(`/products/${id}/confirm`, data),

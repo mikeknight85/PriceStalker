@@ -71,6 +71,8 @@ export const AddStoreUrlModal: React.FC<AddStoreUrlModalProps> = ({
         selectedCurrency,
         name: priceReviewData.name,
         imageUrl: priceReviewData.imageUrl,
+        isMarketplace: priceReviewData.isMarketplace,
+        isOnlineOnly: priceReviewData.isOnlineOnly,
         category,
         selector,
       });
