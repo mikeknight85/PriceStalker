@@ -1,6 +1,7 @@
 import { retailerRepository, RetailerConfig } from '../../../models';
 import { configCache } from '../../../utils/cache';
 import { logger } from '../../../utils/system/logger';
+import { assertValidVariantConfig } from './variant-config-validation';
 import { RetailerQueryService } from './RetailerQueryService';
 
 export class RetailerMutationService {
@@ -14,6 +15,7 @@ export class RetailerMutationService {
     if (!domain) {
       throw new Error('Domain is required');
     }
+    assertValidVariantConfig(config.variant_config);
 
     const updated = await retailerRepository.upsert({ ...config, forceNameRemoval });
 
