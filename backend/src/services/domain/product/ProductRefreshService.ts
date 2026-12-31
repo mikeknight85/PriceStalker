@@ -7,6 +7,7 @@ import { scrapeProductWithVoting } from '../../scraper';
 import { ExtractionMethod } from '../../../types/scraper';
 import { logger } from '../../../utils/system/logger';
 import { productNotificationService } from './notifications/index';
+import { isSameListing, StaleScrapeError } from './utils/listing-identity';
 import { productPersistenceService } from './ProductPersistenceService';
 import { isDefinitiveUnavailable, describeUnavailableReason } from '../../../types/availability';
 import { assertUrlIsSafe, UnsafeUrlError } from '../../../utils/system/url-safety';
@@ -71,6 +72,18 @@ export class ProductRefreshService {
    * Orchestrates notifications for price drops and stock changes.
    */
   async refreshProduct(product: Product): Promise<any> {
+    try {
+      return await this.checkProduct(product);
+    } catch (error) {
+      if (!(error instanceof StaleScrapeError)) throw error;
+      // The change that overtook this check has read the page itself.
+      logger.info(`Product ${product.id} | Refresh | Discarded: ${error.message}`, 'Products', { product_id: product.id });
+      const current = await productRepository.findById(product.id, product.user_id);
+      return { stockStatus: current?.stock_status, aiStatus: current?.ai_status };
+    }
+  }
+
+  private async checkProduct(product: Product): Promise<any> {
     const productId = product.id;
     const userId = product.user_id;
 
@@ -114,6 +127,10 @@ export class ProductRefreshService {
       productId,
       trackedVariant(product)
     );
+
+    // Before anything is counted or cleared. Saving checks again under the lock.
+    const current = await productRepository.findById(productId, userId);
+    if (current && !isSameListing(product, current)) throw new StaleScrapeError(productId);
 
     // 1.5 Separate two things that used to be conflated.
     //
@@ -176,7 +193,9 @@ export class ProductRefreshService {
     // and outside any lock, so two concurrent refreshes of the same product
     // both saw `out_of_stock` and both sent a back-in-stock alert for one
     // event. Only the refresh that actually wrote the change sees it here.
-    const transition = await productPersistenceService.saveScrapeResult(productId, userId, scrapedData, 'refresh');
+    const transition = await productPersistenceService.saveScrapeResult(
+      productId, userId, scrapedData, 'refresh', undefined, product
+    );
 
     // Resume only a pause the system applied. A user who deliberately paused a
     // product does not want it silently resumed because the page came back --

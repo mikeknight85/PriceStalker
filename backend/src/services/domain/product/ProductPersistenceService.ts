@@ -7,6 +7,7 @@ import {
 import { ScrapedProductWithVoting } from '../../../types/scraper';
 import { logger } from '../../../utils/system/logger';
 import { syncUserCategories, runAutoRetailerConfig, sanitizeProductName, sanitizeProductImage } from './utils';
+import { isSameListing, StaleScrapeError } from './utils/listing-identity';
 import pool from '../../../config/database';
 import { PoolClient } from 'pg';
 import { configCache, regionalMappingCache } from '../../../utils/cache';
@@ -37,7 +38,9 @@ export class ProductPersistenceService {
     userId: number, 
     scrapedData: ScrapedProductWithVoting,
     source: 'manual-add' | 'refresh' | 'manual-confirm' | 'auto-track',
-    manualSelector?: string
+    manualSelector?: string,
+    /** What was scraped. Nothing is saved if the product tracks something else by now. */
+    scraped?: Pick<Product, 'url' | 'variant_key'>
   ): Promise<StockTransition | null> {
     const client = await pool.connect();
     
@@ -54,6 +57,7 @@ export class ProductPersistenceService {
         await client.query('ROLLBACK');
         return null;
       }
+      if (scraped && !isSameListing(scraped, product)) throw new StaleScrapeError(productId);
 
       // Resolve domain early — needed for cache invalidation post-commit
       const configDomain = await regionalMappingCache.getLookupDomain(product.url);
@@ -100,6 +104,7 @@ export class ProductPersistenceService {
       return transition;
     } catch (error) {
       await client.query('ROLLBACK');
+      if (error instanceof StaleScrapeError) throw error;
       logger.error(`Product ${productId} | Persistence | Failed: ${error}`, 'Products', { product_id: productId, error });
       throw error;
     } finally {
