@@ -47,6 +47,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The log scrubber redacts URL credentials that contain an `@` or have no
   password, such as `http://apikey@proxy`. Part or all of them was logged.
 
+- Request logs no longer store sign-in codes, tokens or keys from query strings.
+  Email addresses, SMTP and ntfy usernames, Telegram chat IDs and ntfy topics are
+  redacted from the logged request body; the field names stay visible.
+
 - Retailers behind a WAF that answers plain HTTP with a bare `HTTP 406 Not
   Acceptable` are now retried through the proxy and the browser scraper (#394).
   Only `403` and `429` escalated as a bot challenge, so a `406` surfaced as

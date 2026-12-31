@@ -3,6 +3,7 @@ import type { Request, Response, NextFunction } from 'express';
 import { logger } from './logger';
 import { scrubSensitiveData } from './scrubber';
 import { runWithLogContext } from './context';
+import { redactRequestBody, redactRequestQuery, redactUrlSecrets } from './request-redaction';
 
 type RequestWithUser = Request & {
   userId?: number;
@@ -52,11 +53,11 @@ function exceedsDepth(value: unknown, remaining: number): boolean {
  * oversized body is dropped rather than cut, because a cut can split a
  * credential so that the scrubber no longer recognises it.
  */
-function loggableBody(body: object): unknown {
+function loggableBody(body: object, path: string): unknown {
   if (exceedsDepth(body, MAX_LOGGED_BODY_DEPTH)) return '[Omitted: nested too deeply]';
   const size = JSON.stringify(body).length;
   if (size > MAX_LOGGED_BODY_CHARS) return `[Omitted: ${size} characters]`;
-  return scrubSensitiveData(body);
+  return redactRequestBody(body, path);
 }
 
 // Express middleware for request logging
@@ -86,16 +87,17 @@ export const requestLogger = (req: RequestWithUser, res: Response, next: NextFun
     const elapsed = Date.now() - start;
     const userId = req.userId || req.user?.id;
     const userStr = userId ? ` | User: ${userId}` : '';
-    const baseMsg = `${req.method} ${req.originalUrl} ${res.statusCode} (${elapsed}ms)${userStr}`;
+    const path = redactUrlSecrets(req.originalUrl);
+    const baseMsg = `${req.method} ${path} ${res.statusCode} (${elapsed}ms)${userStr}`;
 
     // Noise reduction: ignore successful polling routes to prevent log bloat
     const ignoreRoutes = ['/api/notifications/recent', '/health'];
-    const shouldIgnore = ignoreRoutes.some(path => req.originalUrl.includes(path)) && res.statusCode < 400;
+    const shouldIgnore = ignoreRoutes.some(route => req.originalUrl.includes(route)) && res.statusCode < 400;
     if (shouldIgnore) return;
 
     // Noise reduction: frequent polling and debug routes are logged at DEBUG level
     const pollingRoutes = ['/api/notifications/recent', '/api/admin/logs', '/api/admin/debug', '/health'];
-    const isPolling = pollingRoutes.some(path => req.originalUrl.includes(path));
+    const isPolling = pollingRoutes.some(route => req.originalUrl.includes(route));
 
     const isExpectedProbe =
       (req.method === 'GET' && req.originalUrl.startsWith('/api/auth/oidc/config/public') && res.statusCode === 404) ||
@@ -105,12 +107,12 @@ export const requestLogger = (req: RequestWithUser, res: Response, next: NextFun
       logger.debug(baseMsg, 'HTTP', {
         requestId,
         method: req.method,
-        path: req.originalUrl,
+        path,
         status: res.statusCode,
         elapsed_ms: elapsed,
       });
     } else if (res.statusCode >= 400) {
-      const errorMessage = typeof res.locals.errorMessage === 'string' ? res.locals.errorMessage : undefined;
+      const errorMessage = typeof res.locals.errorMessage === 'string' ? redactUrlSecrets(res.locals.errorMessage) : undefined;
       const msg = errorMessage
         ? `${baseMsg} | ${truncateErrorSummary(errorMessage)}`
         : baseMsg;
@@ -118,7 +120,7 @@ export const requestLogger = (req: RequestWithUser, res: Response, next: NextFun
       const details: Record<string, unknown> = {
         requestId,
         method: req.method,
-        path: req.originalUrl,
+        path,
         status: res.statusCode,
         elapsed_ms: elapsed,
       };
@@ -130,15 +132,15 @@ export const requestLogger = (req: RequestWithUser, res: Response, next: NextFun
         details.error = errorMessage;
       }
       if (res.statusCode >= 500 && typeof res.locals.errorStack === 'string') {
-        details.stack = res.locals.errorStack;
+        details.stack = redactUrlSecrets(res.locals.errorStack);
       }
       if (req.body && typeof req.body === 'object' && Object.keys(req.body as Record<string, unknown>).length > 0) {
         const bodyObj = req.body as Record<string, unknown>;
-        details.body = loggableBody(bodyObj);
+        details.body = loggableBody(bodyObj, req.originalUrl);
         if (typeof bodyObj.url === 'string' && bodyObj.url.length <= MAX_LOGGED_BODY_CHARS) {
           const domain = extractDomainSafe(bodyObj.url);
           if (domain) details.retailer_domain = domain;
-          details.product_url = scrubSensitiveData(bodyObj.url);
+          details.product_url = redactUrlSecrets(scrubSensitiveData(bodyObj.url));
         }
       }
       const productIdMatch = req.originalUrl.match(/^\/api\/products\/(\d+)/);
@@ -164,19 +166,19 @@ export const requestLogger = (req: RequestWithUser, res: Response, next: NextFun
         elapsed: `${elapsed}ms`,
         status: res.statusCode,
         method: req.method,
-        url: req.originalUrl,
+        url: path,
         userId: userId || null
       };
 
       if (req.query && Object.keys(req.query).length > 0) {
-        debugDetails.query = scrubSensitiveData(req.query);
+        debugDetails.query = redactRequestQuery(req.query);
       }
 
       if (req.body && typeof req.body === 'object' && Object.keys(req.body as Record<string, unknown>).length > 0) {
-        debugDetails.body = loggableBody(req.body);
+        debugDetails.body = loggableBody(req.body, req.originalUrl);
       }
 
-      logger.debug(`${req.method} ${req.originalUrl} | Request Details`, 'HTTP', debugDetails);
+      logger.debug(`${req.method} ${path} | Request Details`, 'HTTP', debugDetails);
     }
   });
 

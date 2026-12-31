@@ -476,8 +476,8 @@ export interface SystemLogDetails {
   status?: number;
   method?: string;
   path?: string;
-  trace?: string[];
-  steps?: string[];
+  trace?: unknown;
+  steps?: unknown;
   error?: unknown;
   stack?: string;
   [key: string]: unknown;

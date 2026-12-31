@@ -6,6 +6,7 @@ import ConfirmationModal from '../../../../components/ConfirmationModal';
 import type { SystemLog } from '../../../../types/api';
 import { useAuth } from '../../../auth';
 import { formatDateTime } from '../../../../utils/format';
+import { logTraceSteps } from './logTrace';
 
 interface LogsSectionProps {
   onSearchRetailer: (domain: string) => void;
@@ -320,6 +321,7 @@ export default function LogsSection({ onSearchRetailer }: LogsSectionProps) {
             <tbody>
                {logs.map(log => {
                  const canExpand = hasMeaningfulDetails(log) || log.message.length > 120;
+                 const traceSteps = logTraceSteps(log.details);
                  const domainValue = log.details?.retailer_domain || log.details?.domain;
                  const extraEntries = log.details
                    ? Object.entries(log.details).filter(([k]) => !['steps', 'trace', 'error', 'stack', 'sql'].includes(k))
@@ -420,11 +422,11 @@ export default function LogsSection({ onSearchRetailer }: LogsSectionProps) {
                               {log.message.replace(/<[^>]*>?/gm, '')}
                             </div>
 
-                            {(log.details?.trace || log.details?.steps) && (
+                            {traceSteps.length > 0 && (
                               <div style={{ marginBottom: '1.5rem' }}>
                                 <div style={{ marginBottom: '0.75rem', fontWeight: 700, fontSize: '0.9rem' }}>Process Flow</div>
                                 <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
-                                  {(log.details?.trace ?? log.details?.steps ?? []).map((step: string, idx: number) => (
+                                  {traceSteps.map((step, idx) => (
                                     <div key={idx} style={{
                                       padding: '0.5rem 0.75rem',
                                       background: 'var(--background)',
