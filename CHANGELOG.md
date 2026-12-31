@@ -51,11 +51,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   seeded, so the phrase matched neither list and a page whose only signal was
   "Coming soon" resolved to unknown.
 
+- Lazy-load placeholder images are no longer stored as the product image
+  (#389). Salesforce Commerce Cloud / Demandware serves `images/empty.gif`
+  as the `src` until its script swaps it, and `isPlaceholderImageUrl` did not
+  recognise it, so extraction stopped at the placeholder instead of falling
+  through to the next candidate. `empty`, `shim`, `clear`, `gray` and the
+  remaining format variants are now matched as whole filenames rather than as
+  substrings of the path -- a substring test would have rejected real product
+  shots such as `sofa-3-seater-grey.png`, which was already the case for
+  `grey.gif`. This also accepts Logitech images, whose URLs all contain a
+  `/d_transparent.gif/` segment and were rejected for it.
+
 - Recognised soft-block challenge pages (`"sorry, we couldn't load this page right now"`) in challenge/block detection (migration `037_seed_soft_block_challenge_phrase`) and raised the challenge body size guard from `15000` to `25000` bytes to account for adblocker `<style>` injection.
 - Stripped `header`, `footer`, and `nav` elements in `checkGenericStockPhrases` so navigation links (such as `"Pre-Order"` category links) do not falsely mark in-stock products as `pre_order`.
 
 
 - False-positive bot challenge detection on full-size loaded product pages that embed Imperva/Incapsula resource scripts (`_Incapsula_Resource`) or Product/Offer JSON-LD structured data (#345). Size-gating `_Incapsula_Resource` and skipping challenge waits when Product/Offer JSON-LD is already present avoids ~24s of wasted auto-resolve retries and misleading `Unresolved challenge wall returned` warnings.
+
+- The daily AI model refresh polls only the active AI provider (#398). It polled
+  every provider with a saved key or base URL, so an old key or a switched-off
+  Ollama host logged a warning each day. Other providers can still be refreshed
+  from the admin UI.
+
+- Warnings logged with an error keep its message and stack, instead of only
+  `{"name":"AxiosError"}` (#398).
 
 ### Added
 

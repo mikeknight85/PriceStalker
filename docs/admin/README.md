@@ -39,6 +39,9 @@ This portal contains detailed guides for administrators managing retailers, cust
 * **[8. Model Context Protocol (MCP) Server](mcp.md)**
   Connecting Claude Desktop, Cursor, or AI hosts over stdio with scoped tokens and live diagnostic tools.
 
+* **[9. Browser Scraper Guide](browser_scraper.md)**
+  Deploying, sizing, and tuning the optional Patchright/Xvfb remote browser scraper for JS-heavy and bot-protected sites.
+
 
 
 ---
