@@ -10,7 +10,7 @@
 # developer's machine, so a clean checkout is all CI needs.
 
 # --- build stage -----------------------------------------------------------
-# Runs on the native build platform, not the target: tsc/vite/esbuild output is
+# Runs on the native build platform, not the target: tsc/vite output is
 # architecture-independent, so emulating this stage under QEMU only makes it slow
 # (and has hung outright). Only the runtime stage below is built per-architecture.
 ARG BUILDPLATFORM=linux/amd64
@@ -30,7 +30,7 @@ RUN --mount=type=cache,id=pnpm-store-${BUILDPLATFORM},target=/pnpm/store \
 COPY backend/tsconfig*.json ./backend/
 COPY backend/src ./backend/src
 
-# Compile with tsc, NOT build:bundle. The migration runner globs
+# Compile with tsc, NOT a bundler. The migration runner globs
 # dist/migrations/*.js at runtime; bundling would collapse them into a single
 # file and no migrations would ever be found.
 RUN pnpm --filter pricestalker-backend run build

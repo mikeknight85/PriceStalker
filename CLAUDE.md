@@ -352,9 +352,9 @@ pnpm --filter pricestalker-frontend run dev    # dev server
 make verify
 ```
 
-The backend image compiles with `tsc`, **not** `build:bundle`. Migrations are
-globbed as `dist/migrations/*.js` at runtime; a bundler collapses them into one
-file and none are found. Do not change the backend build to bundle.
+The backend image compiles with `tsc`, **not** a bundler. Migrations are globbed
+as `dist/migrations/*.js` at runtime; a bundler collapses them into one file and
+none are found. Do not change the backend build to bundle.
 
 ---
 
