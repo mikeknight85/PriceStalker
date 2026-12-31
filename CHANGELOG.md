@@ -123,6 +123,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Documentation highlighting PriceStalker's architecture, lightweight HTTP extraction engine, on-demand browser offloading, and low-resource homelab footprint in `README.md` and user guides.
 
+- A "Stock unknown" badge on the dashboard, product pages and store lists when
+  a check read the page but could not tell whether the item is available (#391).
+  Selecting it explains why: either the page had no stock information, or it
+  stated a status PriceStalker does not recognise. Administrators also see what
+  to do about it. Stores that are paused, failing or not checked yet are not
+  marked, and a product is no longer called "Not in stock" or "Out of Stock
+  Everywhere" while a store's stock is unknown.
+
 ### Fixed
 
 - Member and struck-through prices published as HTML microdata are classified

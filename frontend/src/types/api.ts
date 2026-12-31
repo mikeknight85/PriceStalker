@@ -22,7 +22,7 @@ export interface SparklinePoint {
 }
 
 export interface Product {
-  /** Why the product is unavailable, when it is. See utils/availability. */
+  /** Why the page could not be read, or why its stock is unknown. See utils/availability. */
   unavailable_reason?: string | null;
   /** True when the system paused monitoring, false when the user did. */
   auto_paused?: boolean;

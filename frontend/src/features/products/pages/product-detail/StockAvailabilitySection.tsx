@@ -4,12 +4,15 @@ import LoadingSpinner from '../../../../components/LoadingSpinner';
 import StockTimeline from '../../components/StockTimeline';
 import StockHistoryList from '../../components/StockHistoryList';
 import { stockHistoryQuery } from '../../../../api/queries';
+import StockUnknownNotice from '../../components/StockUnknownNotice';
+import { useProductDetail } from './ProductDetailContext';
 
 interface StockAvailabilitySectionProps {
   productId: number;
 }
 
 const StockAvailabilitySection: React.FC<StockAvailabilitySectionProps> = ({ productId }) => {
+  const { state } = useProductDetail();
   const stockQuery = useQuery(stockHistoryQuery(productId, 30));
   const history = stockQuery.data?.history ?? [];
   const stats = stockQuery.data?.stats ?? null;
@@ -40,6 +43,7 @@ const StockAvailabilitySection: React.FC<StockAvailabilitySectionProps> = ({ pro
 
   return (
     <div className="stock-availability-section">
+      {state.product && <StockUnknownNotice product={state.product} defaultOpen />}
       <StockTimeline history={history} stats={stats} days={30} />
       <StockHistoryList history={history} />
     </div>
