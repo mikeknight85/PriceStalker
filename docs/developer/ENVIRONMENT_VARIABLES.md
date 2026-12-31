@@ -2,6 +2,10 @@
 
 This document outlines the environment variables used to configure PriceStalker deployments. These variables are typically defined inside your `.env` file or passed directly to Docker Compose.
 
+Docker Swarm uses other variables: `deploy/swarm-stack.yml` reads the ones listed in
+[`deploy/.env.example`](../../deploy/.env.example), and takes passwords from Docker
+secrets. See the [Docker Swarm guide](../admin/swarm.md).
+
 ---
 
 ## Required Configuration
@@ -110,8 +114,9 @@ pool, so every scrape came back as "all browser instances at capacity".
 `docker-compose.yaml` and `deploy/swarm-stack.yml` both pass these through from
 `SCRAPER_`-prefixed host variables (`SCRAPER_MAX_BROWSERS`, `SCRAPER_MAX_PAGES`,
 `SCRAPER_MAX_SCRAPES`, `SCRAPER_IDLE_TIMEOUT_MS`, `SCRAPER_ENABLE_ADBLOCKER`,
-`SCRAPER_BROWSER_HEADLESS`, `SCRAPER_PROFILE_BASE_DIR`), so set the prefixed names in `.env` rather than
-editing the compose files.
+`SCRAPER_BROWSER_HEADLESS`, `SCRAPER_PROFILE_BASE_DIR`), so set the prefixed names in `.env`
+(`deploy/.env` for Swarm, which must be [exported before deploying](../admin/swarm.md))
+rather than editing the compose files.
 
 ### Per-scrape options, which are not environment variables
 

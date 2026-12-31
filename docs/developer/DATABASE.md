@@ -215,4 +215,5 @@ docker exec $(docker ps -q -f name=pricestalker_postgres) \
  pg_dump -U postgres --no-owner --no-privileges priceghost | gzip > backup.sql.gz
 ```
 
-See `deploy/swarm-stack.yml` for the production stack.
+This assumes the stack name `pricestalker`. See the
+[Docker Swarm guide](../admin/swarm.md) for the deploy steps.

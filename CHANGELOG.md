@@ -51,6 +51,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   **Troubleshoot Price** on a product. The page is now fetched exactly as pasted,
   including tracking parameters.
 
+- **Docker Swarm: set your own values before the next deploy** (#349).
+  `deploy/swarm-stack.yml` no longer contains the settings of one particular
+  server. If you deploy this file, do this before you update it:
+  - Set these eight variables: `PRICESTALKER_DOMAIN`, `ENABLE_SSO`,
+    `POSTGRES_NODE`, `POSTGRES_PASSWORD_SECRET`, `JWT_SECRET_NAME`,
+    `TRAEFIK_NETWORK`, `TRAEFIK_ENTRYPOINT` and `TRAEFIK_CERTRESOLVER`. The
+    deploy stops with the variable's name if one is missing.
+  - Use the values your running stack has now. `POSTGRES_NODE` must be the node
+    that already holds the database, and the secret names must be the existing
+    ones. Set `ENABLE_SSO=true` if you sign in through SSO.
+  - Keep setting `PRICESTALKER_TAG` if you deploy another tag than `stable`.
+  - `docker stack deploy` does not read `.env` files. `deploy/.env.example`
+    explains every variable, and the [Docker Swarm guide](docs/admin/swarm.md)
+    has the steps for the command line and Portainer.
+
+  Docker Compose installs are not affected.
+
 - **Products on pages with several options and no chosen one** (#277): a check no
   longer moves to a different option when prices change. The price is followed
   while one option still costs what was last recorded. After that the last price

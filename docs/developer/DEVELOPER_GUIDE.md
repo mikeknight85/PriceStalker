@@ -33,7 +33,7 @@ PriceStalker V2 utilizes a monorepo workspace managed with pnpm, separating comp
 │                           #   to be configured in Admin > System.
 ├── mcp/                    # Model Context Protocol (MCP) server & operator CLI (@pricestalker/mcp)
 │                           #   over stdio for Claude Desktop, Cursor, and AI assistant tools.
-├── deploy/                 # Docker Swarm configuration stack templates
+├── deploy/                 # Docker Swarm stack and its .env.example (see docs/admin/swarm.md)
 ├── Makefile                # Unified project runner commands (make dev, make up, make verify)
 ├── .env.example            # Baseline environment configurations
 └── docker-compose.yaml     # Multi-container local orchestration

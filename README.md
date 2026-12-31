@@ -170,6 +170,12 @@ default:
 docker compose --profile scraper up -d
 ```
 
+### Docker Swarm
+
+`deploy/swarm-stack.yml` is a Swarm stack for use behind Traefik. It needs a few
+settings of your own, listed in `deploy/.env.example`. See the
+**[Docker Swarm guide](docs/admin/swarm.md)**.
+
 ### Browser scraper
 
 Some retailers block ordinary scraping, require heavy JavaScript/CSS execution to render prices, or sit behind CDN/bot protection (such as Cloudflare, Imperva, or Kasada). PriceStalker can offload those pages to a separate container running a stealth browser with a pooled, recycled Chromium instance. The backend scrapes in-process without it, so it is entirely optional.

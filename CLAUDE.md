@@ -419,6 +419,13 @@ tag, which production tracks. Production runs on Docker Swarm; the schema
 migrates one-way on deploy, so **a database backup precedes any production
 deploy**. See `deploy/swarm-stack.yml` and `CHANGELOG.md`.
 
+`deploy/swarm-stack.yml` holds no values of a real server. Anything specific to
+one installation (domain, node, network, secret name, Traefik setting) is a
+`${NAME:?...}` variable, documented with a neutral example in
+`deploy/.env.example`. Never put a real value in either file, in docs or in
+tests. A new required variable breaks the next deploy until it is set, so name
+it in `CHANGELOG.md`. Steps: [docs/admin/swarm.md](docs/admin/swarm.md).
+
 ## Items and products are different things
 
 A **`products`** row is one retailer's listing: a URL, its own schedule, its own

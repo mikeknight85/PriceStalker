@@ -45,6 +45,9 @@ This portal contains detailed guides for administrators managing retailers, cust
 * **[9. Browser Scraper Guide](browser_scraper.md)**
   Deploying, sizing, and tuning the optional Patchright/Xvfb remote browser scraper for JS-heavy and bot-protected sites.
 
+* **[10. Docker Swarm Deployment](swarm.md)**
+  Settings, deploy steps and Portainer setup for `deploy/swarm-stack.yml`.
+
 
 
 ---
