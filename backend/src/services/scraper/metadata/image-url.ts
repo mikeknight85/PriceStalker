@@ -29,9 +29,6 @@ const PLACEHOLDER_MARKERS = [
   'no-image',
   'noimage',
   'no_image',
-  'noimg',
-  'no-img',
-  'no_img',
   'image-not-available',
   'image-missing',
   'image_missing',
@@ -40,6 +37,14 @@ const PLACEHOLDER_MARKERS = [
   'default-product',
   'dummy',
 ];
+
+/**
+ * `noimg`, `no-img` and `no_img` as a word of their own.
+ *
+ * As plain substrings they match inside real product names: `domino-img-1.jpg`,
+ * `casino-img2.jpg` and `kimono_img_3.jpg` all contain one.
+ */
+const NO_IMG_MARKER = /(?<![a-z0-9])no[-_]?img(?![a-z])/;
 
 /**
  * Spacer and empty stand-in images, matched against the *whole filename*
@@ -55,9 +60,11 @@ const PLACEHOLDER_MARKERS = [
  *
  * A spacer, by contrast, is never named after the product: it is the entire
  * filename (`/images/empty.gif`), because it is one file reused site-wide. So
- * requiring the basename to be exactly `<stem>.<ext>` separates the two with no
- * loss -- `/assets/blank.gif` still matches, `/p/crystal-clear.png` no longer
- * does.
+ * requiring the whole basename to be made of spacer words separates the two --
+ * `/assets/blank.gif` still matches, `/p/crystal-clear.png` no longer does.
+ *
+ * Matching the basename also accepts Cloudinary URLs that carry a spacer as a
+ * mid-path fallback segment, `/d_transparent.gif/`. Every Logitech image does.
  *
  * `empty` is the Salesforce Commerce Cloud / Demandware default and the case
  * that prompted this (#389); `shim` and `clear` are the other common names for
@@ -76,6 +83,29 @@ const SPACER_FILENAME_STEMS = [
   '1x1',
 ];
 
+/**
+ * Spacers are also named with two of these words together: `1x1.trans.gif`
+ * (WordPress Lazy Load), `transparent-pixel.gif`, `lazy_blank.gif`. Such a name
+ * is a spacer only when *every* word in it is listed here, so
+ * `transparent-tape-50m.jpg` is still a product.
+ *
+ * The colour words are left out on purpose: `pixel-grey.png` is a phone.
+ */
+const SPACER_COMPOUND_WORDS = ['blank', 'spacer', 'transparent', 'empty', 'shim', 'pixel', '1x1'];
+
+/** Words that appear in a compound spacer name but do not make one alone. */
+const SPACER_QUALIFIERS = ['trans', 'lazy'];
+
+function isSpacerStem(stem: string): boolean {
+  if (SPACER_FILENAME_STEMS.includes(stem)) return true;
+
+  const words = stem.split(/[-_.]+/).filter(Boolean);
+  return (
+    words.some((word) => SPACER_COMPOUND_WORDS.includes(word)) &&
+    words.every((word) => SPACER_COMPOUND_WORDS.includes(word) || SPACER_QUALIFIERS.includes(word))
+  );
+}
+
 /** Extensions a spacer is actually served with. */
 const SPACER_EXTENSIONS = ['gif', 'png', 'svg', 'webp', 'jpg', 'jpeg'];
 
@@ -93,7 +123,7 @@ function hasSpacerFilename(path: string): boolean {
 
   const stem = basename.slice(0, dot);
   const ext = basename.slice(dot + 1);
-  return SPACER_EXTENSIONS.includes(ext) && SPACER_FILENAME_STEMS.includes(stem);
+  return SPACER_EXTENSIONS.includes(ext) && isSpacerStem(stem);
 }
 
 /**
@@ -139,6 +169,7 @@ export function isPlaceholderImageUrl(url: string): boolean {
 
   if (hasLoadingIndicatorFilename(path)) return true;
   if (hasSpacerFilename(path)) return true;
+  if (NO_IMG_MARKER.test(path)) return true;
 
   return PLACEHOLDER_MARKERS.some((marker) => path.includes(marker));
 }

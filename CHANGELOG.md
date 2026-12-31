@@ -49,7 +49,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   remaining format variants are now matched as whole filenames rather than as
   substrings of the path -- a substring test would have rejected real product
   shots such as `sofa-3-seater-grey.png`, which was already the case for
-  `grey.gif`.
+  `grey.gif`. This also accepts Logitech images, whose URLs all contain a
+  `/d_transparent.gif/` segment and were rejected for it.
 
 - Recognised soft-block challenge pages (`"sorry, we couldn't load this page right now"`) in challenge/block detection (migration `037_seed_soft_block_challenge_phrase`) and raised the challenge body size guard from `15000` to `25000` bytes to account for adblocker `<style>` injection.
 - Stripped `header`, `footer`, and `nav` elements in `checkGenericStockPhrases` so navigation links (such as `"Pre-Order"` category links) do not falsely mark in-stock products as `pre_order`.
