@@ -22,6 +22,8 @@ const PRODUCT_OR_OFFER_TYPES: ReadonlySet<string> = new Set([
 ]);
 
 type CheerioElement = Parameters<CheerioAPI>[0];
+/** What `.parents()` returns: a selection of elements, named through cheerio's own types. */
+type ElementSelection = ReturnType<ReturnType<CheerioAPI>['parents']>;
 
 function parseTypeTokens(raw: string | undefined): string[] {
   if (!raw) return [];
@@ -60,7 +62,10 @@ export function isInsideIgnoredMicrodataContainer($: CheerioAPI, el: CheerioElem
 /**
  * Finds the nearest enclosing `[itemscope][itemtype]` matching Product, ProductGroup, Offer, or AggregateOffer.
  */
-export function findEnclosingProductOrOfferScope($: CheerioAPI, el: CheerioElement) {
+export function findEnclosingProductOrOfferScope(
+  $: CheerioAPI,
+  el: CheerioElement
+): ElementSelection | null {
   const parents = $(el).parents('[itemscope][itemtype]').toArray();
   for (const parent of parents) {
     const tokens = parseTypeTokens($(parent).attr('itemtype'));

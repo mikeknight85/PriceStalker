@@ -1,9 +1,10 @@
 import { Umzug } from 'umzug';
+import type { Pool } from 'pg';
 import pool from './database';
 import { logger } from '../utils/system/logger';
 import path from 'path';
 
-const umzug = new Umzug({
+const umzug: Umzug<Pool> = new Umzug({
   migrations: {
     glob: [`../migrations/!(*.d.ts|*.map).${__filename.endsWith('.ts') ? 'ts' : 'js'}`, { cwd: __dirname }],
   },
