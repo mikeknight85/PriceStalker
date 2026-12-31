@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Improved `PriceSelectionModal` clarity: enriched JSON-LD and Schema.org Microdata candidates with human-readable context (variant name, SKU fallback, seller, price type, and availability), updated extraction method labels (`JSON-LD (Schema.org)`, `Microdata (Schema.org)`, `Retailer Rule`, `Pattern Match`, `CSS Selector`), added `pre-order-price` to the summary banner, deduplicated price-only CSS context lines, and removed the redundant filter tab bar.
 - Migrated the remote browser scraper from `puppeteer` + `puppeteer-extra-plugin-stealth` to `patchright-core` + `@ghostery/adblocker-playwright`, defaulted `BROWSER_HEADLESS` to `false` (Xvfb), and stopped sending a spoofed system-default `User-Agent` override when no retailer-specific `user_agent` is configured so Chromium uses its native identity.
 - Added automatic per-session cold-origin warm-up in the browser scraper when a challenge or soft-block wall is encountered.
 
