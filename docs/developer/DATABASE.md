@@ -60,6 +60,7 @@ and every product belongs to exactly one.
  - `page_gone_streak`: Consecutive *definitive* failures (404/410/soft-404), used to de-bounce before marking a product unavailable.
  - `failure_streak` & `last_failure_at`: Consecutive *transient* failures (timeout, DNS, bot challenge). Tracked separately because a transient failure is evidence about the network, not about the product, and never pauses monitoring.
  - `checking_paused` & `auto_paused`: Whether monitoring is stopped, and whether the system stopped it rather than the user. The system only resumes what the system paused.
+ - `is_marketplace` & `is_online_only`: Fulfillment signals behind the Marketplace and Online Only badges, refreshed on each successful scrape (issue #261, migration 042).
  - `preferred_extraction_method`: Stores the winning consensus extraction type.
  - `anchor_price`: Benchmark price used to detect anomalous consensus pricing drift.
  - `needs_price_review`: Boolean flag indicating manual verification required.

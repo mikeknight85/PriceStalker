@@ -41,10 +41,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `"Unavailable for click & collect"`) alongside an active `"Add to cart"`
   button are no longer misclassified as `out_of_stock` (#261). Generic and
   global stock phrase matching now masks configured fulfillment-negation
-  phrases before checking out-of-stock strings, verifies that purchase CTAs are
-  enabled (rejecting `disabled`, `aria-disabled="true"`, and `.disabled`), lets
-  active buy CTAs supersede ambient body out-of-stock text, and recognizes
-  `schema.org/onlineonly` in generic token matching.
+  phrases before checking out-of-stock strings, and recognizes
+  `schema.org/onlineonly` in generic token matching. A store notice alone never
+  makes a product in stock: that takes an enabled buy button or an explicit
+  in-stock status.
+- The buy-button check now recognizes German, French, Spanish and Italian cart
+  buttons as well as `"Buy it now"`, `"Purchase now"` and `"Order now"`, and
+  ignores instalment-plan links, back-order buttons, and buttons in
+  recommendation or carousel sections (#261).
 
 - The Playwright route suite is far less likely to time out on clicks when the
   machine is busy (#402). A click waits for the browser to deliver animation
