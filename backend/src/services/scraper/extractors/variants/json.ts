@@ -172,6 +172,11 @@ function extractRawJsonString(html: string, config: JsonVariantConfig): string |
   }
 }
 
+/** A price with decimals is already in major units, whatever the divisor says. */
+function toMajorUnits(price: number, divisor: number): number {
+  return Number.isInteger(price) ? price / divisor : price;
+}
+
 function extractNumericPriceFromValues(
   priceVals: unknown[],
   divisor: number,
@@ -181,13 +186,13 @@ function extractNumericPriceFromValues(
   let currency: string | null = currencyHint || null;
   for (const pv of priceVals) {
     if (typeof pv === 'number' && Number.isFinite(pv) && pv > 0) {
-      return { price: pv / divisor, currency };
+      return { price: toMajorUnits(pv, divisor), currency };
     }
     if (typeof pv === 'string' && pv.trim()) {
       if (/^\d+(?:\.\d+)?$/.test(pv.trim())) {
         const num = Number(pv.trim());
         if (Number.isFinite(num) && num > 0) {
-          return { price: num / divisor, currency };
+          return { price: toMajorUnits(num, divisor), currency };
         }
       }
       const parsed = parsePrice(pv, currencyHint, localeHint);

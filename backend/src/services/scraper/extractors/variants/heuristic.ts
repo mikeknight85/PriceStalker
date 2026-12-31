@@ -10,6 +10,8 @@ export interface HeuristicVariantDetectionResult {
 }
 
 const OPTION_CANDIDATE_KEYS = ['size', 'colour', 'color', 'style', 'option1', 'option2', 'option3', 'label', 'name', 'title'];
+/** Every product in a "you may also like" list has these, so they do not make it a list of variants. */
+const GENERIC_OPTION_KEYS = new Set(['label', 'name', 'title']);
 const AVAILABILITY_CANDIDATE_KEYS = [
   'isBuyable',
   'available',
@@ -58,7 +60,7 @@ function findNextDataVariantConfig(rawHtml: string): JsonVariantConfig | null {
             .filter((k): k is string => Boolean(k))
             .slice(0, 3);
 
-          if (availKey && optionKeys.length > 0) {
+          if (availKey && optionKeys.some(key => !GENERIC_OPTION_KEYS.has(key.toLowerCase()))) {
             const priceKey = findMatchingKey(sample, PRICE_CANDIDATE_KEYS);
             const idKey = findMatchingKey(sample, ID_CANDIDATE_KEYS);
             const wildcardPath = segments.map(s => (/^\d+$/.test(s) ? '*' : s)).join('.');

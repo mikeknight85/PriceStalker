@@ -508,6 +508,20 @@ describe('Per-URL Variant Tracking', () => {
       expect(nextRes?.variants[1]).toMatchObject({ id: '2', inStock: false });
     });
 
+    it('does not take a list of recommended products for variants', () => {
+      const related = [1, 2, 3].map(i => ({ id: i, name: `Product ${i}`, price: i * 10, inStock: true }));
+      const html = `<script id="__NEXT_DATA__">${JSON.stringify({ props: { related } })}</script>`;
+      expect(detectVariantConfigHeuristically(html)).toBeNull();
+    });
+
+    it('does not divide a price that already has decimals', () => {
+      const read = (price: unknown) => extractJsonVariants(
+        JSON.stringify([{ id: 1, option1: 'M', available: true, price }]),
+        { sourceType: 'raw', optionPaths: ['option1'], availabilityPath: 'available', pricePath: 'price', priceDivisor: 100 }
+      )[0].price;
+      expect([read(1999), read('1999'), read('19.99'), read(19.99)]).toEqual([19.99, 19.99, 19.99, 19.99]);
+    });
+
     it('resolves separated price lookup maps via priceMapPath and priceKeyPath', () => {
       const payload = JSON.stringify({
         products: [
