@@ -868,7 +868,7 @@ describe('acquireHtml impit escalation and learning', () => {
     vi.mocked(axios.get).mockRejectedValueOnce(httpStatusError(403, 'Forbidden'));
     vi.mocked(impitTransport.fetchImpitHtml).mockResolvedValueOnce({
       status: 200,
-      body: '<html><head><title>Clean Product Page</title></head><body><div class="price">$50</div></body></html>',
+      body: '<html><head><title>Clean Product Page</title></head><body><div class="price" itemprop="price">$50</div></body></html>',
       finalUrl: 'http://example.com/product',
       browser: 'chrome',
     });
@@ -900,7 +900,7 @@ describe('acquireHtml impit escalation and learning', () => {
       })
       .mockResolvedValueOnce({
         status: 200,
-        body: '<html><head><title>Proxied Impit Product</title></head><body><div class="price">$75</div></body></html>',
+        body: '<html><head><title>Proxied Impit Product</title></head><body><div class="price" itemprop="price">$75</div></body></html>',
         finalUrl: 'http://example.com/product',
         browser: 'chrome',
       });
@@ -1126,7 +1126,7 @@ describe('acquireHtml impit escalation and learning', () => {
     vi.mocked(axios.get).mockRejectedValueOnce(httpStatusError(406, 'Not Acceptable'));
     vi.mocked(impitTransport.fetchImpitHtml).mockResolvedValueOnce({
       status: 200,
-      body: '<html><head><title>Sportsgirl Product</title></head><body><div class="price">$69.95</div></body></html>',
+      body: '<html><head><title>Sportsgirl Product</title></head><body><div class="price" itemprop="price">$69.95</div></body></html>',
       finalUrl: 'http://example.com/product',
       browser: 'chrome',
     });

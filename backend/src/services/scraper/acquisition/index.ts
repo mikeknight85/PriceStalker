@@ -4,6 +4,7 @@ import { settingsCache } from '../../../utils/cache';
 import {
   detectBotChallenge,
   detectSiteMaintenance,
+  hasStructuredPrice,
   isImpitAvailable,
   PageNotAvailableError,
   SiteMaintenanceError
@@ -32,6 +33,13 @@ export interface AcquisitionOptions {
   requestId?: string;
 }
 
+/** A page impit fetched that shows no structured price, so it may be a JavaScript shell. */
+export interface UnprovenPage {
+  html: string;
+  /** What the page would teach if a price turns out to be extractable from it. */
+  learnedFlags: LearnedAcquisitionFlags;
+}
+
 export interface AcquisitionResult {
   html: string;
   $: CheerioAPI;
@@ -39,6 +47,8 @@ export interface AcquisitionResult {
   maintenanceReason?: string | null;
   usedRemoteFallback: boolean;
   learnedFlags: LearnedAcquisitionFlags;
+  /** Set when `html` came from the browser because this page looked like a shell. */
+  unprovenPage?: UnprovenPage;
 }
 
 export async function acquireHtml(options: AcquisitionOptions): Promise<AcquisitionResult> {
@@ -135,12 +145,23 @@ export async function acquireHtml(options: AcquisitionOptions): Promise<Acquisit
    * same order: challenge, then maintenance, then soft 404. A maintenance page
    * is adopted but teaches nothing -- it is not evidence that the transport
    * which fetched it can read this retailer's product pages.
+   *
+   * `needsPrice` holds a page back from teaching for the same reason. impit
+   * runs no JavaScript, so it can be let in and still get an empty shell, and a
+   * config saved on that basis switches the browser fallback off for good. It
+   * applies only without a config: with one there is no fallback to lose, and
+   * the retailer's own selectors may be what finds the price.
    */
+  const retry: { unproven: UnprovenPage | null; notFound: PageNotAvailableError | null } = {
+    unproven: null,
+    notFound: null
+  };
   const adoptRetryHtml = (
     candidate: string,
     via: string,
     learned: LearnedAcquisitionFlags,
-    successStep: string
+    successStep: string,
+    needsPrice = false
   ): string | null => {
     const candidate$ = load(candidate);
     const candidateChallenge = detectBotChallenge(candidate, candidate$);
@@ -153,6 +174,19 @@ export async function acquireHtml(options: AcquisitionOptions): Promise<Acquisit
     if (candidateMaintenance) {
       maintenanceReason = candidateMaintenance;
       extractionSteps.push(`Request | Maintenance | ${candidateMaintenance} (via ${via})`);
+      return null;
+    }
+    if (needsPrice && !domainConfig && !hasStructuredPrice(candidate$)) {
+      retry.unproven = { html: candidate, learnedFlags: learned };
+      extractionSteps.push(`Request | ${via} | Page has no structured price; it may need JavaScript. Learned nothing.`);
+      try {
+        checkSoft404(candidate$, candidate, extractionSteps);
+      } catch (e) {
+        // "noindex and no product data" also describes a shell, so let the
+        // browser look first. The other soft-404 signs are explicit.
+        if (!(e instanceof PageNotAvailableError) || e.reason !== 'soft_404_noindex') throw e;
+        retry.notFound = e;
+      }
       return null;
     }
     learnedFlags = { ...learnedFlags, ...learned };
@@ -180,7 +214,8 @@ export async function acquireHtml(options: AcquisitionOptions): Promise<Acquisit
           impitHtml,
           'Impit',
           { use_impersonated_http: true },
-          `Request | Impit | Success. Learned use_impersonated_http = true.`
+          `Request | Impit | Success. Learned use_impersonated_http = true.`,
+          true
         );
         if (impitChallenge) {
           challengeReason = impitChallenge;
@@ -254,7 +289,8 @@ export async function acquireHtml(options: AcquisitionOptions): Promise<Acquisit
             proxiedHtml,
             'Impit + HTTP Proxy',
             { use_impersonated_http: true, use_proxy_http: true },
-            `Request | Impit | Success via HTTP Proxy. Learned use_impersonated_http = true, use_proxy_http = true.`
+            `Request | Impit | Success via HTTP Proxy. Learned use_impersonated_http = true, use_proxy_http = true.`,
+            true
           );
           if (proxiedChallenge) {
             challengeReason = proxiedChallenge;
@@ -297,18 +333,34 @@ export async function acquireHtml(options: AcquisitionOptions): Promise<Acquisit
     }
   }
 
-  // --- Attempt 3: Dynamic Fallback (if blocked and no config exists) ---
-  if (challengeReason && !usedRemoteFallback && !domainConfig) {
+  // --- Attempt 3: Dynamic Fallback (if blocked, or let in to a possible shell, and no config exists) ---
+  const { unproven, notFound } = retry;
+  const fallbackReason = challengeReason || (unproven ? 'Page without a structured price' : null);
+  if (fallbackReason && !usedRemoteFallback && !domainConfig) {
     const fallbackResult = await handleAcquisitionFallback({
       url,
       domain,
       productId,
       extractionSteps,
-      challengeReason
+      challengeReason: fallbackReason
       // No retailer override to pass: this branch only runs when the domain has
       // no config, so the system default is the right identity -- and is the
       // one the HTTP attempt just used.
     });
+
+    if (unproven) {
+      const browserPageUsable = fallbackResult
+        && fallbackResult.html
+        && !fallbackResult.challengeReason
+        && !detectSiteMaintenance(fallbackResult.html, fallbackResult.$);
+      if (browserPageUsable) {
+        return { ...fallbackResult, maintenanceReason: null, usedRemoteFallback: true, unprovenPage: unproven };
+      }
+      // No browser, or it did no better: the impit page is still the best one.
+      if (notFound) throw notFound;
+      extractionSteps.push('Scraper | Fallback | No usable browser page; keeping the Impit page');
+      return { html, $, challengeReason, maintenanceReason, usedRemoteFallback, learnedFlags };
+    }
 
     if (fallbackResult) {
       if (!fallbackResult.challengeReason && fallbackResult.html) {
