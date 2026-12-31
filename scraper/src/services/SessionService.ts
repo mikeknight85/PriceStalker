@@ -1,4 +1,4 @@
-import { getBrowserSession, closeSession, sessions, MAX_BROWSERS } from '../core/SessionManager.js';
+import { getBrowserSession, closeSession, sessions, MAX_BROWSERS, BROWSER_HEADLESS } from '../core/SessionManager.js';
 import type { BrowserSession, ScrapeOptions } from '../types.js';
 import { scrubUrlCredentials } from '../utils/scrub.js';
 
@@ -24,6 +24,7 @@ export class SessionService {
     return {
       activeSessions: sessions.length,
       maxBrowsers: MAX_BROWSERS,
+      headless: BROWSER_HEADLESS,
       totalActivePages: sessions.reduce((sum, s) => sum + s.activePages, 0),
       sessions: sessions.map(s => ({
         id: s.id,

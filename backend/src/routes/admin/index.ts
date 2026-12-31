@@ -20,6 +20,7 @@ import tokensRoutes from './tokens';
 import logsRoutes from './logs';
 import commandsRoutes from './commands';
 import authConfigRoutes from './auth-config';
+import aboutRoutes from './about';
 
 const router = Router();
 
@@ -60,6 +61,7 @@ const adminConfig = requireScopeByMethod({
 router.use('/users', adminConfig, usersRoutes);
 router.use('/settings', adminConfig, settingsRoutes);
 router.use('/retailers', adminConfig, retailersRoutes);
+router.use('/about', adminConfig, aboutRoutes);
 
 // `POST /debug/extract` fetches a URL the caller chooses, which is the SSRF
 // surface issue #165 is fixing. It gets its own scope so that the read-only

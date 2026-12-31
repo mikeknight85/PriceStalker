@@ -1,13 +1,20 @@
 import { load, type CheerioAPI } from 'cheerio';
 import { logger } from '../../../utils/system/logger';
 import { settingsCache } from '../../../utils/cache';
-import { detectBotChallenge, isImpitAvailable, PageNotAvailableError } from '../transport';
+import {
+  detectBotChallenge,
+  detectSiteMaintenance,
+  isImpitAvailable,
+  PageNotAvailableError,
+  SiteMaintenanceError
+} from '../transport';
 import { RetailerConfig } from '../../../models';
 
 import { acquireRemoteHtml } from './remote';
 import { acquireStandardHtml, BotChallengeError } from './standard';
 import { acquireImpitHtml } from './impit';
 import { handleAcquisitionFallback } from './fallback';
+import { isJsonLdScript } from '../extractors/jsonld-utils';
 
 export interface LearnedAcquisitionFlags {
   use_browser_scraper?: boolean;
@@ -29,6 +36,7 @@ export interface AcquisitionResult {
   html: string;
   $: CheerioAPI;
   challengeReason: string | null;
+  maintenanceReason?: string | null;
   usedRemoteFallback: boolean;
   learnedFlags: LearnedAcquisitionFlags;
 }
@@ -38,6 +46,7 @@ export async function acquireHtml(options: AcquisitionOptions): Promise<Acquisit
   let html = '';
   let learnedFlags: LearnedAcquisitionFlags = {};
   let challengeReason: string | null = null;
+  let maintenanceReason: string | null = null;
   let usedRemoteFallback = false;
 
   const useBrowserScraper = domainConfig?.use_browser_scraper || false;
@@ -102,7 +111,13 @@ export async function acquireHtml(options: AcquisitionOptions): Promise<Acquisit
     if (htmlChallenge) {
       challengeReason = htmlChallenge;
     } else {
-      checkSoft404($, html, extractionSteps);
+      const htmlMaintenance = detectSiteMaintenance(html, $);
+      if (htmlMaintenance) {
+        maintenanceReason = htmlMaintenance;
+        extractionSteps.push(`Request | Maintenance | ${htmlMaintenance}`);
+      } else {
+        checkSoft404($, html, extractionSteps);
+      }
     }
   }
 
@@ -113,6 +128,38 @@ export async function acquireHtml(options: AcquisitionOptions): Promise<Acquisit
     : (domainConfig?.use_proxy ? true : httpProxyAll);
   const systemProxyAvailable = Boolean(await settingsCache.getScraperProxy());
   const proxyAllowed = domainConfig?.use_proxy_http !== false;
+
+  /**
+   * Adopts HTML from a retry if it is not itself a challenge page, and returns
+   * the challenge otherwise. Every retry goes through here so each applies the
+   * same order: challenge, then maintenance, then soft 404. A maintenance page
+   * is adopted but teaches nothing -- it is not evidence that the transport
+   * which fetched it can read this retailer's product pages.
+   */
+  const adoptRetryHtml = (
+    candidate: string,
+    via: string,
+    learned: LearnedAcquisitionFlags,
+    successStep: string
+  ): string | null => {
+    const candidate$ = load(candidate);
+    const candidateChallenge = detectBotChallenge(candidate, candidate$);
+    if (candidateChallenge) return candidateChallenge;
+
+    html = candidate;
+    $ = candidate$;
+    challengeReason = null;
+    const candidateMaintenance = detectSiteMaintenance(candidate, candidate$);
+    if (candidateMaintenance) {
+      maintenanceReason = candidateMaintenance;
+      extractionSteps.push(`Request | Maintenance | ${candidateMaintenance} (via ${via})`);
+      return null;
+    }
+    learnedFlags = { ...learnedFlags, ...learned };
+    extractionSteps.push(successStep);
+    checkSoft404(candidate$, candidate, extractionSteps);
+    return null;
+  };
 
   // --- Attempt 2a: Impit Escalation on Axios block (same proxy mode) ---
   if (standardHttpRan && challengeReason && !impitPrimaryRan && impitAvailable) {
@@ -129,22 +176,19 @@ export async function acquireHtml(options: AcquisitionOptions): Promise<Acquisit
         strictProxy: alreadyUsedHttpProxy
       });
       if (impitHtml) {
-        const impit$ = load(impitHtml);
-        const impitChallenge = detectBotChallenge(impitHtml, impit$);
-        if (!impitChallenge) {
-          html = impitHtml;
-          $ = impit$;
-          challengeReason = null;
-          learnedFlags = { ...learnedFlags, use_impersonated_http: true };
-          extractionSteps.push(`Request | Impit | Success. Learned use_impersonated_http = true.`);
-          checkSoft404($, html, extractionSteps);
-        } else {
+        const impitChallenge = adoptRetryHtml(
+          impitHtml,
+          'Impit',
+          { use_impersonated_http: true },
+          `Request | Impit | Success. Learned use_impersonated_http = true.`
+        );
+        if (impitChallenge) {
           challengeReason = impitChallenge;
           extractionSteps.push(`Request | Impit | Blocked (${impitChallenge}). Escalating.`);
         }
       }
     } catch (e) {
-      if (e instanceof PageNotAvailableError) {
+      if (e instanceof PageNotAvailableError || e instanceof SiteMaintenanceError) {
         throw e;
       } else if (e instanceof BotChallengeError) {
         challengeReason = e.message;
@@ -172,16 +216,13 @@ export async function acquireHtml(options: AcquisitionOptions): Promise<Acquisit
           strictProxy: true
         });
         if (proxiedHtml) {
-          const proxied$ = load(proxiedHtml);
-          const proxiedChallenge = detectBotChallenge(proxiedHtml, proxied$);
-          if (!proxiedChallenge) {
-            html = proxiedHtml;
-            $ = proxied$;
-            challengeReason = null;
-            learnedFlags = { ...learnedFlags, use_impersonated_http: true, use_proxy_http: true };
-            extractionSteps.push(`Request | Impit | Success via HTTP Proxy. Learned use_impersonated_http = true, use_proxy_http = true.`);
-            checkSoft404($, html, extractionSteps);
-          } else {
+          const proxiedChallenge = adoptRetryHtml(
+            proxiedHtml,
+            'Impit + HTTP Proxy',
+            { use_impersonated_http: true, use_proxy_http: true },
+            `Request | Impit | Success via HTTP Proxy. Learned use_impersonated_http = true, use_proxy_http = true.`
+          );
+          if (proxiedChallenge) {
             challengeReason = proxiedChallenge;
             extractionSteps.push(`Request | Impit | Blocked even with HTTP Proxy (${proxiedChallenge}). Escalating.`);
           }
@@ -199,22 +240,19 @@ export async function acquireHtml(options: AcquisitionOptions): Promise<Acquisit
           strictProxy: true
         });
         if (proxiedHtml) {
-          const proxied$ = load(proxiedHtml);
-          const proxiedChallenge = detectBotChallenge(proxiedHtml, proxied$);
-          if (!proxiedChallenge) {
-            html = proxiedHtml;
-            $ = proxied$;
-            challengeReason = null;
-            learnedFlags = { ...learnedFlags, use_proxy_http: true };
-            extractionSteps.push(`Request | HTTP | Success via HTTP Proxy. Learned use_proxy_http = true.`);
-            checkSoft404($, html, extractionSteps);
-          } else {
+          const proxiedChallenge = adoptRetryHtml(
+            proxiedHtml,
+            'HTTP Proxy',
+            { use_proxy_http: true },
+            `Request | HTTP | Success via HTTP Proxy. Learned use_proxy_http = true.`
+          );
+          if (proxiedChallenge) {
             extractionSteps.push(`Request | HTTP | Blocked even with HTTP Proxy (${proxiedChallenge}). Escalating.`);
           }
         }
       }
     } catch (e) {
-      if (e instanceof PageNotAvailableError) {
+      if (e instanceof PageNotAvailableError || e instanceof SiteMaintenanceError) {
         throw e;
       } else if (e instanceof BotChallengeError) {
         challengeReason = e.message;
@@ -239,8 +277,21 @@ export async function acquireHtml(options: AcquisitionOptions): Promise<Acquisit
     });
 
     if (fallbackResult) {
+      if (!fallbackResult.challengeReason && fallbackResult.html) {
+        const fallbackMaintenance = detectSiteMaintenance(fallbackResult.html, fallbackResult.$);
+        if (fallbackMaintenance) {
+          extractionSteps.push(`Request | Maintenance | ${fallbackMaintenance} (via Fallback)`);
+          return {
+            ...fallbackResult,
+            learnedFlags: {},
+            maintenanceReason: fallbackMaintenance,
+            usedRemoteFallback: true
+          };
+        }
+      }
       return {
         ...fallbackResult,
+        maintenanceReason: null,
         usedRemoteFallback: true
       };
     }
@@ -255,7 +306,7 @@ export async function acquireHtml(options: AcquisitionOptions): Promise<Acquisit
     // stay self-healing on the next scrape.
   }
 
-  return { html, $, challengeReason, usedRemoteFallback, learnedFlags };
+  return { html, $, challengeReason, maintenanceReason, usedRemoteFallback, learnedFlags };
 }
 
 function checkSoft404($: CheerioAPI, html: string, extractionSteps: string[]) {
@@ -285,10 +336,17 @@ function checkSoft404($: CheerioAPI, html: string, extractionSteps: string[]) {
     const hasPriceMeta = $('meta[itemprop="price"], meta[itemprop="lowPrice"], [itemprop="price"], [itemprop="lowPrice"], meta[property="product:price:amount"], meta[property="og:price:amount"]').length > 0;
     
     let hasJsonLdProduct = false;
-    $('script[type="application/ld+json"]').each((_, el) => {
+    $('script').each((_, el) => {
+      if (!isJsonLdScript($, el)) return;
       try {
         const text = $(el).html();
-        if (text && (text.includes('"Product"') || text.includes('"Offer"') || text.includes('"price"'))) {
+        if (
+          text &&
+          (text.includes('"Product"') ||
+            text.includes('"ProductGroup"') ||
+            text.includes('"Offer"') ||
+            text.includes('"price"'))
+        ) {
           hasJsonLdProduct = true;
         }
       } catch (e) {}

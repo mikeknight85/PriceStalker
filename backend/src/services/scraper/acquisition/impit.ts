@@ -3,7 +3,6 @@ import { settingsCache } from '../../../utils/cache';
 import {
   fetchImpitHtml,
   ImpitFetchResult,
-  PageNotAvailableError,
   resolveImpitBrowser,
   resolveUserAgent
 } from '../transport';
@@ -30,21 +29,19 @@ export interface ImpitAcquisitionOptions {
 
 class ImpitStatusError extends Error {
   status: number;
+  body: string;
   response: { status: number; headers: Record<string, string> };
 
-  constructor(status: number, message: string, retryAfter?: string | null) {
-    super(message);
+  constructor(status: number, body: string, retryAfter?: string | null) {
+    super(`Request failed with status code ${status}`);
     this.name = 'ImpitStatusError';
     this.status = status;
+    this.body = body;
     this.response = {
       status,
       headers: retryAfter ? { 'retry-after': retryAfter } : {},
     };
   }
-}
-
-function isRetryableStatus(status: number): boolean {
-  return status === 429 || status === 500 || status === 502 || status === 503 || status === 504;
 }
 
 function errorCodeFor(err: unknown): string {
@@ -100,20 +97,11 @@ export async function acquireImpitHtml(options: ImpitAcquisitionOptions): Promis
       throw err;
     }
 
-    if (isRetryableStatus(fetchResult.status)) {
-      throw new ImpitStatusError(
-        fetchResult.status,
-        `Request failed with status code ${fetchResult.status}`,
-        fetchResult.retryAfter
-      );
-    }
-
+    // Every non-2xx leaves here as a status error. `withRetry` decides from the
+    // status whether to try again, and `handleImpitError` classifies whatever
+    // survives, so a retryable status (429, 5xx) cannot skip classification.
     if (fetchResult.status < 200 || fetchResult.status >= 300) {
-      classifyHttpStatus(fetchResult.status, fetchResult.body, url, extractionSteps);
-      throw new ImpitStatusError(
-        fetchResult.status,
-        `Request failed with status code ${fetchResult.status}`
-      );
+      throw new ImpitStatusError(fetchResult.status, fetchResult.body, fetchResult.retryAfter);
     }
 
     return fetchResult;
@@ -124,12 +112,12 @@ export async function acquireImpitHtml(options: ImpitAcquisitionOptions): Promis
   try {
     result = await withRetry(
       () => executeRequest(currentProxy || undefined),
-      { maxRetries: 1 },
+      { maxRetries: 1, logDetails: { retailer_domain: domain, product_url: url, requestId } },
       'Impit',
       'Scraper'
     );
     const latency = Date.now() - start;
-    logger.info(
+    logger.debug(
       `Scraper | Impit | [${requestId || 'N/A'}] | Success | Status: ${result.status} | Url: ${result.finalUrl} | Latency: ${latency}ms`,
       'Scraper',
       {
@@ -151,19 +139,19 @@ export async function acquireImpitHtml(options: ImpitAcquisitionOptions): Promis
       logger.warn(
         `Scraper | Impit | [${requestId || 'N/A'}] | Proxy connection failed (${errMessage}). Retrying without proxy.`,
         'Scraper',
-        { requestId, domain }
+        { requestId, domain, retailer_domain: domain, product_url: url }
       );
 
       const fallbackStart = Date.now();
       try {
         result = await withRetry(
           () => executeRequest(undefined),
-          { maxRetries: 2 },
+          { maxRetries: 2, logDetails: { retailer_domain: domain, product_url: url, requestId } },
           'Impit-Fallback',
           'Scraper'
         );
         const latency = Date.now() - fallbackStart;
-        logger.info(
+        logger.debug(
           `Scraper | Impit | [${requestId || 'N/A'}] | Success (Proxy Fallback) | Status: ${result.status} | Url: ${result.finalUrl} | Latency: ${latency}ms`,
           'Scraper',
           {
@@ -178,10 +166,10 @@ export async function acquireImpitHtml(options: ImpitAcquisitionOptions): Promis
           }
         );
       } catch (fallbackErr: unknown) {
-        handleImpitError(fallbackErr, extractionSteps, requestId);
+        handleImpitError(fallbackErr, url, extractionSteps, requestId);
       }
     } else {
-      handleImpitError(err, extractionSteps, requestId);
+      handleImpitError(err, url, extractionSteps, requestId);
     }
   }
 
@@ -190,43 +178,24 @@ export async function acquireImpitHtml(options: ImpitAcquisitionOptions): Promis
   }
 
   if (result.finalUrl) {
-    validateFinalUrl(url, result.finalUrl, 'Impit', requestId);
+    validateFinalUrl(url, result.finalUrl, result.body, extractionSteps, 'Impit', requestId);
   }
 
   return result.body;
 }
 
-function handleImpitError(err: unknown, extractionSteps: string[], requestId?: string): never {
+function handleImpitError(err: unknown, url: string, extractionSteps: string[], requestId?: string): never {
   const errCode = errorCodeFor(err);
   logger.debug(`Scraper | Impit | [${requestId || 'N/A'}] | Error Code: ${errCode}`, 'Scraper', { requestId });
 
-  if (err instanceof PageNotAvailableError || err instanceof BotChallengeError) {
-    throw err;
+  if (err instanceof ImpitStatusError) {
+    classifyHttpStatus(err.status, err.body, url, extractionSteps);
   }
 
   if (isRedirectLoopError(err)) {
     const message = err instanceof Error ? err.message : 'Maximum number of redirects exceeded';
     extractionSteps.push(`Request | Redirect Loop | ${message}`);
     throw new BotChallengeError('Redirect Loop (Queue-it / Anti-Bot Challenge)');
-  }
-
-  // 429 has to escalate here as well as on the Axios path (#357), and it has
-  // to be done in this handler rather than beside the status check above.
-  //
-  // `isRetryableStatus` catches 429 *before* `classifyHttpStatus` is reached,
-  // so a rate-limited response leaves `withRetry` as a bare `ImpitStatusError`
-  // -- which `acquireHtml` does not recognise, so neither the HTTP-proxy retry
-  // nor the browser fallback runs and the scrape just fails. #357 added exactly
-  // that escalation for Axios, and without this the impersonated transport
-  // silently undoes it on the domains it is turned on for: a bot-walled
-  // retailer is the one most likely to answer 429.
-  //
-  // Placed after `withRetry` has given up on purpose. A 429 is worth retrying
-  // with backoff first, and only a 429 that survives the retries is evidence
-  // the transport itself is being refused.
-  if (err instanceof ImpitStatusError && err.status === 429) {
-    extractionSteps.push('Request | Challenge | HTTP 429 Too Many Requests');
-    throw new BotChallengeError('HTTP 429 Too Many Requests');
   }
 
   const message = scrubUrlCredentials(err instanceof Error ? err.message : String(err));

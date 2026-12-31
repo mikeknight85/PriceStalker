@@ -64,6 +64,22 @@ jobs:
             type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') && !contains(github.ref, '-') }}
             type=raw,value=stable,enable=${{ startsWith(github.ref, 'refs/tags/v') && !contains(github.ref, '-') }}
 
+      - name: Compute build metadata
+        id: build_meta
+        shell: bash
+        run: |
+          pkg_version=$(node -p "require('./package.json').version")
+          short_sha="${GITHUB_SHA::7}"
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            app_version="${GITHUB_REF_NAME#v}"
+          elif [[ "${{ inputs.channel }}" == "beta" ]]; then
+            app_version="${pkg_version}-beta+${short_sha}"
+          else
+            app_version="${pkg_version}-dev+${short_sha}"
+          fi
+          echo "app_version=${app_version}" >> "$GITHUB_OUTPUT"
+          echo "build_date=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
+
       - name: Build Docker image
         uses: docker/build-push-action@v7
         with:
@@ -75,6 +91,9 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           build-args: |
             CHANNEL=${{ inputs.channel }}
+            APP_VERSION=${{ steps.build_meta.outputs.app_version }}
+            GIT_SHA=${{ github.sha }}
+            BUILD_DATE=${{ steps.build_meta.outputs.build_date }}
           cache-from: type=gha,scope=${{ inputs.cache-scope }}
           # `ignore-error=true` because a cache *export* failure is not a build
           # failure. The GitHub Actions cache service intermittently loses a

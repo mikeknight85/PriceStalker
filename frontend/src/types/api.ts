@@ -468,8 +468,17 @@ export interface SystemLogDetails {
   };
   product_id?: number;
   retailer_domain?: string;
-  trace?: string[];
-  steps?: string[];
+  domain?: string;
+  requestId?: string;
+  product_url?: string;
+  url?: string;
+  sql?: string;
+  latency_ms?: number;
+  status?: number;
+  method?: string;
+  path?: string;
+  trace?: unknown;
+  steps?: unknown;
   error?: unknown;
   stack?: string;
   [key: string]: unknown;
@@ -576,5 +585,44 @@ export interface TelemetryStatusResponse {
     runtime: { is_docker: boolean };
     features: Record<string, boolean>;
     usage: { items_bucket: string; stores_bucket: string; users_bucket: string };
+  };
+}
+
+export interface AdminAboutResponse {
+  backend: {
+    version: string;
+    channel: string;
+    commitSha: string | null;
+    buildDate: string | null;
+    nodeVersion: string;
+    platform: string;
+    arch: string;
+    timezone: string;
+    uptimeSeconds: number;
+  };
+  database: {
+    version: string | null;
+    latestMigration: string | null;
+  };
+  scraper: {
+    configured: boolean;
+    reachable: boolean;
+    version: string | null;
+    channel: string | null;
+    commitSha: string | null;
+    buildDate: string | null;
+    nodeVersion: string | null;
+    chromiumVersion: string | null;
+    pool: { active: number; max: number } | null;
+    error: string | null;
+  };
+  integrations: {
+    ssoEnabled: boolean;
+    aiConfigured: boolean;
+    aiProvider: string | null;
+    aiModel: string | null;
+    fallbackSmtpConfigured: boolean;
+    proxyConfigured: boolean;
+    searxngEnabled: boolean;
   };
 }

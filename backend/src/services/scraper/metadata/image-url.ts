@@ -19,6 +19,10 @@
  *
  * `placeholder` alone was the previous test, which missed every other spelling
  * a CDN uses for the same thing.
+ *
+ * Only fragments that cannot occur in a real product slug belong here. Anything
+ * shaped like a bare filename -- `empty.gif`, `grey.png` -- goes in
+ * `SPACER_FILENAME_STEMS` instead; see the note there.
  */
 const PLACEHOLDER_MARKERS = [
   'placeholder',
@@ -26,20 +30,101 @@ const PLACEHOLDER_MARKERS = [
   'noimage',
   'no_image',
   'image-not-available',
+  'image-missing',
+  'image_missing',
   'notfound',
   'not-found',
   'default-product',
   'dummy',
-  'blank.gif',
-  'blank.png',
-  'spacer.gif',
-  'spacer.png',
-  'transparent.gif',
-  'transparent.png',
-  'grey.gif',
-  'pixel.gif',
-  '1x1.',
 ];
+
+/**
+ * `noimg`, `no-img` and `no_img` as a word of their own.
+ *
+ * As plain substrings they match inside real product names: `domino-img-1.jpg`,
+ * `casino-img2.jpg` and `kimono_img_3.jpg` all contain one.
+ */
+const NO_IMG_MARKER = /(?<![a-z0-9])no[-_]?img(?![a-z])/;
+
+/**
+ * Spacer and empty stand-in images, matched against the *whole filename*
+ * rather than as a substring of the path (#389).
+ *
+ * The substring form is unsafe for this family, and was already wrong for
+ * `grey.gif` before these were added. Colour is part of the filename on a large
+ * share of retail product images, so `grey.png` as a substring rejects
+ * `/media/catalog/sofa-3-seater-grey.png`, and `gray.png` rejects
+ * `/media/catalog/nike-air-max-gray.png` -- real product shots, discarded in
+ * favour of whatever lower-priority candidate came next. Both were verified to
+ * match before this was changed.
+ *
+ * A spacer, by contrast, is never named after the product: it is the entire
+ * filename (`/images/empty.gif`), because it is one file reused site-wide. So
+ * requiring the whole basename to be made of spacer words separates the two --
+ * `/assets/blank.gif` still matches, `/p/crystal-clear.png` no longer does.
+ *
+ * Matching the basename also accepts Cloudinary URLs that carry a spacer as a
+ * mid-path fallback segment, `/d_transparent.gif/`. Every Logitech image does.
+ *
+ * `empty` is the Salesforce Commerce Cloud / Demandware default and the case
+ * that prompted this (#389); `shim` and `clear` are the other common names for
+ * the same 1x1 transparent GIF.
+ */
+const SPACER_FILENAME_STEMS = [
+  'blank',
+  'spacer',
+  'transparent',
+  'empty',
+  'shim',
+  'clear',
+  'grey',
+  'gray',
+  'pixel',
+  '1x1',
+];
+
+/**
+ * Spacers are also named with two of these words together: `1x1.trans.gif`
+ * (WordPress Lazy Load), `transparent-pixel.gif`, `lazy_blank.gif`. Such a name
+ * is a spacer only when *every* word in it is listed here, so
+ * `transparent-tape-50m.jpg` is still a product.
+ *
+ * The colour words are left out on purpose: `pixel-grey.png` is a phone.
+ */
+const SPACER_COMPOUND_WORDS = ['blank', 'spacer', 'transparent', 'empty', 'shim', 'pixel', '1x1'];
+
+/** Words that appear in a compound spacer name but do not make one alone. */
+const SPACER_QUALIFIERS = ['trans', 'lazy'];
+
+function isSpacerStem(stem: string): boolean {
+  if (SPACER_FILENAME_STEMS.includes(stem)) return true;
+
+  const words = stem.split(/[-_.]+/).filter(Boolean);
+  return (
+    words.some((word) => SPACER_COMPOUND_WORDS.includes(word)) &&
+    words.every((word) => SPACER_COMPOUND_WORDS.includes(word) || SPACER_QUALIFIERS.includes(word))
+  );
+}
+
+/** Extensions a spacer is actually served with. */
+const SPACER_EXTENSIONS = ['gif', 'png', 'svg', 'webp', 'jpg', 'jpeg'];
+
+function hasSpacerFilename(path: string): boolean {
+  // Strip any query or fragment: a relative URL is matched as a whole string,
+  // so `/img/empty.gif?v=2` still has to reduce to `empty.gif`.
+  const basename = path
+    .slice(path.lastIndexOf('/') + 1)
+    .split('?')[0]
+    .split('#')[0];
+  if (!basename) return false;
+
+  const dot = basename.lastIndexOf('.');
+  if (dot <= 0) return false;
+
+  const stem = basename.slice(0, dot);
+  const ext = basename.slice(dot + 1);
+  return SPACER_EXTENSIONS.includes(ext) && isSpacerStem(stem);
+}
 
 /**
  * Loading indicators are identified by the *name of the file*, not by a
@@ -83,6 +168,8 @@ export function isPlaceholderImageUrl(url: string): boolean {
   }
 
   if (hasLoadingIndicatorFilename(path)) return true;
+  if (hasSpacerFilename(path)) return true;
+  if (NO_IMG_MARKER.test(path)) return true;
 
   return PLACEHOLDER_MARKERS.some((marker) => path.includes(marker));
 }

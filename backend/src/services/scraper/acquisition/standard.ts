@@ -1,4 +1,4 @@
-import axios, { AxiosError } from 'axios';
+import axios from 'axios';
 import { HttpsProxyAgent } from 'https-proxy-agent';
 import { logger } from '../../../utils/system/logger';
 import { settingsCache } from '../../../utils/cache';
@@ -66,14 +66,14 @@ export async function acquireStandardHtml(options: StandardAcquisitionOptions): 
   try {
     response = await withRetry(
       () => axios.get(url, { headers, timeout, httpsAgent }),
-      { maxRetries: 1 },
+      { maxRetries: 1, logDetails: { retailer_domain: domain, product_url: url, requestId } },
       'Axios',
       'Scraper'
     );
     const latency = Date.now() - start;
     const status = response.status;
     const finalUrl = response.request?.res?.responseUrl || response.request?.url || url;
-    logger.info(`Scraper | Axios | [${requestId || 'N/A'}] | Success | Status: ${status} | Url: ${finalUrl} | Latency: ${latency}ms`, 'Scraper', {
+    logger.debug(`Scraper | Axios | [${requestId || 'N/A'}] | Success | Status: ${status} | Url: ${finalUrl} | Latency: ${latency}ms`, 'Scraper', {
       requestId,
       latency,
       status,
@@ -85,20 +85,20 @@ export async function acquireStandardHtml(options: StandardAcquisitionOptions): 
   } catch (err: any) {
     if (isProxyConnectionError(err, Boolean(currentProxy)) && !strictProxy) {
       extractionSteps.push(`Request | Proxy Fallback | Proxy failed (${err.code || 'Error'}). Retrying without proxy.`);
-      logger.warn(`Scraper | Axios | [${requestId || 'N/A'}] | Proxy connection failed (${err.message}). Retrying without proxy.`, 'Scraper', { requestId, domain });
+      logger.warn(`Scraper | Axios | [${requestId || 'N/A'}] | Proxy connection failed (${err.message}). Retrying without proxy.`, 'Scraper', { requestId, domain, retailer_domain: domain, product_url: url });
       
       const fallbackStart = Date.now();
       try {
         response = await withRetry(
           () => axios.get(url, { headers, timeout, httpsAgent: undefined }),
-          { maxRetries: 2 },
+          { maxRetries: 2, logDetails: { retailer_domain: domain, product_url: url, requestId } },
           'Axios-Fallback',
           'Scraper'
         );
         const latency = Date.now() - fallbackStart;
         const status = response.status;
         const finalUrl = response.request?.res?.responseUrl || response.request?.url || url;
-        logger.info(`Scraper | Axios | [${requestId || 'N/A'}] | Success (Proxy Fallback) | Status: ${status} | Url: ${finalUrl} | Latency: ${latency}ms`, 'Scraper', {
+        logger.debug(`Scraper | Axios | [${requestId || 'N/A'}] | Success (Proxy Fallback) | Status: ${status} | Url: ${finalUrl} | Latency: ${latency}ms`, 'Scraper', {
           requestId,
           latency,
           status,
@@ -119,36 +119,28 @@ export async function acquireStandardHtml(options: StandardAcquisitionOptions): 
     throw new Error('Request failed to yield a response');
   }
 
-  const finalUrl = response.request?.res?.responseUrl || response.request?.url;
-  if (finalUrl) {
-    validateFinalUrl(url, finalUrl, 'Axios', requestId);
-  }
-
   let html = response.data;
   if (typeof html !== 'string') html = JSON.stringify(html);
+
+  const finalUrl = response.request?.res?.responseUrl || response.request?.url;
+  if (finalUrl) {
+    validateFinalUrl(url, finalUrl, html, extractionSteps, 'Axios', requestId);
+  }
+
   return html;
 }
 
-function handleAxiosError(err: any, url: string, extractionSteps: string[], requestId?: string) {
+function handleAxiosError(err: any, url: string, extractionSteps: string[], requestId?: string): never {
   const status = err.response?.status;
   const errCode = err.code || (status ? `HTTP ${status}` : 'Unknown');
   logger.debug(`Scraper | Axios | [${requestId || 'N/A'}] | Error Code: ${errCode}`, 'Scraper', { requestId });
 
   if (typeof status === 'number') {
     const body = typeof err.response?.data === 'string' ? err.response.data : '';
-    if (status === 404 || status === 410 || (err instanceof AxiosError && (status === 403 || status === 406))) {
-      classifyHttpStatus(status, body, url, extractionSteps);
-    }
+    classifyHttpStatus(status, body, url, extractionSteps);
   }
 
-  // #357's escalation, kept, with the redirect check moved onto this branch's
-  // shared `isRedirectLoopError` helper rather than its inlined predecessor.
-  if (err instanceof AxiosError && status === 403) {
-    throw new BotChallengeError('HTTP 403 Forbidden');
-  } else if (err instanceof AxiosError && status === 429) {
-    extractionSteps.push('Request | Challenge | HTTP 429 Too Many Requests');
-    throw new BotChallengeError('HTTP 429 Too Many Requests');
-  } else if (isRedirectLoopError(err)) {
+  if (isRedirectLoopError(err)) {
     extractionSteps.push(`Request | Redirect Loop | ${err.message || 'Maximum number of redirects exceeded'}`);
     throw new BotChallengeError('Redirect Loop (Queue-it / Anti-Bot Challenge)');
   }

@@ -74,7 +74,10 @@ describe('ProductDiscoveryService Scrape Failure Reporting', () => {
     } as unknown as ScrapedProductWithVoting);
 
     await expect(service.initiateProductDiscovery(1, 'https://example.com/product', null))
-      .rejects.toThrow('The Browser Scraper failed to fetch the page (timeout of 45000ms exceeded). Check the Browser Scraper container and settings in Admin -> System.');
+      .rejects.toMatchObject({
+        message: 'The Browser Scraper failed to fetch the page (timeout of 45000ms exceeded). Check the Browser Scraper container and settings in Admin -> System.',
+        statusCode: 400,
+      });
   });
 
   it('reports bot challenge when plain scrape is blocked', async () => {
@@ -116,6 +119,24 @@ describe('ProductDiscoveryService Scrape Failure Reporting', () => {
         message: 'AI auto-mapping could not find a usable price on this page, so no retailer configuration was saved. Add price selectors for this retailer under Admin -> Retailers, or use the Live Tester to work them out.',
         statusCode: 400,
       });
+  });
+
+  it('reports site maintenance with actionable message', async () => {
+    vi.mocked(scrapeProductWithVoting).mockResolvedValueOnce({
+      name: null,
+      retailerName: null,
+      price: null,
+      imageUrl: null,
+      url: 'https://example.com/product',
+      stockStatus: 'unknown',
+      priceCandidates: [],
+      needsReview: false,
+      failureReason: 'site_maintenance',
+      failureDetail: 'Site Down Notice',
+    } as unknown as ScrapedProductWithVoting);
+
+    await expect(service.initiateProductDiscovery(1, 'https://example.com/product', null))
+      .rejects.toThrow("The retailer's website appears to be temporarily down or under maintenance (Site Down Notice). Please try again later.");
   });
 
   it('sanitizes generic modal noise in product name before creating product', async () => {
