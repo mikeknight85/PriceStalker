@@ -61,6 +61,8 @@ vi.mock('../../src/services/scraper/orchestration/extraction', () => ({
       result.name = 'Access Denied';
       result.nameCandidates = [{ value: 'Access Denied', method: 'title', confidence: 0.5 }];
       result.imageUrl = 'https://target.com.au/logo.png';
+      result.isMarketplace = false;
+      result.isOnlineOnly = false;
       result.imageCandidates = [{ value: 'https://target.com.au/logo.png', method: 'og', confidence: 0.5 }];
     }
     if (candidates.push) {
@@ -144,6 +146,8 @@ describe('a detected challenge records a reason the refresh path can read', () =
     expect(result.stockStatus).toBe('unknown');
     expect(result.name).toBeNull();
     expect(result.imageUrl).toBeNull();
+    expect(result.isMarketplace).toBeUndefined();
+    expect(result.isOnlineOnly).toBeUndefined();
     expect(result.failureReason).toBe('bot_challenge');
     expect(result.unavailableReason).toBe('bot_or_challenge');
     expect(spies.runConsensusPhase).not.toHaveBeenCalled();

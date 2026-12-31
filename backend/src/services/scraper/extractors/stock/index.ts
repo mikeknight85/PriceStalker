@@ -4,7 +4,7 @@ import { RetailerConfig } from '../../../../models';
 import { checkPreOrderPriceSelectors } from './pre-order';
 import { checkCustomStockSelectors } from './custom';
 import { checkSchemaStock } from './schema';
-import { checkGenericStockPhrases } from './generic';
+import { checkGenericStockPhrases, type StockPhraseSet } from './generic';
 import { settingsCache } from '../../../../utils/cache';
 import { evaluateSelector } from '../../core/engine';
 import type { StockUnknownReason } from '../../../../types/availability';
@@ -49,7 +49,7 @@ function findUnrecognisedStockText(
 export async function extractStock(
   $: CheerioAPI, 
   domainConfig?: Partial<RetailerConfig>,
-  phrases?: { pre: string[], oos: string[], is: string[] },
+  phrases?: StockPhraseSet,
   extractionSteps: string[] = [],
   globalStockSelectors?: string[],
   html: string = '',

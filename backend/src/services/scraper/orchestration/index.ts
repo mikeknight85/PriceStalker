@@ -35,7 +35,9 @@ export async function scrapeProduct(url: string, userId?: number): Promise<Scrap
     imageUrl: res.imageUrl, 
     url: res.url, 
     stockStatus: res.stockStatus, 
-    aiStatus: res.aiStatus 
+    aiStatus: res.aiStatus,
+    isMarketplace: res.isMarketplace,
+    isOnlineOnly: res.isOnlineOnly,
   };
 }
 
@@ -208,6 +210,9 @@ export async function scrapeProductWithVoting(
       result.nameCandidates = [];
       result.imageUrl = null;
       result.imageCandidates = [];
+      // Undefined means "not observed", so persistence keeps the stored badges.
+      result.isMarketplace = undefined;
+      result.isOnlineOnly = undefined;
     } else {
       const maintainedConfig = await handleRetailerMaintenance(
         domainConfig,
@@ -231,6 +236,9 @@ export async function scrapeProductWithVoting(
         result.nameCandidates = [];
         result.imageUrl = null;
         result.imageCandidates = [];
+        // Undefined means "not observed", so persistence keeps the stored badges.
+        result.isMarketplace = undefined;
+        result.isOnlineOnly = undefined;
       }
 
       // --- Phase 4: Auto-Mapping ---

@@ -7,6 +7,42 @@ import {
   normaliseDefaultRefreshInterval,
 } from '../../../../utils/system/check-interval';
 
+const FULFILLMENT_NEGATION_KEY = 'generic_fulfillment_negation_phrases';
+const MAX_FULFILLMENT_NEGATION_PHRASES = 200;
+const MAX_FULFILLMENT_NEGATION_PHRASE_LENGTH = 200;
+
+function invalidSetting(message: string): Error & { statusCode: number } {
+  return Object.assign(new Error(message), { statusCode: 400 });
+}
+
+/**
+ * These phrases are compiled into one pattern that runs over every scraped page,
+ * and a value that is not a list of strings would throw on each scrape.
+ */
+function serialiseFulfillmentNegationPhrases(value: unknown): string {
+  let candidate: unknown = value;
+  if (typeof value === 'string') {
+    try {
+      candidate = JSON.parse(value);
+    } catch {
+      throw invalidSetting('Fulfillment negation phrases must be a valid JSON list');
+    }
+  }
+  if (!Array.isArray(candidate) || !candidate.every((p): p is string => typeof p === 'string')) {
+    throw invalidSetting('Fulfillment negation phrases must be a list of text phrases');
+  }
+  const phrases = Array.from(new Set(candidate.map((p) => p.trim()).filter(Boolean)));
+  if (phrases.length > MAX_FULFILLMENT_NEGATION_PHRASES) {
+    throw invalidSetting(`At most ${MAX_FULFILLMENT_NEGATION_PHRASES} fulfillment negation phrases are allowed`);
+  }
+  if (phrases.some((p) => p.length > MAX_FULFILLMENT_NEGATION_PHRASE_LENGTH)) {
+    throw invalidSetting(
+      `A fulfillment negation phrase can be at most ${MAX_FULFILLMENT_NEGATION_PHRASE_LENGTH} characters`
+    );
+  }
+  return JSON.stringify(phrases);
+}
+
 export class SystemSettingsService {
   async getSettings(): Promise<Record<string, string>> {
     return await systemSettingsRepository.getAll();
@@ -18,6 +54,10 @@ export class SystemSettingsService {
 
   async updateSettings(updates: Record<string, any>, userId: number): Promise<Record<string, string>> {
     const updatedKeys: string[] = [];
+    // Checked before anything is written, so a bad list cannot leave a half-saved form.
+    if (updates[FULFILLMENT_NEGATION_KEY] !== undefined) {
+      serialiseFulfillmentNegationPhrases(updates[FULFILLMENT_NEGATION_KEY]);
+    }
     const validKeys = [
       'registration_enabled',
       'password_reset_enabled',
@@ -42,6 +82,7 @@ export class SystemSettingsService {
       'generic_in_stock_phrases',
       'generic_out_of_stock_phrases',
       'generic_pre_order_phrases',
+      'generic_fulfillment_negation_phrases',
       'generic_challenge_phrases',
       'debug_page_enabled',
       'retailer_updates_disabled',
@@ -107,6 +148,7 @@ export class SystemSettingsService {
       'generic_in_stock_phrases',
       'generic_out_of_stock_phrases',
       'generic_pre_order_phrases',
+      'generic_fulfillment_negation_phrases',
       'generic_challenge_phrases',
     ];
 
@@ -177,6 +219,9 @@ export class SystemSettingsService {
   private serialiseSetting(key: string, value: any): string {
     if (key === DEFAULT_REFRESH_INTERVAL_SETTING_KEY) {
       return String(normaliseDefaultRefreshInterval(value) ?? FALLBACK_REFRESH_INTERVAL_SECONDS);
+    }
+    if (key === FULFILLMENT_NEGATION_KEY) {
+      return serialiseFulfillmentNegationPhrases(value);
     }
     if (key === 'searxng_engines') {
       if (value === null || value === undefined) return '';

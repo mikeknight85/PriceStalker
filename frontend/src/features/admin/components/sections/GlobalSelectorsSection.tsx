@@ -34,12 +34,18 @@ interface SavedSelectors {
   inStockPhrases: string[];
   outOfStockPhrases: string[];
   preOrderPhrases: string[];
+  fulfillmentNegationPhrases: string[];
   challengePhrases: string[];
   urlCanonicalRules: UrlCanonicalRule[];
 }
 
 const parseList = (val?: string | null): string[] => {
-  try { return JSON.parse(val || '[]'); } catch { return []; }
+  try {
+    const parsed = JSON.parse(val || '[]');
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
 };
 
 const parseRules = (val?: string | null): UrlCanonicalRule[] => {
@@ -79,6 +85,7 @@ export default function GlobalSelectorsSection() {
   const [globalInStockPhrases, setGlobalInStockPhrases] = useState<string[]>([]);
   const [globalOutOfStockPhrases, setGlobalOutOfStockPhrases] = useState<string[]>([]);
   const [globalPreOrderPhrases, setGlobalPreOrderPhrases] = useState<string[]>([]);
+  const [globalFulfillmentNegationPhrases, setGlobalFulfillmentNegationPhrases] = useState<string[]>([]);
   const [globalChallengePhrases, setGlobalChallengePhrases] = useState<string[]>([]);
 
   // URL Canonicalization state
@@ -99,6 +106,7 @@ export default function GlobalSelectorsSection() {
     setGlobalInStockPhrases(data.inStockPhrases);
     setGlobalOutOfStockPhrases(data.outOfStockPhrases);
     setGlobalPreOrderPhrases(data.preOrderPhrases);
+    setGlobalFulfillmentNegationPhrases(data.fulfillmentNegationPhrases);
     setGlobalChallengePhrases(data.challengePhrases);
     setUrlCanonicalRules(data.urlCanonicalRules || []);
   };
@@ -118,6 +126,7 @@ export default function GlobalSelectorsSection() {
     sys_phr_instock: false,
     sys_phr_outofstock: false,
     sys_phr_preorder: false,
+    sys_phr_fulfillment_negation: false,
     sys_phr_challenge: false
   });
 
@@ -146,6 +155,7 @@ export default function GlobalSelectorsSection() {
         inStockPhrases: parseList(settings.generic_in_stock_phrases),
         outOfStockPhrases: parseList(settings.generic_out_of_stock_phrases),
         preOrderPhrases: parseList(settings.generic_pre_order_phrases),
+        fulfillmentNegationPhrases: parseList(settings.generic_fulfillment_negation_phrases),
         challengePhrases: parseList(settings.generic_challenge_phrases),
         urlCanonicalRules: parseRules(settings.url_canonical_rules),
       };
@@ -174,6 +184,7 @@ export default function GlobalSelectorsSection() {
     inStockPhrases: globalInStockPhrases,
     outOfStockPhrases: globalOutOfStockPhrases,
     preOrderPhrases: globalPreOrderPhrases,
+    fulfillmentNegationPhrases: globalFulfillmentNegationPhrases,
     challengePhrases: globalChallengePhrases,
     urlCanonicalRules,
   };
@@ -199,6 +210,7 @@ export default function GlobalSelectorsSection() {
         generic_in_stock_phrases: JSON.stringify(globalInStockPhrases),
         generic_out_of_stock_phrases: JSON.stringify(globalOutOfStockPhrases),
         generic_pre_order_phrases: JSON.stringify(globalPreOrderPhrases),
+        generic_fulfillment_negation_phrases: JSON.stringify(globalFulfillmentNegationPhrases),
         generic_challenge_phrases: JSON.stringify(globalChallengePhrases),
         prefer_jsonld_image: preferJsonLdImage,
         url_canonical_rules: JSON.stringify(urlCanonicalRules),
@@ -239,6 +251,7 @@ export default function GlobalSelectorsSection() {
         inStockPhrases: parseList(settings.generic_in_stock_phrases),
         outOfStockPhrases: parseList(settings.generic_out_of_stock_phrases),
         preOrderPhrases: parseList(settings.generic_pre_order_phrases),
+        fulfillmentNegationPhrases: parseList(settings.generic_fulfillment_negation_phrases),
         challengePhrases: parseList(settings.generic_challenge_phrases),
         /*
          * Preserved, not re-parsed. This resets the `selectors` scope, which
@@ -392,7 +405,7 @@ export default function GlobalSelectorsSection() {
           <FieldHelp>Where availability text or purchase controls are found.</FieldHelp>
         </CollapsibleCard>
 
-        <CollapsibleCard title="Status phrases" leadingIcon={<Icon name="fileText" />} id="sys_phrases" badge={String(globalInStockPhrases.length + globalOutOfStockPhrases.length + globalPreOrderPhrases.length + globalChallengePhrases.length) + ' total'} isExpanded={expandedSections.sys_phrases} onToggle={toggleSection}>
+        <CollapsibleCard title="Status phrases" leadingIcon={<Icon name="fileText" />} id="sys_phrases" badge={String(globalInStockPhrases.length + globalOutOfStockPhrases.length + globalPreOrderPhrases.length + globalFulfillmentNegationPhrases.length + globalChallengePhrases.length) + ' total'} isExpanded={expandedSections.sys_phrases} onToggle={toggleSection}>
           <PriorityNote
             label="Detection order"
             steps={['Member only', 'Pre-order', 'Out of stock', 'In stock']}
@@ -408,6 +421,11 @@ export default function GlobalSelectorsSection() {
 
             <CollapsibleCard title="Pre-order" leadingIcon={<Icon name="clock" />} id="sys_phr_preorder" badge={String(globalPreOrderPhrases.length) + ' items'} isExpanded={expandedSections.sys_phr_preorder} onToggle={toggleSection}>
               <UnifiedSelectorManager label="Pre-order phrases" items={globalPreOrderPhrases} onChange={setGlobalPreOrderPhrases} placeholder="pre-order, preorder" />
+            </CollapsibleCard>
+
+            <CollapsibleCard title="Fulfillment negation" leadingIcon={<Icon name="truck" />} id="sys_phr_fulfillment_negation" badge={String(globalFulfillmentNegationPhrases.length) + ' items'} isExpanded={expandedSections.sys_phr_fulfillment_negation} onToggle={toggleSection}>
+              <UnifiedSelectorManager label="Fulfillment negation phrases" items={globalFulfillmentNegationPhrases} onChange={setGlobalFulfillmentNegationPhrases} placeholder="not available in store, not available for pickup" />
+              <FieldHelp>Store-only or pickup-only unavailability phrases masked out before out-of-stock matching so online-delivery items are not marked out of stock. Add regional or non-English phrases here.</FieldHelp>
             </CollapsibleCard>
 
             <CollapsibleCard title="Challenge / Interstitial" leadingIcon={<Icon name="shield" />} id="sys_phr_challenge" badge={String(globalChallengePhrases.length) + ' items'} isExpanded={expandedSections.sys_phr_challenge} onToggle={toggleSection}>

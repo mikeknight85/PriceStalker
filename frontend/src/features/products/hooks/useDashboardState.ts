@@ -101,6 +101,8 @@ export function useDashboardState() {
         name: priceReviewData.name,
         imageUrl: priceReviewData.imageUrl,
         stockStatus: priceReviewData.stockStatus,
+        isMarketplace: priceReviewData.isMarketplace,
+        isOnlineOnly: priceReviewData.isOnlineOnly,
         html: priceReviewData.html,
         selector,
         category

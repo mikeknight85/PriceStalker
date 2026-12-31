@@ -59,6 +59,8 @@ export class ProductRescanService {
       name: scrapedData.name ? scrapedData.name.substring(0, 255) : null,
       imageUrl: scrapedData.imageUrl,
       stockStatus: scrapedData.stockStatus,
+      isMarketplace: scrapedData.isMarketplace,
+      isOnlineOnly: scrapedData.isOnlineOnly,
       priceCandidates: candidates,
       reviewReason: 'manual_rescan',
       url: product.url,
