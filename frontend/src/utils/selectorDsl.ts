@@ -3,8 +3,8 @@
  *
  * This mirrors `backend/src/services/scraper/core/selectors.ts`, which is the
  * source of truth: the backend runs the real extraction, this copy exists so
- * the admin UI can normalise what an admin types and so the Debug Workstation's
- * Live Selector Lab can preview a rule the same way the engine would read it.
+ * the admin UI can normalise what an admin types and so the Scrape Inspector's
+ * selector tester can preview a rule the same way the engine would read it.
  * Frontend and backend are separate workspaces with no shared package, so the
  * grammar is restated here rather than imported. Keep the two in step; if you
  * change one, change the other.

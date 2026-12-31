@@ -23,7 +23,7 @@ credential, they never widen one.
 | :--- | :--- |
 | `mcp:read` | Read tracked items, price and stock history, the instance version, and the read-only administrative diagnostics (system logs, a retailer's selector config, database health) |
 | `mcp:write` | Add, rescan, retarget and untrack products; force a price refresh |
-| `mcp:extract` | The URL extraction and debug endpoints under `/api/admin/debug` |
+| `mcp:extract` | The URL extraction and debug endpoints under `/api/admin/debug`, except the Scrape Inspector's `/inspect` and `/evaluate`, which return stored retailer settings and need `admin:write` |
 | `admin:read` | Read instance configuration, including authentication and SSO settings |
 | `admin:write` | Change instance configuration: users, AI providers, auth config, retailer selectors, system settings |
 | `admin:system` | Operational and destructive actions: `POST /api/admin/command` (which includes `run-migration`) and clearing the system log |

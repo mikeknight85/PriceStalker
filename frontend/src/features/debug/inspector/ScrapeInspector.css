@@ -6,6 +6,12 @@
   flex-direction: column;
   gap: 1.25rem;
   color: var(--text);
+
+  /* Text on a tint of the same colour: mixed with the text colour, so that it
+     can be read in both themes. */
+  --si-ok: color-mix(in srgb, var(--secondary) 65%, var(--text));
+  --si-warn: color-mix(in srgb, var(--warning) 65%, var(--text));
+  --si-bad: color-mix(in srgb, var(--danger) 80%, var(--text));
 }
 
 .si-header {
@@ -61,7 +67,7 @@
   border: 1px solid var(--border);
   border-radius: 0.75rem;
   padding: 1.15rem 1.25rem;
-  box-shadow: var(--shadow-sm);
+  box-shadow: var(--shadow);
 }
 
 .si-card-header {
@@ -178,11 +184,27 @@
   gap: 0.6rem;
 }
 
+.si-fetch-fields {
+  display: flex;
+  gap: 1rem;
+  flex-wrap: wrap;
+  align-items: flex-start;
+}
+
+.si-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  flex: 1 1 220px;
+  min-width: 0;
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
 .si-fetch-flags {
   display: flex;
   gap: 1.25rem;
   flex-wrap: wrap;
-  padding-left: 1.25rem;
 }
 
 .si-toggle-inline {
@@ -301,7 +323,7 @@
 
 .si-config-pill.is-configured {
   background: rgba(16, 185, 129, 0.12);
-  color: #10b981;
+  color: var(--si-ok);
   border-color: rgba(16, 185, 129, 0.3);
 }
 
@@ -310,9 +332,9 @@
 }
 
 .si-config-pill.is-cached {
-  background: rgba(59, 130, 246, 0.12);
-  color: #60a5fa;
-  border-color: rgba(59, 130, 246, 0.3);
+  background: rgba(var(--primary-rgb), 0.12);
+  color: var(--primary);
+  border-color: rgba(var(--primary-rgb), 0.3);
 }
 
 .si-product-title {
@@ -347,20 +369,20 @@
 
 .si-stock-in_stock {
   background: rgba(16, 185, 129, 0.15);
-  color: #10b981;
+  color: var(--si-ok);
 }
 
 .si-stock-out_of_stock,
 .si-stock-not_available {
   background: rgba(239, 68, 68, 0.15);
-  color: #f87171;
+  color: var(--si-bad);
 }
 
 .si-stock-pre_order,
 .si-stock-member_only,
 .si-stock-unknown {
   background: rgba(245, 158, 11, 0.15);
-  color: #fbbf24;
+  color: var(--si-warn);
 }
 
 .si-method-pill,
@@ -495,18 +517,18 @@
 
 .si-status-winner {
   background: rgba(16, 185, 129, 0.16);
-  color: #10b981;
+  color: var(--si-ok);
 }
 
 .si-status-matched {
-  background: rgba(59, 130, 246, 0.16);
-  color: #60a5fa;
+  background: rgba(var(--primary-rgb), 0.16);
+  color: var(--primary);
 }
 
 .si-status-parse_failed,
 .si-status-pruned {
   background: rgba(245, 158, 11, 0.16);
-  color: #fbbf24;
+  color: var(--si-warn);
 }
 
 .si-status-no_match {
@@ -517,7 +539,7 @@
 
 .si-status-invalid {
   background: rgba(239, 68, 68, 0.16);
-  color: #f87171;
+  color: var(--si-bad);
 }
 
 .si-selector-cell {
@@ -559,12 +581,12 @@
 
 .si-health-bad {
   border-color: rgba(239, 68, 68, 0.35);
-  color: #f87171;
+  color: var(--si-bad);
 }
 
 .si-health-good {
   border-color: rgba(16, 185, 129, 0.35);
-  color: #10b981;
+  color: var(--si-ok);
 }
 
 .si-finding-cell {
@@ -586,7 +608,7 @@
   padding: 0.12rem 0.45rem;
   border-radius: 0.3rem;
   background: rgba(16, 185, 129, 0.14);
-  color: #10b981;
+  color: var(--si-ok);
 }
 
 .si-sample-text {
@@ -597,7 +619,7 @@
 
 .si-reason-text {
   font-size: 0.75rem;
-  color: #fbbf24;
+  color: var(--si-warn);
 }
 
 .si-counts-text {
@@ -635,12 +657,12 @@
 }
 
 .si-btn-promote {
-  color: #10b981;
+  color: var(--si-ok);
   border-color: rgba(16, 185, 129, 0.4);
 }
 
 .si-btn-danger {
-  color: #f87171;
+  color: var(--si-bad);
   border-color: rgba(239, 68, 68, 0.4);
 }
 
@@ -662,7 +684,7 @@
 }
 
 .si-text-danger {
-  color: #f87171;
+  color: var(--si-bad);
 }
 
 .si-tester-result {
@@ -717,13 +739,13 @@
 .si-alert-warn {
   background: rgba(245, 158, 11, 0.14);
   border: 1px solid rgba(245, 158, 11, 0.35);
-  color: #fbbf24;
+  color: var(--si-warn);
 }
 
 .si-alert-error {
   background: rgba(239, 68, 68, 0.14);
   border: 1px solid rgba(239, 68, 68, 0.35);
-  color: #f87171;
+  color: var(--si-bad);
 }
 
 .si-muted-note {
@@ -767,4 +789,109 @@
 .si-trace-text {
   font-family: monospace;
   word-break: break-word;
+}
+
+.si-summary-notes {
+  margin-top: 0.75rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.si-match-attrs {
+  flex-basis: 100%;
+  font-family: monospace;
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  word-break: break-all;
+}
+
+.si-candidate-image {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  word-break: break-all;
+}
+
+.image-placeholder {
+  display: grid;
+  place-items: center;
+  border: 1px dashed var(--border);
+  border-radius: 0.25rem;
+  color: var(--text-muted);
+  font-size: 0.65rem;
+}
+
+.image-placeholder-failed {
+  cursor: help;
+}
+
+/* One card per selector on a phone, so that nothing has to be scrolled sideways. */
+@media (max-width: 720px) {
+  .si-container {
+    padding: 1rem 0.75rem 5rem;
+  }
+
+  .si-card {
+    padding: 0.9rem;
+  }
+
+  .si-target-input {
+    flex-basis: 100%;
+  }
+
+  .si-target-form .si-btn,
+  .si-tester-controls .si-btn {
+    flex: 1 1 auto;
+  }
+
+  .si-tester-controls .si-select,
+  .si-tester-controls .si-input {
+    flex: 1 1 100%;
+  }
+
+  .si-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .si-table,
+  .si-table tbody {
+    display: block;
+  }
+
+  .si-table tr {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    padding: 0.75rem 0.5rem;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .si-table td {
+    padding: 0;
+    border: 0;
+    text-align: left;
+  }
+
+  .si-row-actions {
+    flex-wrap: wrap;
+    justify-content: flex-start;
+  }
+
+  .si-btn-xs {
+    padding: 0.45rem 0.7rem;
+  }
+}
+
+.si-table th.si-col-actions {
+  text-align: right;
+}
+
+.si-alert > span:first-child,
+.si-alert > svg {
+  flex-shrink: 0;
 }

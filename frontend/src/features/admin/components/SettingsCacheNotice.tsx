@@ -13,7 +13,7 @@ import Icon from '../../../components/Icon';
  * assume it is wrong and keep editing.
  *
  * The command behind the button already existed and was wired into System
- * settings and the debug page, but not into either screen where selectors are
+ * settings, but not into either screen where selectors are
  * actually edited.
  */
 export default function SettingsCacheNotice({ compact = false }: { compact?: boolean }) {

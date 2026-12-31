@@ -198,7 +198,9 @@ To run these integration scripts, you must configure target variables in your te
 
 ## 5. Live Scraper Debugging & Tracing
 
-You can trigger live scraper trace runs without committing database changes using the debug endpoint.
+The [Scrape Inspector](../admin/scrape_inspector.md) at `/admin/debug` shows what was read from a page and why each selector matched or failed. The code is in `frontend/src/features/debug/`, `backend/src/routes/admin/debug-inspect.ts` and `backend/src/services/scraper/diagnostics/`.
+
+Scripts and the MCP tools can use the debug endpoint.
 
 * **Endpoint**: `POST /api/admin/debug/extract`
 * **Payload**:

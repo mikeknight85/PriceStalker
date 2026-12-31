@@ -6,15 +6,17 @@ import {
   SelectorDiagnosticEntry,
   SelectorDiagnosticStatus,
 } from '../../../types/api';
-import { CATEGORY_LABELS, getEffectiveSelectorList } from './inspectorUtils';
+import { CATEGORY_LABELS, SelectorDraft, getEffectiveSelectorList } from './inspectorUtils';
 
 interface SelectorAuditTableProps {
   diagnostics: SelectorDiagnosticEntry[];
   baselineConfig: RetailerConfig | null;
-  draftChanges: Partial<RetailerConfig>;
+  draft: SelectorDraft;
+  /** While the page is being fetched or tried again, so that edits cannot overtake each other. */
+  isBusy: boolean;
   onRemoveSelector: (category: SelectorDiagnosticCategory, selector: string) => void;
-  onPrioritizeSelector: (category: SelectorDiagnosticCategory, selector: string) => void;
-  onPromoteDefault: (category: SelectorDiagnosticCategory, selector: string) => void;
+  /** Puts a selector first in the retailer's list. */
+  onUseSelector: (category: SelectorDiagnosticCategory, selector: string) => void;
   onTestSelector: (selector: string, category: SelectorDiagnosticCategory) => void;
 }
 
@@ -40,26 +42,29 @@ const STATUS_LABELS: Record<SelectorDiagnosticStatus, string> = {
 export default function SelectorAuditTable({
   diagnostics,
   baselineConfig,
-  draftChanges,
+  draft,
+  isBusy,
   onRemoveSelector,
-  onPrioritizeSelector,
-  onPromoteDefault,
+  onUseSelector,
   onTestSelector,
 }: SelectorAuditTableProps) {
   const [filterGroup, setFilterGroup] = useState<FilterGroup>('price');
-  const [showNoMatch, setShowNoMatch] = useState(true);
+  const [showIdleDefaults, setShowIdleDefaults] = useState(false);
 
-  const safeDiagnostics = Array.isArray(diagnostics) ? diagnostics : [];
+  const safeDiagnostics = useMemo(() => (Array.isArray(diagnostics) ? diagnostics : []), [diagnostics]);
 
   const filtered = useMemo(() => {
-    return safeDiagnostics.filter((entry) => {
-      if (!showNoMatch && entry.status === 'no_match') return false;
+    const matches = safeDiagnostics.filter((entry) => {
+      // There are dozens of defaults and most fit other shops, so they would bury the rest.
+      if (!showIdleDefaults && entry.tier === 'default' && entry.status === 'no_match') return false;
       if (filterGroup === 'all') return true;
       if (filterGroup === 'price') return PRICE_CATEGORIES.has(entry.category);
       if (filterGroup === 'name') return entry.category === 'name' || entry.category === 'retailer';
       return entry.category === filterGroup;
     });
-  }, [filterGroup, safeDiagnostics, showNoMatch]);
+    // The retailer's own selectors first. Otherwise in the order the scraper runs them.
+    return [...matches.filter((e) => e.tier !== 'default'), ...matches.filter((e) => e.tier === 'default')];
+  }, [filterGroup, safeDiagnostics, showIdleDefaults]);
 
   const counts = useMemo(() => {
     const byGroup: Record<FilterGroup, number> = {
@@ -95,10 +100,10 @@ export default function SelectorAuditTable({
         <label className="si-toggle-inline">
           <input
             type="checkbox"
-            checked={showNoMatch}
-            onChange={(e) => setShowNoMatch(e.target.checked)}
+            checked={showIdleDefaults}
+            onChange={(e) => setShowIdleDefaults(e.target.checked)}
           />
-          <span>Show no-match rules</span>
+          <span>Show global defaults that found nothing</span>
         </label>
       </div>
 
@@ -139,14 +144,14 @@ export default function SelectorAuditTable({
             {filtered.length === 0 ? (
               <tr>
                 <td colSpan={4} className="si-empty-cell">
-                  No selector diagnostics in this view.
+                  {counts[filterGroup] > 0 ? 'Only global defaults ran, and none of them found anything.' : 'No selectors to show.'}
                 </td>
               </tr>
             ) : (
               filtered.map((entry, idx) => {
                 const isEditableTier = entry.tier === 'retailer' || entry.tier === 'override';
                 const currentList = isEditableTier
-                  ? getEffectiveSelectorList(baselineConfig, draftChanges, entry.category)
+                  ? getEffectiveSelectorList(baselineConfig, draft, entry.category)
                   : [];
                 const indexInConfig = isEditableTier ? currentList.indexOf(entry.selector) : -1;
                 const canRemove = isEditableTier && indexInConfig !== -1;
@@ -219,7 +224,9 @@ export default function SelectorAuditTable({
                         )}
                         {entry.reason && <div className="si-reason-text">{entry.reason}</div>}
                         <div className="si-counts-text">
-                          {entry.rawMatchCount} raw → {entry.denoisedMatchCount} denoised
+                          {entry.category === 'exclusion'
+                            ? `${entry.rawMatchCount} on the page`
+                            : `${entry.rawMatchCount} raw → ${entry.denoisedMatchCount} denoised`}
                         </div>
                       </div>
                     </td>
@@ -240,7 +247,8 @@ export default function SelectorAuditTable({
                           <button
                             type="button"
                             className="si-btn-xs"
-                            onClick={() => onPrioritizeSelector(entry.category, entry.selector)}
+                            disabled={isBusy}
+                            onClick={() => onUseSelector(entry.category, entry.selector)}
                             title="Move to top priority (#1)"
                           >
                             Use #1
@@ -250,7 +258,8 @@ export default function SelectorAuditTable({
                           <button
                             type="button"
                             className="si-btn-xs si-btn-promote"
-                            onClick={() => onPromoteDefault(entry.category, entry.selector)}
+                            disabled={isBusy}
+                            onClick={() => onUseSelector(entry.category, entry.selector)}
                             title="Add this working default to the retailer's own rules"
                           >
                             <Icon name="plus" /> Use
@@ -260,6 +269,7 @@ export default function SelectorAuditTable({
                           <button
                             type="button"
                             className="si-btn-xs si-btn-danger"
+                            disabled={isBusy}
                             onClick={() => onRemoveSelector(entry.category, entry.selector)}
                             title="Remove selector from retailer config draft"
                           >

@@ -18,6 +18,9 @@ This portal contains detailed guides for administrators managing retailers, cust
 * **[3. Selectors & Retailer Configuration Guide](selectors.md)**
   How to configure per-domain extraction rules, page acquisition, CSS/XPath/Regex selectors, stock phrases, and eviction mechanics.
 
+* **[Scrape Inspector](scrape_inspector.md)**
+  Seeing what was read from a product page, why a selector failed, and trying a fix before saving it.
+
 * **[4. Security & API Tokens](tokens.md)**
   Instructions on generating, viewing, and revoking machine access tokens.
 

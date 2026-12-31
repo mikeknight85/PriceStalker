@@ -1,26 +1,23 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { apiErrorMessage } from '../../../api/error';
+import { apiErrorMessage, isApiError } from '../../../api/error';
 import { useToast } from '../../../context/ToastContext';
 import {
-  DebugExtractResponse,
+  InspectFetchOverride,
+  InspectResponse,
   RetailerConfig,
   SelectorDiagnosticCategory,
-  SingleSelectorEvalResult,
 } from '../../../types/api';
 import { AdminSystemService, RetailerAdminService } from '../../admin';
 import { ProductService } from '../../products/services/ProductService';
 import {
   CATEGORY_TO_FIELD,
+  SelectorDraft,
+  changedLists,
   computeConfigDiff,
   getEffectiveSelectorList,
+  rebaseDraft,
+  toSelectorChanges,
 } from './inspectorUtils';
-
-export interface InspectorFetchOptions {
-  enabled: boolean;
-  useBrowserScraper: boolean;
-  useProxyHttp: boolean;
-  useProxyBrowser: boolean;
-}
 
 export interface RecentInspectItem {
   url: string;
@@ -28,260 +25,205 @@ export interface RecentInspectItem {
   timestamp: number;
 }
 
-const HISTORY_STORAGE_KEY = 'scrape_inspector_history';
+/** What was inspected last. For a tracked product, with the option it tracks. */
+type InspectTarget = Omit<Parameters<typeof RetailerAdminService.inspectPage>[0], 'fetch'>;
+
+// The key the old debug page used, so its history carries over.
+const HISTORY_STORAGE_KEY = 'debug_history';
+const MAX_HISTORY = 10;
+
+function loadHistory(): RecentInspectItem[] {
+  try {
+    const parsed: unknown = JSON.parse(localStorage.getItem(HISTORY_STORAGE_KEY) ?? '[]');
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((i): i is RecentInspectItem => typeof i?.url === 'string' && typeof i?.domain === 'string').slice(0, MAX_HISTORY);
+  } catch {
+    return [];
+  }
+}
 
 export function useScrapeInspector() {
   const { showToast } = useToast();
 
   const [isEnabled, setIsEnabled] = useState<boolean | null>(null);
   const [input, setInput] = useState('');
-  const [resolvedUrl, setResolvedUrl] = useState('');
-  const [fetchOptions, setFetchOptions] = useState<InspectorFetchOptions>({
-    enabled: false,
-    useBrowserScraper: false,
-    useProxyHttp: false,
-    useProxyBrowser: false,
-  });
+  const [target, setTarget] = useState<InspectTarget | null>(null);
+  /** Null: fetch the way the retailer is configured. */
+  const [fetchOverride, setFetchOverride] = useState<InspectFetchOverride | null>(null);
 
   const [baselineConfig, setBaselineConfig] = useState<RetailerConfig | null>(null);
-  const [draftChanges, setDraftChanges] = useState<Partial<RetailerConfig>>({});
-  const [result, setResult] = useState<DebugExtractResponse | null>(null);
-  const [debugSessionId, setDebugSessionId] = useState<string | null>(null);
-  const [cachedHtml, setCachedHtml] = useState('');
+  const [draft, setDraft] = useState<SelectorDraft>({});
+  const [result, setResult] = useState<InspectResponse | null>(null);
+  const [html, setHtml] = useState('');
   const [isFetching, setIsFetching] = useState(false);
   const [isEvaluating, setIsEvaluating] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
-  const [recentUrls, setRecentUrls] = useState<RecentInspectItem[]>([]);
+  const [recentUrls, setRecentUrls] = useState<RecentInspectItem[]>(loadHistory);
+
+  const debugSessionId = result?.debugSessionId ?? null;
 
   useEffect(() => {
     AdminSystemService.getDebugStatus()
       .then((res) => setIsEnabled(res.enabled))
       .catch(() => setIsEnabled(false));
-
-    try {
-      const saved = localStorage.getItem(HISTORY_STORAGE_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed)) setRecentUrls(parsed);
-      }
-    } catch {
-      // Ignore malformed local storage
-    }
   }, []);
 
   const recordHistory = useCallback((url: string) => {
-    try {
-      const domain = new URL(url).hostname.replace(/^www\./, '');
-      setRecentUrls((prev) => {
-        const next = [
-          { url, domain, timestamp: Date.now() },
-          ...prev.filter((item) => item.url !== url),
-        ].slice(0, 8);
+    const domain = new URL(url).hostname.replace(/^www\./, '');
+    setRecentUrls((prev) => {
+      const next = [{ url, domain, timestamp: Date.now() }, ...prev.filter((item) => item.url !== url)].slice(0, MAX_HISTORY);
+      try {
         localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(next));
-        return next;
-      });
-    } catch {
-      // Ignore invalid URL
-    }
+      } catch {
+        // Storage is full or blocked. The list still works until the page closes.
+      }
+      return next;
+    });
   }, []);
 
-  const reEvaluateCached = useCallback(
-    async (nextDraft: Partial<RetailerConfig>, targetUrl = resolvedUrl, sessionId = debugSessionId, htmlFallback = cachedHtml) => {
-      if (!targetUrl || (!sessionId && !htmlFallback)) return;
-      setIsEvaluating(true);
-      try {
-        const evalPayload = {
-          url: targetUrl,
-          debugSessionId: sessionId,
-          html: sessionId ? undefined : htmlFallback,
-          config: Object.keys(nextDraft).length > 0 ? nextDraft : undefined,
-        };
-        const res = await RetailerAdminService.debugEvaluate(evalPayload);
-        setResult((prev) => ({
-          ...res,
-          debugFileUrl: res.debugFileUrl ?? prev?.debugFileUrl ?? null,
-          debugSessionId: res.debugSessionId ?? prev?.debugSessionId ?? sessionId,
-        }));
-      } catch (err) {
-        showToast(apiErrorMessage(err, 'Failed to re-evaluate cached HTML'), 'error');
-      } finally {
-        setIsEvaluating(false);
-      }
-    },
-    [cachedHtml, debugSessionId, resolvedUrl, showToast]
-  );
+  /** Repeats the extraction on the fetched page. False when that was not possible. */
+  const evaluate = useCallback(async (lists: SelectorDraft): Promise<boolean> => {
+    if (!debugSessionId) {
+      showToast('There is no fetched page to try this on. Inspect it again.', 'error');
+      return false;
+    }
+    setIsEvaluating(true);
+    try {
+      const res = await RetailerAdminService.evaluateDraft(debugSessionId, lists);
+      setResult((prev) => ({
+        ...res,
+        debugFileUrl: prev?.debugFileUrl,
+        debugSessionId: prev?.debugSessionId,
+        resolvedDomain: prev?.resolvedDomain,
+      }));
+      return true;
+    } catch (err) {
+      showToast(apiErrorMessage(err, 'Failed to try this on the fetched page'), 'error');
+      return false;
+    } finally {
+      setIsEvaluating(false);
+    }
+  }, [debugSessionId, showToast]);
 
-  const inspectUrl = useCallback(
-    async (overrideInput?: string) => {
-      const raw = (overrideInput ?? input).trim();
-      if (!raw) return;
+  const inspect = useCallback(async (next: InspectTarget) => {
+    setIsFetching(true);
+    try {
+      const { html: pageHtml, ...res } = await RetailerAdminService.inspectPage({ ...next, fetch: fetchOverride ?? undefined });
+      setTarget(next);
+      setResult(res);
+      setHtml(pageHtml ?? '');
+      setBaselineConfig(res.storedConfig ?? null);
+      setDraft({});
+      recordHistory(next.url);
+    } catch (err) {
+      showToast(apiErrorMessage(err, 'Failed to inspect the page'), 'error');
+    } finally {
+      setIsFetching(false);
+    }
+  }, [fetchOverride, recordHistory, showToast]);
 
+  /** Inspects what was typed: an address, or the ID of a tracked product. */
+  const inspectInput = useCallback(async (value: string) => {
+    const raw = value.trim();
+    if (!raw) return;
+
+    if (/^\d+$/.test(raw)) {
       setIsFetching(true);
+      let product;
       try {
-        let targetUrl = raw;
-
-        if (/^\d+$/.test(raw)) {
-          const product = await ProductService.getById(Number(raw));
-          if (!product?.url) {
-            showToast(`Product #${raw} has no URL`, 'error');
-            return;
-          }
-          targetUrl = product.url;
-          setInput(targetUrl);
-        } else if (!/^https?:\/\//i.test(targetUrl)) {
-          targetUrl = `https://${targetUrl}`;
-        }
-
-        // Validate URL syntax before sending
-        new URL(targetUrl);
-
-        const fetchOverride: Partial<RetailerConfig> | undefined = fetchOptions.enabled
-          ? {
-              use_browser_scraper: fetchOptions.useBrowserScraper,
-              use_proxy_http: fetchOptions.useProxyHttp,
-              use_proxy_browser: fetchOptions.useProxyBrowser,
-              use_proxy: fetchOptions.useProxyHttp || fetchOptions.useProxyBrowser,
-            }
-          : undefined;
-
-        const res = (await RetailerAdminService.debugExtract(
-          targetUrl,
-          fetchOverride,
-          'normal',
-          true,
-          false,
-          false
-        )) as DebugExtractResponse;
-
-        setResolvedUrl(targetUrl);
-        setResult(res);
-        setDebugSessionId(res.debugSessionId ?? null);
-        setCachedHtml(typeof res.html === 'string' ? res.html : '');
-        setBaselineConfig(res.storedConfig ?? null);
-        setDraftChanges({});
-        recordHistory(targetUrl);
+        product = await ProductService.getById(Number(raw));
       } catch (err) {
-        showToast(apiErrorMessage(err, 'Failed to inspect URL'), 'error');
+        showToast(apiErrorMessage(err, `Could not load product #${raw}`), 'error');
       } finally {
         setIsFetching(false);
       }
-    },
-    [fetchOptions, input, recordHistory, showToast]
-  );
+      if (!product?.url) return;
+      await inspect({
+        url: product.url,
+        productId: product.id,
+        variant_id: product.variant_id,
+        variant_options: product.variant_options,
+        variant_label: product.variant_label,
+      });
+      return;
+    }
+
+    const url = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
+    if (!URL.canParse(url)) {
+      showToast('Enter a product URL or the ID of a tracked product', 'error');
+      return;
+    }
+    await inspect({ url });
+  }, [inspect, showToast]);
+
+  const editList = useCallback(async (category: SelectorDiagnosticCategory, edit: (list: string[]) => string[]) => {
+    const list = edit(getEffectiveSelectorList(baselineConfig, draft, category));
+    const next = changedLists(baselineConfig, { ...draft, [CATEGORY_TO_FIELD[category]]: list });
+    // Kept only if the server could run it. A selector it refused must not be saved.
+    if (await evaluate(next)) setDraft(next);
+  }, [baselineConfig, draft, evaluate]);
 
   const removeSelector = useCallback(
-    (category: SelectorDiagnosticCategory, selector: string) => {
-      const field = CATEGORY_TO_FIELD[category];
-      const current = getEffectiveSelectorList(baselineConfig, draftChanges, category);
-      const nextList = current.filter((s) => s !== selector);
-      const nextDraft: Partial<RetailerConfig> = {
-        ...draftChanges,
-        [field]: nextList,
-      };
-      setDraftChanges(nextDraft);
-      void reEvaluateCached(nextDraft);
-    },
-    [baselineConfig, draftChanges, reEvaluateCached]
+    (category: SelectorDiagnosticCategory, selector: string) => editList(category, (list) => list.filter((s) => s !== selector)),
+    [editList]
   );
 
-  const addSelector = useCallback(
-    (category: SelectorDiagnosticCategory, selector: string, prioritize = false) => {
-      const trimmed = selector.trim();
-      if (!trimmed) return;
-      const field = CATEGORY_TO_FIELD[category];
-      const current = getEffectiveSelectorList(baselineConfig, draftChanges, category);
-      const filtered = current.filter((s) => s !== trimmed);
-      const nextList = prioritize ? [trimmed, ...filtered] : [...filtered, trimmed];
-      const nextDraft: Partial<RetailerConfig> = {
-        ...draftChanges,
-        [field]: nextList,
-      };
-      setDraftChanges(nextDraft);
-      void reEvaluateCached(nextDraft);
-    },
-    [baselineConfig, draftChanges, reEvaluateCached]
-  );
+  const addSelector = useCallback((category: SelectorDiagnosticCategory, selector: string) => {
+    const trimmed = selector.trim();
+    if (!trimmed) return Promise.resolve();
+    return editList(category, (list) => {
+      const others = list.filter((s) => s !== trimmed);
+      return category === 'exclusion' ? [...others, trimmed] : [trimmed, ...others];
+    });
+  }, [editList]);
 
-  const resetDraft = useCallback(() => {
-    setDraftChanges({});
-    void reEvaluateCached({});
-  }, [reEvaluateCached]);
+  const resetDraft = useCallback(async () => {
+    if (await evaluate({})) setDraft({});
+  }, [evaluate]);
 
   const saveChanges = useCallback(async () => {
-    if (!resolvedUrl) return;
-    const diff = computeConfigDiff(baselineConfig, draftChanges);
-    if (!diff.hasChanges) return;
+    const domain = baselineConfig?.domain ?? result?.resolvedDomain;
+    const changes = toSelectorChanges(baselineConfig, draft);
+    if (!target || !domain || Object.keys(changes).length === 0) return;
 
     setIsSaving(true);
     try {
-      const domain =
-        baselineConfig?.domain ||
-        result?.resolvedDomain ||
-        new URL(resolvedUrl).hostname.replace(/^www\./, '').toLowerCase();
-
-      const payload: Partial<RetailerConfig> = {
-        domain,
-        ...draftChanges,
-      };
-      if (!baselineConfig) {
-        payload.active = true;
-      }
-
-      const saved = await RetailerAdminService.upsertRetailer(payload);
+      const saved = await RetailerAdminService.saveSelectorChanges({ domain, name: result?.retailerName, changes });
       setBaselineConfig(saved);
-      setDraftChanges({});
+      setDraft({});
       showToast(`Saved changes to ${domain}`, 'success');
-      await reEvaluateCached({});
+      await evaluate({});
     } catch (err) {
-      showToast(apiErrorMessage(err, 'Failed to save retailer config'), 'error');
+      showToast(apiErrorMessage(err, 'Failed to save the selectors'), 'error');
+      if (isApiError(err) && err.status === 409) {
+        const fresh = await RetailerAdminService.lookupRetailerByUrl(target.url).catch(() => null);
+        if (fresh) {
+          const rebased = rebaseDraft(baselineConfig, draft, fresh);
+          setBaselineConfig(fresh);
+          setDraft(rebased);
+          showToast('Your changes were moved onto the current version. Check them, then save again.', 'info');
+          await evaluate(rebased);
+        }
+      }
     } finally {
       setIsSaving(false);
     }
-  }, [baselineConfig, draftChanges, reEvaluateCached, resolvedUrl, result?.resolvedDomain, showToast]);
+  }, [baselineConfig, draft, evaluate, result?.resolvedDomain, result?.retailerName, showToast, target]);
 
-  const testSingleSelector = useCallback(
-    async (selector: string): Promise<SingleSelectorEvalResult> => {
-      return RetailerAdminService.debugEvaluateSelector({
-        url: resolvedUrl,
-        selector,
-        debugSessionId,
-        html: debugSessionId ? undefined : cachedHtml,
-        config: Object.keys(draftChanges).length > 0 ? draftChanges : undefined,
-      });
-    },
-    [cachedHtml, debugSessionId, draftChanges, resolvedUrl]
-  );
+  const testSelector = useCallback((selector: string, category: SelectorDiagnosticCategory) => {
+    if (!debugSessionId) return Promise.reject(new Error('There is no fetched page to try this on. Inspect it again.'));
+    return RetailerAdminService.testSelector({ debugSessionId, selector, category, config: draft });
+  }, [debugSessionId, draft]);
 
-  const diffSummary = useMemo(
-    () => computeConfigDiff(baselineConfig, draftChanges),
-    [baselineConfig, draftChanges]
-  );
+  const diff = useMemo(() => computeConfigDiff(baselineConfig, draft), [baselineConfig, draft]);
 
   return {
     state: {
-      isEnabled,
-      input,
-      setInput,
-      resolvedUrl,
-      fetchOptions,
-      setFetchOptions,
-      baselineConfig,
-      draftChanges,
-      diffSummary,
-      result,
-      cachedHtml,
-      isFetching,
-      isEvaluating,
-      isSaving,
-      recentUrls,
+      isEnabled, input, target, fetchOverride, baselineConfig, draft, diff, result, html, recentUrls,
+      isFetching, isSaving, isBusy: isFetching || isEvaluating || isSaving,
     },
     actions: {
-      inspectUrl,
-      removeSelector,
-      addSelector,
-      resetDraft,
-      saveChanges,
-      testSingleSelector,
+      setInput, setFetchOverride, inspectInput, inspect, removeSelector, addSelector, resetDraft, saveChanges, testSelector,
     },
   };
 }

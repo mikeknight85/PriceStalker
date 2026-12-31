@@ -430,7 +430,24 @@ export interface SingleSelectorEvalResult {
   }>;
 }
 
-export interface DebugExtractResponse {
+export interface ExtractionCandidate {
+  value?: string | number | null;
+  method: string;
+  selector?: string;
+  context?: string;
+  confidence: number;
+}
+
+/** How the Scrape Inspector fetches one page, instead of the way the retailer is configured. */
+export interface InspectFetchOverride {
+  /** `plain` is one HTTP request without any fallback. */
+  engine: 'standard' | 'impersonated' | 'browser' | 'plain';
+  use_proxy_http: boolean;
+  use_proxy_browser: boolean;
+  user_agent?: string | null;
+}
+
+export interface InspectResponse {
   name: string | null;
   retailerName?: string | null;
   price: { price: number; currency: string } | null;
@@ -442,16 +459,27 @@ export interface DebugExtractResponse {
   aiStatus: AIStatus;
   html?: string;
   priceCandidates: PriceCandidate[];
-  nameCandidates?: Array<{ value?: string | number | null; method: string; selector?: string; context?: string; confidence: number }>;
-  imageCandidates?: Array<{ value?: string | number | null; method: string; selector?: string; context?: string; confidence: number }>;
-  retailerNameCandidates?: Array<{ value?: string | number | null; method: string; selector?: string; context?: string; confidence: number }>;
-  stockCandidates?: Array<{ value?: string | number | null; method: string; selector?: string; context?: string; confidence: number }>;
+  nameCandidates?: ExtractionCandidate[];
+  imageCandidates?: ExtractionCandidate[];
+  retailerNameCandidates?: ExtractionCandidate[];
+  stockCandidates?: ExtractionCandidate[];
   extractionSteps?: string[];
   needsReview: boolean;
   selectedMethod?: string;
   reviewReason?: ReviewReason;
-  failureReason?: 'bot_challenge' | 'page_unavailable' | 'auto_map_rejected' | 'browser_scraper_failed' | 'no_price_found';
+  failureReason?: string;
   failureDetail?: string;
+  /** Codes of utils/availability. */
+  unavailableReason?: string;
+  stockUnknownReason?: 'stock_not_found' | 'stock_unrecognised';
+  isMarketplace?: boolean;
+  isOnlineOnly?: boolean;
+  /** How it was decided which option of the page the result is about. */
+  variantChoice?: {
+    by: 'user' | 'url' | 'open' | 'none';
+    options?: DiscoveredVariant[];
+    resolution?: { status: 'matched' | 'no_match' | 'no_variants_found'; matchedVariants: DiscoveredVariant[] };
+  };
   debugFileUrl?: string | null;
   debugSessionId?: string | null;
   selectorDiagnostics?: SelectorDiagnosticEntry[];
