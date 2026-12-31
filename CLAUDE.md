@@ -75,8 +75,9 @@ automatically at startup by `backend/src/app/migrateOnBoot.ts`. There is no
 manual "run the migrations" step in production.
 
 - Number the next migration in sequence. Give it `up` and `down`. `main` ends at
-  `042` (`036`, `040` and `041` are gaps), so the next free number is `043`.
-  Check the directory and the open PRs, which may already claim a number.
+  `042`, so the next free number is `043`. `036` is a gap; `040` and `041` are
+  reserved by open pull requests (#364 and #366). Check the directory and the
+  open PRs, which may already claim a number.
 - **Make it idempotent.** It may run against a fresh database, a database
   restored from `init.sql`, or one already partly migrated. Use
   `IF NOT EXISTS`, `ON CONFLICT DO NOTHING`, and existence guards.
@@ -199,10 +200,15 @@ interact. Guessing at it is how extraction bugs get introduced.
 
 ### Fetching scope
 
-**What is fetched.** Product URLs that users add, plus what loading one involves:
-redirects, page assets in the browser, and sometimes a `HEAD` request to check an
-image or a visit to the retailer's home page (see below). It does not follow
-links to discover products. The scraper reads price, currency, stock, name, image
+**What is fetched.** Product URLs that users submit, plus what loading one
+involves: redirects, page assets in the browser, and sometimes a `HEAD` request
+to check an image or a visit to the retailer's home page (see below).
+Administrators can also fetch a URL that is not tracked, one at a time, through
+the retailer test and re-map, the AI extraction test and the debug extractor,
+which the MCP `debug_extract` tool calls too. The optional product search sends
+the user's query to the configured SearXNG instance and lists the results; no
+result page or image is fetched until the user submits one. The scraper does not
+follow links to discover products. It reads price, currency, stock, name, image
 and related offer details. When AI features are enabled, a pruned copy of the
 page may be sent to the configured AI provider.
 
@@ -253,12 +259,12 @@ domain's selector config and `system_logs` for recent scrape trace history first
   site-specific `price_selectors`. Check acquisition (bot wall, `impit` or proxy
   escalation, JS rendering, remote Patchright browser), denoiser pruning
   (`generic_exclusion_selectors` vs preserved ancestors), structured data /
-  generic heuristic extraction, candidate arbitration / consensus weighting, out-of-stock nullification,
-  currency/number parsing, and Phase 4 AI auto-mapping. Adding a selector to
-  `retailer_configs` papers over pipeline bugs and should only be recommended
-  when the pipeline is working as designed and the retailer uses non-standard
-  DOM markup with no structured data (or needs site-specific
-  `exclusion_selectors`).
+  generic heuristic extraction, candidate arbitration / consensus weighting,
+  out-of-stock nullification, currency/number parsing, and Phase 4 AI
+  auto-mapping. Adding a selector to `retailer_configs` papers over pipeline
+  bugs and should only be recommended when the pipeline is working as designed
+  and the retailer uses non-standard DOM markup with no structured data (or
+  needs site-specific `exclusion_selectors`).
 - **Back every scraper fix with a minimal fixture test.** When fixing a
   pipeline bug (denoiser pruning, structured-data precedence, OOS phrase false
   positives, arbitration, or parsing), add a regression test in
