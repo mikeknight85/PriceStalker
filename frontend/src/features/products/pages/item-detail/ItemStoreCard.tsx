@@ -5,6 +5,7 @@ import { formatPrice, formatDateTime, formatRelativeDate } from '../../../../uti
 import Icon from '../../../../components/Icon';
 import Sparkline from '../../components/Sparkline';
 import ProductBadges from '../../components/ProductBadges';
+import StockUnknownNotice from '../../components/StockUnknownNotice';
 import { ProductService } from '../../services/ProductService';
 import { useCheckProgress } from '../../hooks/useCheckProgress';
 import '../../components/ProductCard/ProductCard.css';
@@ -213,6 +214,8 @@ export const ItemStoreCard: React.FC<ItemStoreCardProps> = ({
             </div>
           </div>
         </Link>
+
+        <StockUnknownNotice product={listing} />
 
         {!isPaused && (
           <div

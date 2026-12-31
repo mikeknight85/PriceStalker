@@ -1,5 +1,5 @@
 import { ParsedPrice } from '../utils/scraping/priceParser';
-import type { UnavailableReason } from './availability';
+import type { StockUnknownReason, UnavailableReason } from './availability';
 
 export type StockStatus = 'in_stock' | 'out_of_stock' | 'pre_order' | 'not_available' | 'member_only' | 'unknown';
 export type AIStatus = 'verified' | 'corrected' | 'confirmed' | null;
@@ -77,6 +77,8 @@ export interface ScrapedProductWithVoting extends ScrapedProduct {
    * opposite treatment during a refresh.
    */
   unavailableReason?: UnavailableReason;
+  /** Set by stock extraction when it leaves `stockStatus` unknown. */
+  stockUnknownReason?: StockUnknownReason;
 }
 
 export type ExtractionMethod = 'json-ld' | 'schema-microdata' | 'site-specific' | 'generic-css' | 'custom-css' | 'custom-regex' | 'ai' | 'generic' | 'deal-price' | 'member-price' | 'pre-order-price' | 'original-price';

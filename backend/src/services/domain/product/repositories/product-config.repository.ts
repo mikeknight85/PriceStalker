@@ -38,8 +38,8 @@ export const productConfigRepository = {
   },
 
   /** Records why a product is unavailable, without touching failure counters. */
-  setUnavailableReason: async (id: number, reason: string | null): Promise<void> => {
-    await pool.query('UPDATE products SET unavailable_reason = $2 WHERE id = $1', [id, reason]);
+  setUnavailableReason: async (id: number, reason: string | null, executor?: Executor): Promise<void> => {
+    await asExecutor(executor).query('UPDATE products SET unavailable_reason = $2 WHERE id = $1', [id, reason]);
   },
 
   /**

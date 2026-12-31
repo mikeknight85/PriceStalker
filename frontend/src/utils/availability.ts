@@ -1,3 +1,5 @@
+import type { Product } from '../types/api';
+
 /**
  * Human wording for the availability reason codes the backend stores on a
  * product. Mirrors backend/src/types/availability.ts.
@@ -33,7 +35,9 @@ const DEFINITIVE = new Set([
 ]);
 
 export function describeUnavailableReason(reason?: string | null): string | null {
-  if (!reason) return null;
+  // The stock reasons describe a page that *was* read, so they are not a
+  // failure to report here. StockUnknownNotice explains them.
+  if (!reason || isStockUnknownReason(reason)) return null;
   return DESCRIPTIONS[reason] ?? 'The page could not be read';
 }
 
@@ -70,4 +74,39 @@ export function describeMonitoringState(product: {
     } failed`;
   }
   return 'Active';
+}
+
+/** Why a page that was read left the stock status unknown (issue #391). */
+export type StockUnknownReason = 'stock_not_found' | 'stock_unrecognised';
+
+function isStockUnknownReason(reason: string): reason is StockUnknownReason {
+  return reason === 'stock_not_found' || reason === 'stock_unrecognised';
+}
+
+type StockUnknownInput = Partial<
+  Pick<Product, 'stock_status' | 'last_checked' | 'checking_paused' | 'failure_streak' | 'unavailable_reason'>
+>;
+
+/**
+ * Whether to tell the user that a store's stock is unknown, and why.
+ *
+ * Null when the status is known, and also when `unknown` only means there has
+ * been no usable check: never checked, paused, or failing for a reason that is
+ * already shown.
+ *
+ * `unspecified` covers products last checked before the reason was recorded,
+ * and those just added through the price review. The next check fills it in, and
+ * until then neither explanation can be claimed.
+ */
+export function stockUnknownReason(product: StockUnknownInput): StockUnknownReason | 'unspecified' | null {
+  if (product.stock_status && product.stock_status !== 'unknown') return null;
+  if (!product.last_checked || product.checking_paused || (product.failure_streak ?? 0) > 0) return null;
+  if (!product.unavailable_reason) return 'unspecified';
+  return isStockUnknownReason(product.unavailable_reason) ? product.unavailable_reason : null;
+}
+
+/** What to call an unknown status that `stockUnknownReason` does not report. */
+export function describeUncheckedStock(product: StockUnknownInput): string {
+  if (product.checking_paused) return 'Paused';
+  return product.last_checked ? 'Check failed' : 'Not checked yet';
 }

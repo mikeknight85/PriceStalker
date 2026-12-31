@@ -1,7 +1,9 @@
 import React from 'react';
 import { ItemWithListings, StockStatusStats } from '../../../../../types/api';
 import { formatPrice } from '../../../../../utils/format';
-import { isAvailableStatus, formatStatusLabel } from './stockTimelineUtils';
+import { stockUnknownReason } from '../../../../../utils/availability';
+import StockUnknownNotice from '../../../components/StockUnknownNotice';
+import { isAvailableStatus, currentStatusLabel } from './stockTimelineUtils';
 
 interface StockSeriesItem {
   productId: number;
@@ -55,9 +57,13 @@ export const ItemStockMatrix: React.FC<ItemStockMatrixProps> = ({
                     <span style={{ color: 'var(--text)' }}>{store.retailerName}</span>
                   </td>
                   <td>
-                    <span className={`item-store-status-pill ${isStoreIn ? 'in' : 'out'}`}>
-                      {formatStatusLabel(store.stockStatus)}
-                    </span>
+                    {listing && stockUnknownReason(listing) ? (
+                      <StockUnknownNotice product={listing} />
+                    ) : (
+                      <span className={`item-store-status-pill ${isStoreIn ? 'in' : 'out'}`}>
+                        {currentStatusLabel(store.stockStatus, listing)}
+                      </span>
+                    )}
                   </td>
                   <td>
                     <span style={{ fontWeight: 700, color: isLowest ? '#10b981' : 'var(--text)' }}>

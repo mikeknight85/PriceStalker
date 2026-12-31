@@ -111,3 +111,20 @@ export function classifyTransportError(error: unknown): UnavailableReason {
   }
   return 'unknown_scrape_failure';
 }
+
+/**
+ * Why a page that *was* read left the stock status unknown (issue #391).
+ *
+ * Stored in the same `products.unavailable_reason` column as the codes above,
+ * because the two can never both apply: those say the page could not be read,
+ * these need it to have been. They are kept out of `UnavailableReason` so that
+ * nothing can mistake them for a failed scrape and count or notify on one.
+ *
+ * - `stock_not_found`: nothing on the page mentioned stock.
+ * - `stock_unrecognised`: the page stated a status we could not interpret.
+ */
+export type StockUnknownReason = 'stock_not_found' | 'stock_unrecognised';
+
+export function isStockUnknownReason(reason: string | null | undefined): reason is StockUnknownReason {
+  return reason === 'stock_not_found' || reason === 'stock_unrecognised';
+}
