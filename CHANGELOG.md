@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.3.0-beta.2] - 2026-12-31
+
+Two fixes for wrong prices. There is no new migration.
+
 ### Fixed
 
 - **Prices whose cents have their own element were stored 10 or 100 times too
