@@ -9,6 +9,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Logging signal-to-noise, correlation, and Log Viewer UX:**
+  - HTTP `4xx`/`5xx` logs now carry structured error context (`error`, `requestId`,
+    `retailer_domain`, `product_id`, scrubbed `body`, and `stack` on `5xx`) in
+    `details` and append a concise error summary to the message; `5xx` responses
+    are logged at `ERROR`, and expected unauthenticated/disabled OIDC probes are
+    logged at `DEBUG`.
+  - Requests and scrapes now propagate a shared `requestId` via
+    `AsyncLocalStorage`, automatically attached to correlated log entries.
+  - High-volume operational chatter (`Settings Listener` cache clears, unchanged
+    `auto-config` upserts, routine `Axios`/`Remote` fetch successes, `HTML Prep`
+    stats, and intermediate `withRetry` attempts) was demoted to `DEBUG` or skipped
+    when nothing changed, and repeated transient product-availability `WARN` logs
+    are throttled to milestone streaks.
+  - Slow-query `WARN` logs now keep a short query label in `message` while placing
+    the full parameterized SQL and latency in `details`.
+  - Admin -> Logs now separates **System Events** from **Scrape & Extraction**
+    logs (with an **All Logs** view), supports searching inside `details`, a
+    **Problems (Errors & Warnings)** filter, **Related Events** (`requestId`)
+    correlation, in-place domain/product filters, clean Process Flow rendering
+    without raw HTML tags, dedicated SQL display, hiding empty `View` actions,
+    and fixed-layout responsive table wrapping without horizontal overflow.
 - Improved `PriceSelectionModal` clarity: enriched JSON-LD and Schema.org Microdata candidates with human-readable context (variant name, SKU fallback, seller, price type, and availability), updated extraction method labels (`JSON-LD (Schema.org)`, `Microdata (Schema.org)`, `Retailer Rule`, `Pattern Match`, `CSS Selector`), added `pre-order-price` to the summary banner, deduplicated price-only CSS context lines, and removed the redundant filter tab bar.
 - Migrated the remote browser scraper from `puppeteer` + `puppeteer-extra-plugin-stealth` to `patchright-core` + `@ghostery/adblocker-playwright`, defaulted `BROWSER_HEADLESS` to `false` (Xvfb), and stopped sending a spoofed system-default `User-Agent` override when no retailer-specific `user_agent` is configured so Chromium uses its native identity.
 - Added automatic per-session cold-origin warm-up in the browser scraper when a challenge or soft-block wall is encountered.
@@ -21,6 +42,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   that produces them. Traces no longer include it, and the suite runs one worker
   by default. A failed test still keeps its trace, with DOM snapshots, and a
   screenshot of the final state.
+
+- Persistent bot challenges, failed extractions, browser-scraper failures,
+  non-Chromium UA mismatch warnings, and AI failures now log at appropriate
+  severities with `retailer_domain` and `product_url` context.
+
+- Purging logs in Admin -> Logs now deletes only the entries matching every
+  active filter. The search text was ignored, so a purge removed more than the
+  list showed.
+
+- The log scrubber redacts URL credentials that contain an `@` or have no
+  password, such as `http://apikey@proxy`. Part or all of them was logged.
+
+- Request logs no longer store sign-in codes, tokens or keys from query strings.
+  Email addresses, SMTP and ntfy usernames, Telegram chat IDs and ntfy topics are
+  redacted from the logged request body; the field names stay visible.
 
 - Retailers behind a WAF that answers plain HTTP with a bare `HTTP 406 Not
   Acceptable` are now retried through the proxy and the browser scraper (#394).
@@ -35,6 +71,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `webhook_headers` were written verbatim -- six of the ten fields the API
   already refuses to return. A test now fails if a field is added to
   `NOTIFICATION_CREDENTIALS` and not to the scrubber.
+
+- `make dev` no longer runs the every-minute price sweep against the whole
+  catalogue (#392). A local database is frequently a restored production
+  backup, so a development session scraped every due product alongside the
+  developer's live instance -- doubling the request rate a retailer sees from
+  one IP, and burying the URL being debugged in background scrapes. `make
+  dev-env` now writes `DISABLE_PRICE_CHECK_SCHEDULER=true`, which stops only
+  the scheduled sweep: manual adds and rescans, and the other scheduled jobs,
+  are unaffected.
 
 - Products on pages without structured image data get an image again. Six
   gallery and media fallbacks in `CANONICAL_SELECTOR_ARRAYS.generic_image_selectors`

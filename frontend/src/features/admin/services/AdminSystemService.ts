@@ -26,10 +26,29 @@ export const AdminSystemService = {
   executeCommand: (command: string, params?: any) => api.post('/admin/command', { command, params }),
 
   // Logs
-  getLogs: (params: { page?: number; limit?: number; level?: string; context?: string; search?: string }) => 
+  getLogs: (params: {
+    page?: number;
+    limit?: number;
+    level?: string;
+    context?: string;
+    search?: string;
+    requestId?: string;
+    domain?: string;
+    productId?: number;
+    scope?: 'system' | 'scrape' | 'all';
+  }) =>
     api.get<SystemLogsResponse>('/admin/logs', { params }),
   deleteLogs: (ids: number[]) => api.delete('/admin/logs', { data: { ids } }),
-  clearLogs: (level?: string, context?: string) => api.delete('/admin/logs/clear', { params: { level, context } }),
+  clearLogs: (params: {
+    level?: string;
+    context?: string;
+    search?: string;
+    requestId?: string;
+    domain?: string;
+    productId?: number;
+    scope?: 'system' | 'scrape' | 'all';
+  }) =>
+    api.delete('/admin/logs/clear', { params }),
 
   // System API Tokens
   getSystemApiTokens: (options?: RequestOptions) => api.get<SystemApiToken[]>('/admin/system-tokens', options),
