@@ -42,11 +42,12 @@ async function openRetailer(page: Page) {
 async function openDebug(page: Page) {
   await mockApi(page, []);
   await page.goto('/admin/debug');
-  await page.getByText('Enable Config Overrides').click();
+  await page.getByRole('button', { name: 'Fetch Options' }).click();
+  await page.getByLabel(/Fetch differently/).check();
   await expect(engine(page)).toBeVisible();
 }
 
-for (const [screen, open] of [['retailer settings', openRetailer], ['Scraper Workstation', openDebug]] as const) {
+for (const [screen, open] of [['retailer settings', openRetailer], ['Scrape Inspector', openDebug]] as const) {
   test(`offers only the presets each engine can use in the ${screen}`, async ({ page }) => {
     await open(page);
     await uaSelect(page).selectOption('');

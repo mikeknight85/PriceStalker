@@ -31,6 +31,9 @@ vi.mock('../../src/services/ai', () => ({
   tryAIExtraction: tryAIExtractionMock,
 }));
 
+// The inspector's own routes are tested in routes-admin-debug-inspect.test.ts.
+vi.mock('../../src/routes/admin/debug-inspect', () => ({ default: (_req: unknown, _res: unknown, next: () => void) => next() }));
+
 vi.mock('../../src/utils/system/url-safety', () => ({
   assertUrlIsSafe: vi.fn().mockResolvedValue(undefined),
 }));
@@ -118,6 +121,8 @@ describe('Admin Debug Routes (/api/admin/debug)', () => {
       expect(data.debugFileUrl).toBe('/debug_html/test.html');
       // returnHtml is false so html is omitted
       expect(data.html).toBeUndefined();
+      // The MCP tools read this answer. It must not start to carry stored retailer settings.
+      expect(Object.keys(data).sort()).toEqual(['debugFileUrl', 'price', 'url']);
     });
   });
 

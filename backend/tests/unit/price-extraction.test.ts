@@ -89,6 +89,10 @@ describe('extractByRegex Unit Tests', () => {
     expect(matches).toEqual(['45.00']);
   });
 
+  it('should end when a pattern also matches nothing at all', () => {
+    expect(extractByRegex('a 12 b', ['[0-9]*']).filter(Boolean)).toEqual(['12']);
+  });
+
   it('should ignore script contents when combined with denoiseHtmlForRegex', () => {
     const html = `
       <html>

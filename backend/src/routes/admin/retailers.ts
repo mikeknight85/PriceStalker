@@ -64,6 +64,10 @@ router.post('/', asyncHandler(async (req: AuthRequest, res: Response) => {
   res.json(updated);
 }, 'Admin | Upsert Retailer', 'Admin', 'Failed to save retailer'));
 
+router.post('/selectors', asyncHandler(async (req: AuthRequest, res: Response) => {
+  res.json(await retailerService.saveSelectorChanges(req.body ?? {}));
+}, 'Admin | Save Retailer Selectors', 'Admin', 'Failed to save the selectors'));
+
 /**
  * Re-runs AI auto-mapping for an existing retailer against a product URL.
  *

@@ -201,6 +201,8 @@ export function extractByRegex(html: string, patterns: string[]): string[] {
       let match;
       while ((match = regex.exec(html)) !== null) {
         results.push(match[1] || match[0]);
+        // A pattern that can match nothing, like ~\d*~, would stay here forever.
+        if (match[0] === '') regex.lastIndex++;
       }
     } catch (e) {}
   }

@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Scrape Inspector** (#376): **Debug** in the user menu now opens a new page that
+  shows what was read from a product page and why each selector won, matched, was
+  removed or found nothing.
+  - Selectors can be tried on the fetched page without fetching it again.
+  - Saving writes only the lists you changed, and never over a change made in the
+    meantime.
+  - The ID of a tracked product also uses the option it tracks.
+
 - **Switch for the Browser Scraper** (#306): **Admin → System → Network &
   Integration** has an **Enable Browser Scraper** switch and a **Test** button
   that shows whether the service answers. The switch is on after the update, so
@@ -36,6 +44,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     turns itself off and the stores show "Stock unknown" again.
 
 ### Changed
+
+- The Scrape Inspector replaces the Scraper Workstation at `/admin/debug` (#376).
+  The scrape engine and proxies are saved under **Admin → Retailers**, forced AI
+  extraction is tested under **Admin → AI**, and the review dialog opens from
+  **Troubleshoot Price** on a product. The page is now fetched exactly as pasted,
+  including tracking parameters.
 
 - **Docker Swarm: set your own values before the next deploy** (#349).
   `deploy/swarm-stack.yml` no longer contains the settings of one particular
@@ -87,6 +101,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Added automatic per-session cold-origin warm-up in the browser scraper when a challenge or soft-block wall is encountered.
 
 ### Fixed
+
+- Saved debug pages could run the retailer's scripts on PriceStalker's own address,
+  where they could read the sign-in. Their scripts no longer run, and the pages are
+  kept apart from the app (#376).
+- A regex selector that can match nothing, such as `[0-9]*`, no longer makes a price
+  check hang (#376).
 
 - **Errors when adding a product** (#306): the page now shows why it failed and
   what to change, instead of only "Failed to add product". Administrators get a

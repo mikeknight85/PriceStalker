@@ -38,6 +38,7 @@ import { Route as AuthenticatedAdminSystemRouteImport } from './routes/_authenti
 import { Route as AuthenticatedAdminSelectorsRouteImport } from './routes/_authenticated/admin/selectors'
 import { Route as AuthenticatedAdminRetailersRouteImport } from './routes/_authenticated/admin/retailers'
 import { Route as AuthenticatedAdminLogsRouteImport } from './routes/_authenticated/admin/logs'
+import { Route as AuthenticatedAdminInspectRouteImport } from './routes/_authenticated/admin/inspect'
 import { Route as AuthenticatedAdminDebugRouteImport } from './routes/_authenticated/admin/debug'
 import { Route as AuthenticatedAdminAuthRouteImport } from './routes/_authenticated/admin/auth'
 import { Route as AuthenticatedAdminAiRouteImport } from './routes/_authenticated/admin/ai'
@@ -213,6 +214,12 @@ const AuthenticatedAdminLogsRoute = AuthenticatedAdminLogsRouteImport.update({
   path: '/logs',
   getParentRoute: () => AuthenticatedAdminRouteRoute,
 } as any)
+const AuthenticatedAdminInspectRoute =
+  AuthenticatedAdminInspectRouteImport.update({
+    id: '/inspect',
+    path: '/inspect',
+    getParentRoute: () => AuthenticatedAdminRouteRoute,
+  } as any)
 const AuthenticatedAdminDebugRoute = AuthenticatedAdminDebugRouteImport.update({
   id: '/debug',
   path: '/debug',
@@ -318,6 +325,7 @@ export interface FileRoutesByFullPath {
   '/admin/ai': typeof AuthenticatedAdminAiRoute
   '/admin/auth': typeof AuthenticatedAdminAuthRoute
   '/admin/debug': typeof AuthenticatedAdminDebugRoute
+  '/admin/inspect': typeof AuthenticatedAdminInspectRoute
   '/admin/logs': typeof AuthenticatedAdminLogsRoute
   '/admin/retailers': typeof AuthenticatedAdminRetailersRoute
   '/admin/selectors': typeof AuthenticatedAdminSelectorsRoute
@@ -357,6 +365,7 @@ export interface FileRoutesByTo {
   '/admin/ai': typeof AuthenticatedAdminAiRoute
   '/admin/auth': typeof AuthenticatedAdminAuthRoute
   '/admin/debug': typeof AuthenticatedAdminDebugRoute
+  '/admin/inspect': typeof AuthenticatedAdminInspectRoute
   '/admin/logs': typeof AuthenticatedAdminLogsRoute
   '/admin/retailers': typeof AuthenticatedAdminRetailersRoute
   '/admin/selectors': typeof AuthenticatedAdminSelectorsRoute
@@ -404,6 +413,7 @@ export interface FileRoutesById {
   '/_authenticated/admin/ai': typeof AuthenticatedAdminAiRoute
   '/_authenticated/admin/auth': typeof AuthenticatedAdminAuthRoute
   '/_authenticated/admin/debug': typeof AuthenticatedAdminDebugRoute
+  '/_authenticated/admin/inspect': typeof AuthenticatedAdminInspectRoute
   '/_authenticated/admin/logs': typeof AuthenticatedAdminLogsRoute
   '/_authenticated/admin/retailers': typeof AuthenticatedAdminRetailersRoute
   '/_authenticated/admin/selectors': typeof AuthenticatedAdminSelectorsRoute
@@ -450,6 +460,7 @@ export interface FileRouteTypes {
     | '/admin/ai'
     | '/admin/auth'
     | '/admin/debug'
+    | '/admin/inspect'
     | '/admin/logs'
     | '/admin/retailers'
     | '/admin/selectors'
@@ -489,6 +500,7 @@ export interface FileRouteTypes {
     | '/admin/ai'
     | '/admin/auth'
     | '/admin/debug'
+    | '/admin/inspect'
     | '/admin/logs'
     | '/admin/retailers'
     | '/admin/selectors'
@@ -535,6 +547,7 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/ai'
     | '/_authenticated/admin/auth'
     | '/_authenticated/admin/debug'
+    | '/_authenticated/admin/inspect'
     | '/_authenticated/admin/logs'
     | '/_authenticated/admin/retailers'
     | '/_authenticated/admin/selectors'
@@ -774,6 +787,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAdminLogsRouteImport
       parentRoute: typeof AuthenticatedAdminRouteRoute
     }
+    '/_authenticated/admin/inspect': {
+      id: '/_authenticated/admin/inspect'
+      path: '/inspect'
+      fullPath: '/admin/inspect'
+      preLoaderRoute: typeof AuthenticatedAdminInspectRouteImport
+      parentRoute: typeof AuthenticatedAdminRouteRoute
+    }
     '/_authenticated/admin/debug': {
       id: '/_authenticated/admin/debug'
       path: '/debug'
@@ -887,6 +907,7 @@ interface AuthenticatedAdminRouteRouteChildren {
   AuthenticatedAdminAiRoute: typeof AuthenticatedAdminAiRoute
   AuthenticatedAdminAuthRoute: typeof AuthenticatedAdminAuthRoute
   AuthenticatedAdminDebugRoute: typeof AuthenticatedAdminDebugRoute
+  AuthenticatedAdminInspectRoute: typeof AuthenticatedAdminInspectRoute
   AuthenticatedAdminLogsRoute: typeof AuthenticatedAdminLogsRoute
   AuthenticatedAdminRetailersRoute: typeof AuthenticatedAdminRetailersRoute
   AuthenticatedAdminSelectorsRoute: typeof AuthenticatedAdminSelectorsRoute
@@ -902,6 +923,7 @@ const AuthenticatedAdminRouteRouteChildren: AuthenticatedAdminRouteRouteChildren
     AuthenticatedAdminAiRoute: AuthenticatedAdminAiRoute,
     AuthenticatedAdminAuthRoute: AuthenticatedAdminAuthRoute,
     AuthenticatedAdminDebugRoute: AuthenticatedAdminDebugRoute,
+    AuthenticatedAdminInspectRoute: AuthenticatedAdminInspectRoute,
     AuthenticatedAdminLogsRoute: AuthenticatedAdminLogsRoute,
     AuthenticatedAdminRetailersRoute: AuthenticatedAdminRetailersRoute,
     AuthenticatedAdminSelectorsRoute: AuthenticatedAdminSelectorsRoute,
