@@ -17,7 +17,7 @@ For standard HTML, Shopify JSON, or Schema.org sites, leave **Scrape Engine** on
 
 ## Quick Setup
 
-1. **Start the scraper profile** (or deploy it in Swarm via `deploy/swarm-stack.yml`):
+1. **Start the scraper profile** (the [Swarm stack](swarm.md) already includes it):
    ```bash
    docker compose --profile scraper up -d
    ```
@@ -114,7 +114,7 @@ The `scraper` service (`scraper/`) is built around `patchright-core` and `@ghost
 
 ## Memory & Tuning
 
-Set these `SCRAPER_`-prefixed variables in your `.env` (Compose/Swarm map them into the container):
+Set these `SCRAPER_`-prefixed variables in your `.env`, or in `deploy/.env` for [Swarm](swarm.md) (both map them into the container):
 
 | Host `.env` Variable | Container Variable | Default | Notes |
 |---|---|---|---|
