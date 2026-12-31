@@ -9,10 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Improved `PriceSelectionModal` clarity: enriched JSON-LD and Schema.org Microdata candidates with human-readable context (variant name, SKU fallback, seller, price type, and availability), updated extraction method labels (`JSON-LD (Schema.org)`, `Microdata (Schema.org)`, `Retailer Rule`, `Pattern Match`, `CSS Selector`), added `pre-order-price` to the summary banner, deduplicated price-only CSS context lines, and removed the redundant filter tab bar.
 - Migrated the remote browser scraper from `puppeteer` + `puppeteer-extra-plugin-stealth` to `patchright-core` + `@ghostery/adblocker-playwright`, defaulted `BROWSER_HEADLESS` to `false` (Xvfb), and stopped sending a spoofed system-default `User-Agent` override when no retailer-specific `user_agent` is configured so Chromium uses its native identity.
 - Added automatic per-session cold-origin warm-up in the browser scraper when a challenge or soft-block wall is encountered.
 
 ### Fixed
+
+- Retailers behind a WAF that answers plain HTTP with a bare `HTTP 406 Not
+  Acceptable` are now retried through the proxy and the browser scraper (#394).
+  Only `403` and `429` escalated as a bot challenge, so a `406` surfaced as
+  `unknown_scrape_failure`: no proxy retry, no browser fallback, and nothing
+  learned, so every later scrape repeated the same dead request.
 
 - The log scrubber now redacts every notification credential, not just the ones
   whose field name happens to contain `password`, `token` or `secret`. It
