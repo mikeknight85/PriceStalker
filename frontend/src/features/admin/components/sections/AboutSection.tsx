@@ -227,6 +227,7 @@ const AboutSection: React.FC = () => {
 
   const scraperPoolSummary = useMemo(() => {
     if (!scraper?.configured) return 'Not configured';
+    if (scraper.enabled === false) return 'Switched off';
     if (!scraper.reachable) return scraper.error || 'Unreachable';
     const parts: string[] = [];
     if (scraper.chromiumVersion) parts.push(scraper.chromiumVersion);
@@ -242,6 +243,8 @@ const AboutSection: React.FC = () => {
       `- **Scraper:** ${
         !scraper?.configured
           ? 'Not configured'
+          : scraper.enabled === false
+          ? 'Switched off'
           : scraper.reachable
             ? `${scraper.version ? `v${scraper.version}` : 'Connected (legacy)'}${scraper.channel ? ` (${scraper.channel})` : ''}${scraper.chromiumVersion ? ` - ${scraper.chromiumVersion}` : ''}`
             : `Unreachable (${scraper.error || 'error'})`
@@ -271,7 +274,7 @@ const AboutSection: React.FC = () => {
       ? `v${backend.version}`
       : 'Unavailable';
 
-  const scraperVersionDisplay = !scraper?.configured
+  const scraperVersionDisplay = !scraper?.configured || scraper.enabled === false
     ? '—'
     : !scraper.reachable
       ? 'Unavailable'
@@ -396,12 +399,14 @@ const AboutSection: React.FC = () => {
             statusText={
               !scraper?.configured
                 ? 'Not configured'
+                : scraper.enabled === false
+                ? 'Switched off'
                 : scraper.reachable
                   ? 'Connected'
                   : scraper.error || 'Unreachable'
             }
             statusTone={
-              !scraper?.configured
+              !scraper?.configured || scraper.enabled === false
                 ? 'muted'
                 : scraper.reachable
                   ? 'ok'

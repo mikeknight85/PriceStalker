@@ -75,7 +75,7 @@ automatically at startup by `backend/src/app/migrateOnBoot.ts`. There is no
 manual "run the migrations" step in production.
 
 - Number the next migration in sequence. Give it `up` and `down`. `main` ends at
-  `043`, so the next free number is `044`. `036` is a gap; `040` is
+  `044`, so the next free number is `045`. `036` is a gap; `040` is
   reserved by an open pull request (#364). Check the directory and the open PRs,
   which may already claim a number.
 - **Make it idempotent.** It may run against a fresh database, a database
@@ -234,6 +234,13 @@ get past bot detection, not only to render JavaScript:
 - **Stock only.** Where HTTP shows a price but no stock, one extra browser run may
   read the stock and nothing else (`browser_stock_mode`), at most every 6 hours
   per listing unless the user refreshes.
+- **JavaScript pages.** When a product is added from a retailer without a
+  configuration, and HTTP returns a page with no price that looks
+  client-rendered, the browser opens it once. It saves `use_browser_scraper`
+  only if it found a price on that product's page.
+- **Master switch.** `browser_scraper_enabled` turns all browser use off. Get the
+  scraper's address from `settingsCache.getRemoteScraperUrl()`, which respects
+  it, never from the `remote_scraper_url` key.
 - **Challenge pages.** They are detected and can trigger the escalation above. The
   browser waits for a challenge to clear by itself, with more synthetic input
   between waits; may visit the retailer's home page first to obtain session

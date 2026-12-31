@@ -11,7 +11,7 @@ Enable the browser scraper when a retailer:
 - Blocks plain HTTP requests with bot-challenge interstitials (Cloudflare Turnstile, Imperva/Incapsula, Kasada, Akamai).
 - Requires full browser TLS/HTTP2 and header parity.
 
-For standard HTML, Shopify JSON, or Schema.org sites, leave **Use Browser Scraper** off — plain HTTP completes in ~1–2s with minimal RAM.
+For standard HTML, Shopify JSON, or Schema.org sites, leave **Scrape Engine** on **Standard HTTP (Auto)** — plain HTTP completes in ~1–2s with minimal RAM.
 
 ---
 
@@ -22,10 +22,52 @@ For standard HTML, Shopify JSON, or Schema.org sites, leave **Use Browser Scrape
    docker compose --profile scraper up -d
    ```
 2. **Point the backend at it** in **Admin → System → Network & Integration**:
+   - Leave **Enable Browser Scraper** (`browser_scraper_enabled`) on.
    - Set **Browser Scraper URL** (`remote_scraper_url`) to `http://scraper:5100/scrape` (for Docker Compose/Swarm on the same network).
+   - Click **Test**. It shows **Connected** or **Unreachable** with the reason, for the URL in the field, before you save it.
 3. **Enable per retailer** in **Admin → Retailers**:
-   - Toggle **Use Browser Scraper** (`use_browser_scraper`) for domains that need it.
-   - Note: For unconfigured domains, PriceStalker can also auto-escalate from HTTP to the browser scraper when it encounters a challenge and a **Browser Scraper URL** is configured.
+   - Set **Scrape Engine** to **Browser Scraper (Chromium)** (`use_browser_scraper`) for domains that need it. This applies to all products of that shop.
+   - New retailers can get this setting by themselves, see [Adding a product from a new shop](#adding-a-product-from-a-new-shop).
+
+---
+
+## Adding a Product from a New Shop
+
+For a retailer PriceStalker does not know yet, it can use the browser by itself:
+
+- **The shop blocks plain HTTP:** the browser is tried after the other ways to
+  fetch the page.
+- **The page has no price and looks like a JavaScript app:** the browser opens it
+  once. The retailer is set to **Browser Scraper (Chromium)** only if a price is
+  found on that product's page. A cookie notice, a bot check or the home page
+  does not count.
+
+A retailer that is already in **Admin → Retailers** is not changed, because the
+setting affects all of its products. The error names the setting to change, and
+administrators get a link to that retailer.
+
+A product that is sold out, or not sold in the server's region, often shows no
+price in the browser either and cannot be added this way.
+
+**Disable Auto Retailer Updates** (**Admin → System**) also turns off the attempt
+for pages without a price.
+
+---
+
+## Switching It Off
+
+**Enable Browser Scraper** (**Admin → System → Network & Integration**) turns the
+browser off for the whole system and keeps the URL. While it is off:
+
+- Nothing calls the scraper service, including **Stock from Browser** and the
+  attempt after a block.
+- Retailers set to **Browser Scraper (Chromium)** are read over plain HTTP. If
+  that finds no price, the last price and stock stay and the product says that the
+  Browser Scraper is switched off. **Admin → Retailers** marks these retailers.
+- A stock status that came from **Stock from Browser** goes back to "Stock
+  unknown" at the next check.
+- Re-mapping a retailer that is set to the browser is refused, because plain HTTP
+  would teach it the wrong rules.
 
 ---
 
@@ -89,7 +131,7 @@ See [Environment Variables](../developer/ENVIRONMENT_VARIABLES.md#browser-scrape
 
 ## Troubleshooting
 
-- **Check service health:** `GET /health` on port `5100` inside the Docker network (or `docker compose logs -f scraper`).
+- **Check service health:** **Test** in **Admin → System → Network & Integration**, `GET /health` on port `5100` inside the Docker network (or `docker compose logs -f scraper`).
 - **503 "All browser instances at capacity":** All `MAX_BROWSERS` slots are busy; either raise `SCRAPER_MAX_BROWSERS` (if RAM allows) or stagger product check intervals.
 - **Retailer fails instead of falling back to HTTP:** Intentional — a retailer with `use_browser_scraper=true` fails rather than quietly falling back to HTTP, so a blocked HTTP response is never mistaken for an out-of-stock or missing price.
 - **Deeper pipeline details:** See [Scraper Lifecycle Guide](../developer/SCRAPER_LIFECYCLE.md).

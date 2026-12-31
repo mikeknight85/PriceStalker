@@ -53,6 +53,7 @@ vi.mock('../../src/utils/cache', () => ({
     getRemoteScraperProxy: vi.fn().mockResolvedValue('http://proxy.com:8888'),
     get: vi.fn().mockResolvedValue('45000'),
     getDefaultUserAgent: vi.fn().mockResolvedValue('Mozilla/5.0 Mock UA'),
+    isBrowserScraperOff: vi.fn().mockResolvedValue(false),
     getRemoteScraperUrl: vi.fn().mockResolvedValue('http://scraper:5100'),
     getDefaultReferrer: vi.fn().mockResolvedValue(null),
     getGenericChallengePhrases: vi.fn().mockResolvedValue(['pardon our interruption', 'security check']),

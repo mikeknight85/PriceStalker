@@ -48,10 +48,31 @@ export type ScrapeFailureReason =
   | 'site_maintenance'
   | 'auto_map_rejected'
   | 'browser_scraper_failed'
+  | 'browser_scraper_disabled'
   | 'no_variants_found'
   | 'variant_not_found'
   | 'variant_choice_needed'
   | 'no_price_found';
+
+/**
+ * What came of asking the browser for a page that HTTP returned without a price
+ * and that looks like it needs JavaScript (issue #306). Only set while adding.
+ */
+export type BrowserRenderOutcome =
+  /** It showed the price. */
+  | 'found'
+  /** Not asked, because the master switch is off, there is no URL, ... */
+  | 'switched_off'
+  | 'no_url'
+  /** ... an admin stopped retailers from being updated automatically, ... */
+  | 'updates_disabled'
+  /** ... or the retailer is set up already, and the flag is for all its products. */
+  | 'configured_retailer'
+  /** Asked, without success. */
+  | 'failed'
+  | 'blocked'
+  | 'no_price'
+  | 'other_page';
 
 export type ReviewReason = 'no_consensus' | 'ai_correction' | 'oos_guardrail' | 'manual_rescan' | 'first_scan' | 'missing_currency' | 'multiple_options';
 
@@ -74,6 +95,7 @@ export interface ScrapedProductWithVoting extends ScrapedProduct {
     use_proxy_http?: boolean;
     use_proxy_browser?: boolean;
   };
+  browserRender?: BrowserRenderOutcome;
   /** Set only when the scrape produced no usable price. */
   failureReason?: ScrapeFailureReason;
   /** Free-text detail for the reason, e.g. which challenge was detected. */

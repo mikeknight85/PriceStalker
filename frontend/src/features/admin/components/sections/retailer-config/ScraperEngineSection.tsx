@@ -1,8 +1,10 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
 import { RetailerConfig } from '../../../../../types/api';
 import ToggleSwitch from '../../../../../components/ToggleSwitch';
 import { UserAgentPresetSelect } from '../../index';
+import { browserScraperState, describeUnusableBrowser } from '../../../browserScraperState';
 import { adminSystemSettingsQuery } from '../../../../../api/queries';
 
 interface ScraperEngineSectionProps {
@@ -37,14 +39,22 @@ export default function ScraperEngineSection({ draftConfig, onUpdateConfig }: Sc
     currentMode = 'system';
   }
 
+  const browserWarning = describeUnusableBrowser(browserScraperState(systemSettings), draftConfig);
+
   return (
     <div className="scraper-engine-section">
+      {browserWarning && (
+        <div className="alert alert-warning" role="note">
+          {browserWarning}{' '}
+          <Link to="/admin/system" style={{ color: 'inherit', textDecoration: 'underline' }}>Open System settings</Link>
+        </div>
+      )}
       <div className="form-grid" style={{ background: 'var(--surface)', padding: '1rem', borderRadius: '0.5rem', border: '1px solid var(--border)', marginBottom: '1.5rem' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', gap: '1rem', alignItems: 'center', flexWrap: 'wrap' }}>
           <div>
             <span style={{ fontWeight: 600, fontSize: '0.875rem' }}>Scrape Engine</span>
             <small style={{ display: 'block', color: 'var(--text-muted)', fontSize: '0.75rem', marginTop: '0.125rem' }}>
-              Standard HTTP starts with Axios and automatically escalates to browser-impersonating HTTP (Impit) on bot challenges; Impersonated HTTP skips Axios; Browser Scraper uses remote Chromium for JS-heavy sites.
+              Standard HTTP starts with Axios and automatically escalates to browser-impersonating HTTP (Impit) on bot challenges; Impersonated HTTP skips Axios; Browser Scraper opens every page of this retailer in a real browser, for shops that need JavaScript or block simple requests.
             </small>
           </div>
           <select

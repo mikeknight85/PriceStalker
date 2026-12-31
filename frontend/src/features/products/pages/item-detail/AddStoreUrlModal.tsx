@@ -1,4 +1,7 @@
 import React, { useState } from 'react';
+import { useNavigate } from '@tanstack/react-router';
+import { apiErrorAdminLink } from '../../../../api/adminLink';
+import { apiErrorMessage } from '../../../../api/error';
 import { ProductService } from '../../services/ProductService';
 import PriceSelectionModal from '../../components/PriceSelectionModal';
 import { PriceReviewResponse } from '../../../../types/api';
@@ -24,6 +27,7 @@ export const AddStoreUrlModal: React.FC<AddStoreUrlModalProps> = ({
   onSuccess,
 }) => {
   const { showToast } = useToast();
+  const navigate = useNavigate();
   const { user } = useAuth();
   const [url, setUrl] = useState('');
   const [variantSelection, setVariantSelection] = useState<VariantSelectionValue>({
@@ -60,8 +64,14 @@ export const AddStoreUrlModal: React.FC<AddStoreUrlModalProps> = ({
       setVariantSelection({ variant_options: null, variant_id: null, variant_label: null });
       onSuccess();
       onClose();
-    } catch (err: any) {
-      showToast(err?.response?.data?.error || err?.message || 'Failed to add store URL', 'error');
+    } catch (err) {
+      const adminLink = apiErrorAdminLink(err);
+      showToast(
+        apiErrorMessage(err, 'Failed to add store URL'),
+        'error',
+        undefined,
+        adminLink ? { label: adminLink.label, onClick: () => void navigate({ to: adminLink.to, search: adminLink.search }) } : undefined
+      );
     } finally {
       setIsSubmitting(false);
     }

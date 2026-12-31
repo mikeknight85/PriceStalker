@@ -98,7 +98,8 @@ export function useDashboardState() {
       } else {
         showToast('Failed to add product', 'error', err instanceof Error ? err.message : undefined);
       }
-      return false;
+      // The form shows the reason, and what to do about it, next to the URL.
+      throw err;
     }
   };
 

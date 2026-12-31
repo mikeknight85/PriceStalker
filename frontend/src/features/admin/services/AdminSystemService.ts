@@ -23,6 +23,7 @@ export const AdminSystemService = {
   testCanonicalRule: (url: string, rules?: UrlCanonicalRule[]) =>
     api.post<TestCanonicalRuleResponse>('/admin/settings/test-canonical-rule', { url, rules }),
   testSearXNG: (url: string, engines?: string) => api.post<{ success: boolean; message: string; error?: string }>('/admin/command', { command: 'test-searxng', params: { url, engines } }),
+  testBrowserScraper: (url: string) => api.post<{ success: boolean; message?: string; error?: string }>('/admin/command', { command: 'test-browser-scraper', params: { url } }),
   executeCommand: (command: string, params?: any) => api.post('/admin/command', { command, params }),
 
   // Logs

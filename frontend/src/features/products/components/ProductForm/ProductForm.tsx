@@ -21,6 +21,7 @@ interface ProductFormProps {
 import { REFRESH_INTERVALS } from '../../constants';
 import Icon from '../../../../components/Icon';
 import { isApiError } from '../../../../api/error';
+import { apiErrorAdminLink } from '../../../../api/adminLink';
 import { discoveryStatusQuery, productDefaultsQuery } from '../../../../api/queries';
 import { snapToOfferedInterval } from '../../../../utils/refreshInterval';
 
@@ -173,7 +174,20 @@ const ProductForm: React.FC<ProductFormProps> = ({ onSubmit, availableTags }) =>
         } else if (status === 403) {
           setError('Access Denied: The retailer is blocking our scraper. Try enabling the Browser Scraper or a Proxy for this retailer under Admin -> Retailers.');
         } else if (status === 400) {
-          setError(serverError || 'Scraping Failed: We could not find a price on this page. Check your selectors in Retailer Settings.');
+          const adminLink = apiErrorAdminLink(err);
+          setError(
+            <span>
+              {serverError || 'Scraping Failed: We could not find a price on this page. Check your selectors in Retailer Settings.'}
+              {adminLink && (
+                <>
+                  {' '}
+                  <Link to={adminLink.to} search={adminLink.search} style={{ color: 'inherit', textDecoration: 'underline' }}>
+                    {adminLink.label}
+                  </Link>
+                </>
+              )}
+            </span>
+          );
         } else if (status === 500) {
           setError('Server Error: Something went wrong on the backend. Please check the logs.');
         } else {

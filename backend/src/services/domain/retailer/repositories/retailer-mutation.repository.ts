@@ -229,6 +229,11 @@ export const retailerMutationRepository = {
     return result.rows[0];
   },
 
+  /** Records that an admin saved this retailer, so it is no longer the scraper's own creation. */
+  markAdminManaged: async (domain: string): Promise<void> => {
+    await pool.query(`UPDATE retailer_configs SET admin_managed = true WHERE domain = $1`, [domain.toLowerCase()]);
+  },
+
   /**
    * Resets the re_auto_map flag to false after an auto-mapping attempt
    * finishes or fails, preventing infinite auto-mapping loops (issue #265).

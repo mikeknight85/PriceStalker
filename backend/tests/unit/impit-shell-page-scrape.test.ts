@@ -189,6 +189,18 @@ describe('a retailer without a config that blocks Axios but not impit', () => {
     });
   });
 
+  it.each([
+    ['has no price either', '<html><head><title>Kettle</title></head><body><h1>Kettle</h1></body></html>'],
+    ['is the home page', STRUCTURED.replace('<title>', '<link rel="canonical" href="https://shop.example/"><title>')],
+  ])('learns nothing when the browser page %s', async (_what, html) => {
+    impitReturns(SHELL);
+    browserReturns(html);
+    const result = await scrape();
+    expect(result.price).toBeNull();
+    expect(result.learnedFlags).toEqual({});
+    expect(state.upsert).not.toHaveBeenCalled();
+  });
+
   it('learns impit from a page with a structured price, without calling the browser', async () => {
     impitReturns(STRUCTURED);
 

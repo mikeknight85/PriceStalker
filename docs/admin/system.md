@@ -6,13 +6,17 @@ The **System** tab in the Admin Panel provides the core configurations for netwo
 
 ## 1. Network & Integration
 * **Proxy URL/Port (`scraper_proxy`)**: Specify the HTTP/HTTPS proxy address used to route outgoing PDP requests (e.g. `http://user:pass@proxyhost:port`).
+* **Enable Browser Scraper (`browser_scraper_enabled`)**: Turns the Browser Scraper
+  off for the whole system and keeps its URL. On by default. See
+  [Switching It Off](browser_scraper.md#switching-it-off) for what changes.
 * **Browser Scraper URL (`remote_scraper_url`)**: Sets the address of your
   containerized stealth Patchright scraping service (`scraper`, e.g.
   `http://scraper:5100/scrape`, running headful under Xvfb by default). Retailers
   set to **Browser Scraper (Chromium)** are fetched through it. The stored setting key keeps its original
   name so existing configurations are unaffected. The scraper service also
   exposes `GET /health` on port `5100` (e.g. `http://scraper:5100/health`) for
-  container health checks and browser pool status.
+  container health checks and browser pool status. **Test** calls it for the URL
+  in the field and shows **Connected** or **Unreachable** with the reason.
 
 ---
 
@@ -54,4 +58,4 @@ Adjusts how the remote Patchright browser behaves when resolving anti-bot protec
 ## 6. Maintenance
 * **Refresh Database Cache**: Forces the backend to immediately invalidate its 30-minute `SettingsCache` and reload all system settings, selectors, and retailer configs from PostgreSQL without restarting the server.
 * **Database Maintenance**: PriceStalker stores all configurations, historical prices, and credentials in PostgreSQL. To perform manual backups, review migrations, or look up schema layouts, see the database guide: [DATABASE.md](../developer/DATABASE.md).
-* **About & Diagnostics (`Admin → About`)**: Displays running versions, release channels, commit SHAs, and build dates for Frontend, Backend, and Scraper (when `remote_scraper_url` is configured, via its `/version` endpoint), along with PostgreSQL/migration metadata, non-secret integration flags, and a **Copy Diagnostic Summary** button for bug reports.
+* **About & Diagnostics (`Admin → About`)**: Displays running versions, release channels, commit SHAs, and build dates for Frontend, Backend, and Scraper (when `remote_scraper_url` is configured and the Browser Scraper is switched on, via its `/version` endpoint), along with PostgreSQL/migration metadata, non-secret integration flags, and a **Copy Diagnostic Summary** button for bug reports.

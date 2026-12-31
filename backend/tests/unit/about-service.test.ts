@@ -68,6 +68,7 @@ describe('AboutService', () => {
     expect(result.database.latestMigration).toBe('033_coming_soon_is_not_out_of_stock');
     expect(result.scraper).toEqual({
       configured: true,
+      enabled: true,
       reachable: true,
       version: '2.2.0-beta+abc1234',
       channel: 'beta',
@@ -115,6 +116,23 @@ describe('AboutService', () => {
     expect(result.scraper.configured).toBe(true);
     expect(result.scraper.reachable).toBe(false);
     expect(result.scraper.error).toBe('connection refused');
+  });
+
+  it('finds the service behind the documented /scrape URL', async () => {
+    vi.mocked(systemSettingsRepository.getAll).mockResolvedValue({ remote_scraper_url: 'http://scraper:5100/scrape' });
+    const getSpy = vi.spyOn(axios, 'get').mockResolvedValue({ data: {} });
+    await aboutService.getAboutInfo();
+    expect(getSpy).toHaveBeenCalledWith('http://scraper:5100/version', { timeout: 2500 });
+  });
+
+  it('does not contact a scraper that is switched off', async () => {
+    vi.mocked(systemSettingsRepository.getAll).mockResolvedValue({
+      remote_scraper_url: 'http://scraper:5100', browser_scraper_enabled: 'false',
+    });
+    const getSpy = vi.spyOn(axios, 'get');
+    const { scraper } = await aboutService.getAboutInfo();
+    expect(scraper).toMatchObject({ configured: true, enabled: false, reachable: false, error: null });
+    expect(getSpy).not.toHaveBeenCalled();
   });
 
   it('reports scraper as unconfigured when remote_scraper_url is blank', async () => {

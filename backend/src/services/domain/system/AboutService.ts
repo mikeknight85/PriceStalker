@@ -8,6 +8,7 @@ import {
 import { isSystemMailerConfigured } from '../../../utils/system/mailer';
 import { systemSettingsRepository } from './repositories/system-settings.repository';
 import { aboutRepository } from './repositories/about.repository';
+import { browserScraperBaseUrl, describeScraperConnectionError } from './browser-scraper-probe';
 
 export interface ScraperVersionPayload {
   status?: string;
@@ -43,6 +44,8 @@ export interface AdminAboutInfo {
   };
   scraper: {
     configured: boolean;
+    /** False when the master switch is off. The service is then not contacted at all. */
+    enabled: boolean;
     reachable: boolean;
     version: string | null;
     channel: string | null;
@@ -77,20 +80,6 @@ const PROVIDER_CREDENTIAL_CHECKERS: Record<string, (s: Record<string, string>) =
   vertex: (s) => Boolean(s.vertex_api_key || s.vertex_project_id),
 };
 
-function sanitizeScraperError(err: unknown): string {
-  if (axios.isAxiosError(err)) {
-    if (err.response?.status) {
-      return `HTTP ${err.response.status}`;
-    }
-    const code = err.code || '';
-    if (code === 'ECONNREFUSED') return 'connection refused';
-    if (code === 'ECONNABORTED' || code === 'ETIMEDOUT') return 'request timed out';
-    if (code === 'ENOTFOUND' || code === 'EAI_AGAIN') return 'host unreachable';
-    if (code === 'ECONNRESET') return 'connection reset';
-  }
-  return 'unreachable';
-}
-
 /**
  * Aggregates runtime, build, database, scraper, and integration status
  * for the Admin -> About diagnostics view.
@@ -106,7 +95,7 @@ export class AboutService {
     ]);
 
     const remoteScraperUrl = settings.remote_scraper_url?.trim() || '';
-    const scraper = await this.probeScraper(remoteScraperUrl);
+    const scraper = await this.probeScraper(remoteScraperUrl, settings.browser_scraper_enabled !== 'false');
 
     const aiProvider = settings.ai_provider?.trim() || null;
     const aiModel = aiProvider ? settings[`${aiProvider}_model`]?.trim() || null : null;
@@ -149,10 +138,11 @@ export class AboutService {
     };
   }
 
-  private async probeScraper(remoteScraperUrl: string): Promise<AdminAboutInfo['scraper']> {
-    if (!remoteScraperUrl) {
+  private async probeScraper(remoteScraperUrl: string, enabled: boolean): Promise<AdminAboutInfo['scraper']> {
+    if (!remoteScraperUrl || !enabled) {
       return {
-        configured: false,
+        configured: Boolean(remoteScraperUrl),
+        enabled,
         reachable: false,
         version: null,
         channel: null,
@@ -165,7 +155,7 @@ export class AboutService {
       };
     }
 
-    const baseUrl = remoteScraperUrl.replace(/\/+$/, '');
+    const baseUrl = browserScraperBaseUrl(remoteScraperUrl);
     try {
       let response;
       try {
@@ -196,6 +186,7 @@ export class AboutService {
 
       return {
         configured: true,
+        enabled,
         reachable: true,
         version: typeof data.version === 'string' ? data.version : null,
         channel: typeof data.channel === 'string' ? data.channel : null,
@@ -209,6 +200,7 @@ export class AboutService {
     } catch (err) {
       return {
         configured: true,
+        enabled,
         reachable: false,
         version: null,
         channel: null,
@@ -217,7 +209,7 @@ export class AboutService {
         nodeVersion: null,
         chromiumVersion: null,
         pool: null,
-        error: sanitizeScraperError(err),
+        error: describeScraperConnectionError(err),
       };
     }
   }
