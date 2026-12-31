@@ -14,7 +14,46 @@ import { userRepository } from '../../models';
 const router = Router();
 
 // ---------------------------------------------------------------------------
+// GET /api/auth/oidc/config/public
+// The login page calls this unauthenticated to decide what to render.
+//
+// Registered *before* the feature-flag gate below, so it answers 200 whether
+// or not SSO is enabled (issue #378). It is capability discovery, not an SSO
+// operation: "is SSO available" has an answer in both cases, and 404 is not it.
+// Behind the gate, every unauthenticated visit to /login and /register logged
+// `WARN HTTP GET /api/auth/oidc/config/public 404` and printed a console error
+// in the browser -- permanent noise in the Admin Event Log for the default
+// configuration, which buries the warnings that matter.
+//
+// This now matches its two siblings in `routes/auth/index.ts`,
+// /registration-status and /password-reset-status, which both answer
+// 200 { enabled: false } when switched off.
+// ---------------------------------------------------------------------------
+
+router.get('/config/public', async (_req: Request, res: Response) => {
+  try {
+    // The *effective* state, not the stored one. SSO needs both ENABLE_SSO and
+    // the Admin toggle (see CLAUDE.md), so with the environment flag unset the
+    // stored config may well say `oidc_enabled: true` and `policy: 'oidc'`
+    // while no OIDC route can actually run -- /start and /callback still 404
+    // below. Reporting the stored value here would render a provider button
+    // that 404s on click, which is worse than the log noise this fixes.
+    if (!isSsoEnabled()) {
+      res.json({ policy: 'local', oidc_enabled: false, oidc_provider_name: null });
+      return;
+    }
+    res.json(await authConfigRepository.getPublicView());
+  } catch (error) {
+    logger.error('Auth | OIDC | Failed to fetch public auth config', 'Auth', error);
+    res.status(500).json({ error: 'Failed to fetch auth config' });
+  }
+});
+
+// ---------------------------------------------------------------------------
 // Feature flag gate
+//
+// Everything below is an SSO *operation* and stays 404 when SSO is off, so a
+// disabled install exposes no flow-start or callback surface at all.
 // ---------------------------------------------------------------------------
 
 router.use((_req: Request, res: Response, next) => {
@@ -23,20 +62,6 @@ router.use((_req: Request, res: Response, next) => {
     return;
   }
   next();
-});
-
-// ---------------------------------------------------------------------------
-// GET /api/auth/oidc/config/public
-// The login page calls this unauthenticated to decide what to render.
-// ---------------------------------------------------------------------------
-
-router.get('/config/public', async (_req: Request, res: Response) => {
-  try {
-    res.json(await authConfigRepository.getPublicView());
-  } catch (error) {
-    logger.error('Auth | OIDC | Failed to fetch public auth config', 'Auth', error);
-    res.status(500).json({ error: 'Failed to fetch auth config' });
-  }
 });
 
 // ---------------------------------------------------------------------------

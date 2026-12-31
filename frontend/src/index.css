@@ -141,7 +141,7 @@ input, button, select, textarea {
   color: var(--text);
 }
 
-.form-group input,
+.form-group input:not([type="checkbox"]):not([type="radio"]),
 .form-group select,
 .form-group textarea,
 .form-control {
@@ -161,7 +161,7 @@ input, button, select, textarea {
   color-scheme: inherit;
 }
 
-.form-group input:focus,
+.form-group input:not([type="checkbox"]):not([type="radio"]):focus,
 .form-group select:focus,
 .form-group textarea:focus,
 .form-control:focus {

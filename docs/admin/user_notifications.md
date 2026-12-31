@@ -61,10 +61,16 @@ Each alert is sent with a title naming the event and an Apprise `type` that lets
 
 ### Email (SMTP)
 1. In **Settings → Notifications**, enable **Email Notifications**.
-2. Enter your **SMTP Server Host** (e.g. `smtp.example.com`), **Port** (e.g. `587` or `465`), and SMTP username/password if authentication is required.
-3. Set your **From Address** and recipient **To Address**.
-4. Optionally customize the Subject and Body message templates, or leave them blank to use the built-in event-aware email layout.
-5. Click **Test Email** to verify delivery.
+2. Enter your **SMTP Server Host** (e.g. `smtp.example.com`), **Port** (e.g. `587` or `465`), and optional **SMTP Username** / **Password** (`smtp_pass` is write-only like other credentials).
+3. Configure **TLS Mode** (defaults to **Auto** — implicit TLS on port `465`, opportunistic STARTTLS otherwise) and **Verify TLS Certificate** (defaults to off for compatibility with self-signed or internal mail relays).
+4. Set your **From Address** and recipient **To Address**.
+5. Choose which **Email Event Filters** should trigger emails:
+   * **Price drops / target price** (default: on)
+   * **Back in stock / availability changes** (default: on)
+   * **Product unavailable / auto-paused** (default: on)
+   * **Transient scrape failures ("Still retrying")** such as bot-check challenges (default: off — keeps transient retries in the in-app notification feed without spamming your inbox)
+6. Optionally customize the Subject and Body message templates, or leave them blank to use the built-in event-aware email layout.
+7. Click **Test Email** to verify delivery.
 
 ### Custom Webhook
 For integrations with Home Assistant, Apprise, n8n, Zapier, or custom APIs, select **Custom Webhook** in Settings → Notifications:

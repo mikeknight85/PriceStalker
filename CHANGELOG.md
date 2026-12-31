@@ -30,16 +30,175 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     correlation, in-place domain/product filters, clean Process Flow rendering
     without raw HTML tags, dedicated SQL display, hiding empty `View` actions,
     and fixed-layout responsive table wrapping without horizontal overflow.
+- Improved `PriceSelectionModal` clarity: enriched JSON-LD and Schema.org Microdata candidates with human-readable context (variant name, SKU fallback, seller, price type, and availability), updated extraction method labels (`JSON-LD (Schema.org)`, `Microdata (Schema.org)`, `Retailer Rule`, `Pattern Match`, `CSS Selector`), added `pre-order-price` to the summary banner, deduplicated price-only CSS context lines, and removed the redundant filter tab bar.
+- Migrated the remote browser scraper from `puppeteer` + `puppeteer-extra-plugin-stealth` to `patchright-core` + `@ghostery/adblocker-playwright`, defaulted `BROWSER_HEADLESS` to `false` (Xvfb), and stopped sending a spoofed system-default `User-Agent` override when no retailer-specific `user_agent` is configured so Chromium uses its native identity.
+- Added automatic per-session cold-origin warm-up in the browser scraper when a challenge or soft-block wall is encountered.
 
 ### Fixed
 
-- Scrape failures during product discovery (`bot_challenge`, `page_unavailable`,
-  `auto_map_rejected`, `browser_scraper_failed`, `no_price_found`) now return HTTP
-  `400` with their actionable error message instead of falling through to
-  `500 Failed to add product`.
 - Persistent bot challenges, failed extractions, browser-scraper failures,
   non-Chromium UA mismatch warnings, and AI failures now log at appropriate
   severities with `retailer_domain` and `product_url` context.
+
+- Retailers behind a WAF that answers plain HTTP with a bare `HTTP 406 Not
+  Acceptable` are now retried through the proxy and the browser scraper (#394).
+  Only `403` and `429` escalated as a bot challenge, so a `406` surfaced as
+  `unknown_scrape_failure`: no proxy retry, no browser fallback, and nothing
+  learned, so every later scrape repeated the same dead request.
+
+- The log scrubber now redacts every notification credential, not just the ones
+  whose field name happens to contain `password`, `token` or `secret`. It
+  matched key names by substring, so `smtp_pass`, `pushover_user_key`,
+  `apprise_config_key`, `apprise_urls`, `webhook_url`, `discord_webhook_url` and
+  `webhook_headers` were written verbatim -- six of the ten fields the API
+  already refuses to return. A test now fails if a field is added to
+  `NOTIFICATION_CREDENTIALS` and not to the scrubber.
+
+- `make dev` no longer runs the every-minute price sweep against the whole
+  catalogue (#392). A local database is frequently a restored production
+  backup, so a development session scraped every due product alongside the
+  developer's live instance -- doubling the request rate a retailer sees from
+  one IP, and burying the URL being debugged in background scrapes. `make
+  dev-env` now writes `DISABLE_PRICE_CHECK_SCHEDULER=true`, which stops only
+  the scheduled sweep: manual adds and rescans, and the other scheduled jobs,
+  are unaffected.
+
+- Products on pages without structured image data get an image again. Six
+  gallery and media fallbacks in `CANONICAL_SELECTOR_ARRAYS.generic_image_selectors`
+  were never seeded into `system_settings`, and a seeded key never consults the
+  TypeScript default, so they were dead on every install (#361, a regression
+  from #263). Repaired for both the extraction and the AI evidence list, which
+  has to stay at least as broad.
+
+- "Coming soon" is recognised as a pre-order again. #316 removed the phrase from
+  the generic out-of-stock list on the stated premise that the pre-order list
+  already carried it -- true of the TypeScript defaults, but it had never been
+  seeded, so the phrase matched neither list and a page whose only signal was
+  "Coming soon" resolved to unknown.
+
+- Lazy-load placeholder images are no longer stored as the product image
+  (#389). Salesforce Commerce Cloud / Demandware serves `images/empty.gif`
+  as the `src` until its script swaps it, and `isPlaceholderImageUrl` did not
+  recognise it, so extraction stopped at the placeholder instead of falling
+  through to the next candidate. `empty`, `shim`, `clear`, `gray` and the
+  remaining format variants are now matched as whole filenames rather than as
+  substrings of the path -- a substring test would have rejected real product
+  shots such as `sofa-3-seater-grey.png`, which was already the case for
+  `grey.gif`. This also accepts Logitech images, whose URLs all contain a
+  `/d_transparent.gif/` segment and were rejected for it.
+
+- Recognised soft-block challenge pages (`"sorry, we couldn't load this page right now"`) in challenge/block detection (migration `037_seed_soft_block_challenge_phrase`) and raised the challenge body size guard from `15000` to `25000` bytes to account for adblocker `<style>` injection.
+- Stripped `header`, `footer`, and `nav` elements in `checkGenericStockPhrases` so navigation links (such as `"Pre-Order"` category links) do not falsely mark in-stock products as `pre_order`.
+
+
+- False-positive bot challenge detection on full-size loaded product pages that embed Imperva/Incapsula resource scripts (`_Incapsula_Resource`) or Product/Offer JSON-LD structured data (#345). Size-gating `_Incapsula_Resource` and skipping challenge waits when Product/Offer JSON-LD is already present avoids ~24s of wasted auto-resolve retries and misleading `Unresolved challenge wall returned` warnings.
+
+- The daily AI model refresh polls only the active AI provider (#398). It polled
+  every provider with a saved key or base URL, so an old key or a switched-off
+  Ollama host logged a warning each day. Other providers can still be refreshed
+  from the admin UI.
+
+- Warnings logged with an error keep its message and stack, instead of only
+  `{"name":"AxiosError"}` (#398).
+
+### Added
+
+- Documentation highlighting PriceStalker's architecture, lightweight HTTP extraction engine, on-demand browser offloading, and low-resource homelab footprint in `README.md` and user guides.
+
+### Fixed
+
+- Member and struck-through prices published as HTML microdata are classified
+  instead of competing with the real price (#377). The microdata extractor
+  walked from `[itemprop="price"]` straight to the enclosing offer without
+  reading the `priceSpecification` in between, so a loyalty price and an RRP
+  were both emitted as standard-price candidates -- on a page advertising
+  "$179.99, $89.99 for members" three standard candidates entered consensus for
+  one product. JSON-LD gained the same treatment for pages that use
+  `priceType: "Member Price"` or `TierBenefitLoyaltyPrice` without a
+  `validForMemberTier`.
+
+- Products whose price has never changed show their price history again (#373).
+  A price is only recorded when it changes, so a steadily priced product has a
+  single recording -- and the history query filtered it out as soon as it fell
+  outside the selected window, leaving the History tab reporting "No price
+  history available yet" and "0 recordings" for a product that was being
+  scraped successfully. The query now carries a prior anchor, as the dashboard
+  sparkline already did, which also restores the opening price of any window
+  whose only change happened inside it. A single-point history is drawn as a
+  flat line across the window rather than a lone dot, and a store with one
+  recorded price is no longer invisible on the multi-store chart.
+
+- Visiting the login or register page with SSO disabled no longer logs a
+  `WARN HTTP GET /api/auth/oidc/config/public 404` or a browser console error
+  (#378). The capability-discovery endpoint sat behind the SSO feature-flag
+  gate, so the default local-auth configuration produced a 404 on every
+  unauthenticated page load; it now answers `200` with a disabled view, while
+  the SSO flow routes still return `404`. The register page no longer requests
+  it at all, since only the login screen renders anything from it.
+
+- `make dev` no longer reports local development instances to the production
+  telemetry collector (#374). The scheduler sends a boot ping 120 seconds after
+  startup and a daily ping thereafter, and nothing at runtime tells a dev
+  session apart from a real install, so every local workspace was counted as a
+  deployment. `make dev-env` now writes `DISABLE_TELEMETRY=true` into `.env`,
+  and leaves an existing value alone.
+
+- The startup exchange-rate check no longer warns on every boot because of a
+  currency that no longer exists (#379). It judged freshness by the *oldest*
+  stored rate, and a sync only writes the currencies the upstream feed
+  returns -- so `MRO`, retired in favour of `MRU` in 2018 and no longer
+  published, pinned the result permanently in the past and logged
+  `Exchange rates are stale` however healthy the sync was. Freshness is now
+  the time of the last successful sync; rows the feed has stopped returning
+  are reported at INFO instead, since a defunct currency cannot be refreshed.
+
+- Unresolved bot-challenge pages now discard misleading stock/metadata extracted from the block page (preventing `"unavailable"` text on a challenge interstitial from saving as `out_of_stock`) and skip consensus/AI verification phases.
+
+- Hardened Schema.org and JSON-LD extraction across price, stock, title, image, retailer name, and soft-404 checks:
+  - Tolerate `<script type="application/ld+json; charset=utf-8">`, mixed-case type attributes, UTF-8 BOMs, CDATA wrappers, and trailing commas across extraction and DOM denoising.
+  - Ignore non-product Schema.org containers (`isRelatedTo`, `isSimilarTo`, `isAccessoryOrSparePartFor`, `addOn`, `ItemList`, `BreadcrumbList`, `Review`, `shippingDetails`, `hasMerchantReturnPolicy`) so carousel or accessory offers do not leak into product prices or stock.
+  - Resolve dot/bracket-path `jsonld_price_key` and `jsonld_name_key` configs, filter non-unit-purchase `priceSpecification` entries (unit-rate, installment, bulk-tier, and delivery charges), and map `SRP`/`MSRP` `priceType` values to `original-price`.
+  - Support `PreSale`, `InStoreOnly`, `BackOrder`, `Reserved`, and `MadeToOrder` Schema.org availability values, `AggregateOffer.offerCount === 0` out-of-stock signals, scoped `[itemprop="availability"]`, array `@type` on `Offer`, and shared path-only variant URL matching across stock and price extraction.
+  - Resolve `@graph` `@id` references across JSON-LD price, stock, retailer, image, and auto-mapping extractors with cycle protection.
+  - Support time-bounded `SalePrice` `priceSpecification` entries (`validFrom` / `validThrough`), emit superseded regular prices as `original-price`, and extract scoped Schema.org Microdata (`schema-microdata`) prices paired with `priceCurrency`.
+  - Fix `extractRetailerFromJsonLd` crashes on array `@type`, recognize `OnlineStore`/`Store`/`LocalBusiness` and `AggregateOffer` sellers, and stop falling back to `Product.brand` as the retailer name.
+  - Support `ProductGroup` and multi-entry `image[]` arrays in JSON-LD image extraction, decode HTML entities in JSON-LD product titles, detect `ProductGroup` / `AggregateOffer` in heuristic auto-mapping, and recognize `ProductGroup` in soft-404 `noindex` guards.
+
+- Items view image propagation, mobile store-linking readability, standard
+  product view layout, and product title cleanup (#351):
+  - Merging, attaching, or adding a store listing to an item now propagates a
+    missing or corrupted `image_url` to the parent item, and item grouping falls
+    back across empty strings and sibling listings.
+  - Store-linking modals (`AttachStoreModal`, `LinkToItemModal`) stack and wrap
+    product names cleanly on mobile instead of truncating them beside prices
+    and action buttons, and the standard product overview layout is simplified.
+  - Scraper title extraction strips trailing `|`, `—`, `–`, and `: <retailer>`
+    store/category suffixes, preserves spaces between adjacent child elements,
+    rejects generic section headings (`Overview`, `Specifications`, etc.), and
+    guides AI retailer generation away from `<title>`/`og:title` suffixes.
+
+- Product refreshes no longer block waiting for notification delivery,
+  preventing the product page action buttons from hanging when an SMTP server
+  or external notification channel is slow or unreachable. Email and HTTP
+  notification providers (including the system mailer) now also enforce bounded
+  connection and request timeouts instead of relying on multi-minute defaults.
+
+- Scrape failures during product discovery (`bot_challenge`, `page_unavailable`,
+  `auto_map_rejected`, `browser_scraper_failed`, `no_price_found`) now return
+  HTTP `400` with their actionable error message instead of falling through to
+  `500 Failed to add product` with a full stack trace, and the backend container
+  enables `--enable-source-maps` so unexpected error stack traces map back to
+  TypeScript source locations.
+
+- Active Add to Cart / Buy Now buttons in generic stock phrase detection now
+  take precedence over stray body-text out-of-stock phrases (such as
+  `"discontinued"` in press quotes), while ignoring disabled, sold-out, or
+  hidden buy buttons and stripping closed `<dialog>` / `[hidden]` containers
+  during phrase scanning (#346).
+
+- Plain HTTP `429 Too Many Requests` responses during scraping now escalate as
+  a `BotChallengeError` instead of aborting immediately, allowing the HTTP proxy
+  retry and Browser Scraper fallback to run automatically.
 
 - A retailer's own price rule now outranks the page's JSON-LD price (#308,
   finding 1). The weighted fallback is documented as "Custom CSS > JSON-LD >
@@ -58,6 +217,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   presence rule as every other editable field -- supplied means set it, absent
   means leave it -- and clearing a name still requires "Allow name removal".
 
+- Email `email_to` now falls back to the user's profile email when left blank,
+  and Test Email previews the real `price_drop` alert template.
+- Fixed `.form-group input` CSS stretching checkboxes across settings forms.
+
 - Multiple JSON-LD offers now respect primary/buybox offer precedence for stock
   availability (#169). Secondary marketplace sellers, back-orders, or add-ons
   marked in-stock no longer falsely mark an out-of-stock retail item as
@@ -66,7 +229,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Scraper-wide headful Chromium under Xvfb, controlled via `BROWSER_HEADLESS` (`SCRAPER_BROWSER_HEADLESS` in Compose/Swarm; defaults to `true`, set to `false` to run genuine headful Chromium against an internal `Xvfb` virtual display to bypass headless-detecting bot walls) (#313).
+
+- Kasada bot-challenge detection (`Kasada Challenge`) in backend challenge classification and browser scraper interstitial recognition, size-gated so passive Kasada SDK scripts on loaded product pages do not false-positive.
+
+- **Admin -> About** tab (`GET /api/admin/about`) displaying running versions, channels, commit SHAs, and build dates for Frontend, Backend, and Scraper (with version-mismatch alerts), runtime and PostgreSQL/migration metadata, active integration flags, and a one-click sanitized **Copy Diagnostic Summary** button for bug reports.
+- Accurate `APP_VERSION`, `APP_CHANNEL`, `GIT_SHA`, and `BUILD_DATE` build metadata injection across CI and Dockerfiles (`backend`, `frontend`, `scraper`), so `:beta` images report `<version>-beta+<sha>` while `:stable` release tags remain `<version>`.
+
+- Website-down and scheduled-maintenance detection (`site_maintenance`) across HTML acquisition and orchestration:
+  - Detects HTTP 200 maintenance and outage splash pages (with product-evidence and page-size guards so live product pages and out-of-stock notices are unaffected), maintenance redirects (`/maintenance`, `/site-maintenance`, `/under-maintenance`, `/downtime`, `/service-unavailable`), and HTTP 502/503/504/520–526 server outage responses (preserving bot-challenge precedence on 503 WAF walls).
+  - Classifies `site_maintenance` as a **transient** unavailable reason so scheduled refreshes count the failure without overwriting product stock status, triggering AI auto-mapping, or pausing monitoring, and product discovery surfaces an actionable maintenance message.
+
+- Event-aware HTML + plain-text email notifications with new template variables
+  (`{{app_url}}`, `{{title}}`, `{{headline}}`, `{{detail}}`, `{{savings}}`,
+  `{{discount_percent}}`), always including a direct link to the product page in
+  PriceStalker alongside the retailer link.
+- Per-user email event filters (migration `034_email_notification_filters.ts`)
+  so transient scrape failures ("Still retrying", e.g. bot checks) stay in the
+  in-app feed by default without spamming the user's inbox.
+- Per-user SMTP authentication and TLS settings in Notification Channels
+  (`smtp_user`, write-only `smtp_pass`, `smtp_tls_mode`, `smtp_reject_unauthorized`,
+  migration `035_email_smtp_tls_auth.ts`), plus `smtp_host`, `smtp_port`, and
+  `email_from` inputs with automatic fallback to `SMTP_FALLBACK_*` env vars
+  (including `SMTP_FALLBACK_TLS_MODE` and `SMTP_FALLBACK_REJECT_UNAUTHORIZED`).
+
 - Model Context Protocol (MCP) server workspace (`pricestalker-mcp`) providing diagnostic and operational tools (including live URL debug extraction), 3 context resources, and a `debug-retailer` prompt over `stdio`, authenticated with scoped system API tokens and egress output scrubbing (#163, ADR 001).
+- Optional Cloudflare Access Service Token (`PRICESTALKER_CF_ACCESS_CLIENT_ID` / `PRICESTALKER_CF_ACCESS_CLIENT_SECRET`), custom proxy header (`PRICESTALKER_HEADERS`), and proxy-aware `302`/HTML error detection in `pricestalker-mcp` for instances behind Cloudflare Access, Authentik, or custom reverse proxies.
 
 - Configurable SearXNG search engines in Admin -> Core System Settings. Defaults to inheriting the SearXNG instance's own `settings.yml` active engines without overriding query parameters. Administrators can optionally switch to custom engine selection with interactive tag chips, dynamic quick-add presets (`brave`, `startpage`, `duckduckgo_web`, `google`, `bing`, `qwant`, `mojeek`), and custom engine inputs (#287). Adds migration 030.
   **This changes search behaviour on upgrade**: queries previously forced

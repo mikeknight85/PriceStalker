@@ -1,8 +1,23 @@
 import { print, isLevelEnabled } from './printer';
 
+/**
+ * `message` and `stack` are non-enumerable, so an Error handed straight to
+ * `JSON.stringify` for `system_logs.details` loses both. Only these two are
+ * copied: an Axios error also carries its request config, API key included.
+ * `print` then scrubs the resulting strings.
+ *
+ * A refused `localhost` connection is an AggregateError with an empty message,
+ * so the error code stands in for it.
+ */
+const errorDetails = (err: Error) => {
+  const { code } = err as NodeJS.ErrnoException;
+  return { error: err.message || code || err.name, stack: err.stack };
+};
+
 export const logger = {
   info: (msg: string, context?: string, details?: any) => print('INFO', msg, context, details),
-  warn: (msg: string, context?: string, details?: any) => print('WARN', msg, context, details),
+  warn: (msg: string, context?: string, details?: any) =>
+    print('WARN', msg, context, details instanceof Error ? errorDetails(details) : details),
   error: (msg: string, context?: string | Error, errorOrDetails?: any) => {
     if (context instanceof Error) {
       const err = context;

@@ -23,6 +23,8 @@ function describeScrapeFailure(reason?: ScrapeFailureReason, detail?: string, us
       return `The retailer blocked the request${detail ? ` (${detail})` : ''}. Enable the Browser Scraper for this retailer under Admin -> Retailers, or configure a proxy, then try again.`;
     case 'page_unavailable':
       return 'The product page could not be found. Check the URL is still live and points at a product rather than a search or category page.';
+    case 'site_maintenance':
+      return `The retailer's website appears to be temporarily down or under maintenance${detail ? ` (${detail})` : ''}. Please try again later.`;
     case 'auto_map_rejected':
       return 'AI auto-mapping could not find a usable price on this page, so no retailer configuration was saved. Add price selectors for this retailer under Admin -> Retailers, or use the Live Tester to work them out.';
     case 'browser_scraper_failed':

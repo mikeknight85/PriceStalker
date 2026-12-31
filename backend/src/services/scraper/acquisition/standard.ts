@@ -6,7 +6,9 @@ import { settingsCache } from '../../../utils/cache';
 import {
   getHeaders,
   detectBotChallenge,
-  PageNotAvailableError
+  detectSiteMaintenance,
+  PageNotAvailableError,
+  SiteMaintenanceError
 } from '../transport';
 import { RetailerConfig } from '../../../models';
 import { withRetry } from '../../../utils/system/retry';
@@ -124,13 +126,14 @@ export async function acquireStandardHtml(options: StandardAcquisitionOptions): 
     throw new Error('Request failed to yield a response');
   }
 
-  const finalUrl = response.request?.res?.responseUrl || response.request?.url;
-  if (finalUrl) {
-    validateUrl(url, finalUrl, requestId);
-  }
-
   let html = response.data;
   if (typeof html !== 'string') html = JSON.stringify(html);
+
+  const finalUrl = response.request?.res?.responseUrl || response.request?.url;
+  if (finalUrl) {
+    validateUrl(url, finalUrl, html, extractionSteps, requestId);
+  }
+
   return html;
 }
 
@@ -146,13 +149,19 @@ function handleAxiosError(err: any, url: string, extractionSteps: string[], requ
     const body = typeof err.response?.data === 'string' ? err.response.data : '';
     if (body) {
       try {
-        const challenge = detectBotChallenge(body, load(body));
+        const $body = load(body);
+        const challenge = detectBotChallenge(body, $body);
         if (challenge) {
           extractionSteps.push(`Request | Challenge | ${challenge} served as HTTP ${status}`);
           throw new BotChallengeError(`${challenge} (served as HTTP ${status})`);
         }
+        const maintenance = detectSiteMaintenance(body, $body);
+        if (maintenance) {
+          extractionSteps.push(`Request | Maintenance | ${maintenance} served as HTTP ${status}`);
+          throw new SiteMaintenanceError(`${maintenance} (served as HTTP ${status})`);
+        }
       } catch (detectErr) {
-        if (detectErr instanceof BotChallengeError) throw detectErr;
+        if (detectErr instanceof BotChallengeError || detectErr instanceof SiteMaintenanceError) throw detectErr;
         // A body we cannot parse is not evidence the page is gone or blocked;
         // fall through to the plain 404 handling.
       }
@@ -160,8 +169,76 @@ function handleAxiosError(err: any, url: string, extractionSteps: string[], requ
     throw new PageNotAvailableError(`Page not found (${status}): ${url}`, status === 410 ? 'http_410' : 'http_404');
   }
 
+  if (
+    status === 502 ||
+    status === 503 ||
+    status === 504 ||
+    (typeof status === 'number' && status >= 520 && status <= 526)
+  ) {
+    const body = typeof err.response?.data === 'string' ? err.response.data : '';
+    let maintenance: string | null = null;
+    if (body) {
+      try {
+        const $body = load(body);
+        // Cloudflare often serves JS challenges with HTTP 503 — preserve bot
+        // challenge precedence so proxy/browser fallback still runs.
+        const challenge = detectBotChallenge(body, $body);
+        if (challenge) {
+          extractionSteps.push(`Request | Challenge | ${challenge} served as HTTP ${status}`);
+          throw new BotChallengeError(`${challenge} (served as HTTP ${status})`);
+        }
+        maintenance = detectSiteMaintenance(body, $body);
+      } catch (detectErr) {
+        if (detectErr instanceof BotChallengeError) throw detectErr;
+      }
+    }
+    const statusLabels: Record<number, string> = {
+      502: 'Bad Gateway',
+      503: 'Service Unavailable',
+      504: 'Gateway Timeout',
+    };
+    const statusLabel = statusLabels[status] || 'Origin Server Error';
+    const detail = maintenance ? `${maintenance} (HTTP ${status})` : `HTTP ${status} ${statusLabel}`;
+    extractionSteps.push(`Request | Maintenance | ${detail}`);
+    throw new SiteMaintenanceError(detail);
+  }
+
+  if (status === 500) {
+    const body = typeof err.response?.data === 'string' ? err.response.data : '';
+    if (body) {
+      try {
+        const maintenance = detectSiteMaintenance(body, load(body));
+        if (maintenance) {
+          extractionSteps.push(`Request | Maintenance | ${maintenance} (HTTP 500)`);
+          throw new SiteMaintenanceError(`${maintenance} (HTTP 500)`);
+        }
+      } catch (detectErr) {
+        if (detectErr instanceof SiteMaintenanceError) throw detectErr;
+      }
+    }
+  }
+
   if (err instanceof AxiosError && status === 403) {
     throw new BotChallengeError('HTTP 403 Forbidden');
+  } else if (err instanceof AxiosError && status === 429) {
+    extractionSteps.push('Request | Challenge | HTTP 429 Too Many Requests');
+    throw new BotChallengeError('HTTP 429 Too Many Requests');
+  } else if (err instanceof AxiosError && status === 406) {
+    // Fastly and several other WAFs answer a plain HTTP client with a bare 406
+    // and an empty body rather than a challenge page (#394). Nothing in the
+    // response identifies it as a block, so without this branch it fell to the
+    // generic `throw err` below and surfaced as `unknown_scrape_failure` --
+    // which teaches the domain nothing, so every later scrape repeats it.
+    //
+    // Escalated unconditionally rather than after a body inspection, as with
+    // 403: the characteristic response has no body to inspect. A *genuine*
+    // content-negotiation 406 is not a response this scraper can provoke --
+    // `getHeaders` sends `Accept: text/html,...,*/*;q=0.8`, and a `*/*` term
+    // means every representation is acceptable, so a conforming origin has
+    // nothing to refuse. A 406 here is therefore always a middlebox, never
+    // negotiation.
+    extractionSteps.push('Request | Challenge | HTTP 406 Not Acceptable');
+    throw new BotChallengeError('HTTP 406 Not Acceptable');
   } else if (err.code === 'ERR_FR_TOO_MANY_REDIRECTS' || err.message?.toLowerCase().includes('maximum number of redirects exceeded')) {
     extractionSteps.push(`Request | Redirect Loop | ${err.message || 'Maximum number of redirects exceeded'}`);
     throw new BotChallengeError('Redirect Loop (Queue-it / Anti-Bot Challenge)');
@@ -171,15 +248,48 @@ function handleAxiosError(err: any, url: string, extractionSteps: string[], requ
   }
 }
 
-function validateUrl(originalUrl: string, finalUrl: string, requestId?: string) {
+function validateUrl(
+  originalUrl: string,
+  finalUrl: string,
+  html: string,
+  extractionSteps: string[],
+  requestId?: string
+) {
   try {
     const finalObj = new URL(finalUrl);
     const originalObj = new URL(originalUrl);
     const finalPath = finalObj.pathname.toLowerCase();
+    const maintenancePatterns = [
+      '/maintenance',
+      '/site-maintenance',
+      '/under-maintenance',
+      '/downtime',
+      '/service-unavailable'
+    ];
+    if (
+      maintenancePatterns.some(
+        pattern => finalPath === pattern || finalPath.startsWith(`${pattern}/`) || finalPath.startsWith(`${pattern}.`)
+      )
+    ) {
+      extractionSteps.push(`Request | Maintenance | Redirected to maintenance page: ${finalUrl}`);
+      throw new SiteMaintenanceError(`Redirected to maintenance page: ${finalUrl}`);
+    }
+
     const errorPatterns = ['/404', '/not-found', '/error', '/search', '/unsupported'];
     const isErrorPath = errorPatterns.some(pattern => finalPath.startsWith(pattern));
     
     if (isErrorPath || (originalObj.pathname.length > 5 && (finalPath === '/' || finalPath === ''))) {
+      if (html) {
+        try {
+          const maintenance = detectSiteMaintenance(html, load(html));
+          if (maintenance) {
+            extractionSteps.push(`Request | Maintenance | ${maintenance} (redirected to ${finalUrl})`);
+            throw new SiteMaintenanceError(`${maintenance} (redirected to ${finalUrl})`);
+          }
+        } catch (detectErr) {
+          if (detectErr instanceof SiteMaintenanceError) throw detectErr;
+        }
+      }
       const retailerDomain = originalObj.hostname.replace(/^www\./, '');
       logger.warn(`Scraper | Axios | [${requestId || 'N/A'}] | Soft 404 | Redirected from ${originalUrl} to ${finalUrl}`, 'Scraper', {
         requestId,
@@ -189,7 +299,7 @@ function validateUrl(originalUrl: string, finalUrl: string, requestId?: string) 
       throw new PageNotAvailableError(`Soft 404: Redirected to error or root page: ${finalUrl}`, 'redirected_to_error_page');
     }
   } catch (urlErr) {
-    if (urlErr instanceof PageNotAvailableError) throw urlErr;
+    if (urlErr instanceof PageNotAvailableError || urlErr instanceof SiteMaintenanceError) throw urlErr;
   }
 }
 

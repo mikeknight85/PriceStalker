@@ -27,6 +27,10 @@ Thumbs.db
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
+# Rotated logs do not end in .log -- the backend writes backend.log.startup-old
+# beside backend.log -- so the glob above misses them and git reports the whole
+# directory as untracked (issue #348).
+backend/logs/
 backend/debug_html/
 
 # Testing

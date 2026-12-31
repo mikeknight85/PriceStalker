@@ -13,13 +13,37 @@ export * from './tasks/AIModelRefreshTask';
 export * from './tasks/TelemetryTask';
 
 /**
+ * Whether the recurring price check is switched off for this process (#392).
+ *
+ * Named for the one job it stops rather than `DISABLE_SCHEDULER`, because the
+ * other four are wanted even in development: cleanup, exchange rates and the AI
+ * model refresh touch no retailer, and telemetry has its own opt-out. Disabling
+ * all five under one flag would be a wider promise than the problem needs.
+ *
+ * Only the recurring sweep is gated. A manual add or rescan from the UI calls
+ * `checkPrices`' underlying services directly and keeps working -- which is the
+ * point: the flag exists so a developer can scrape the one URL they are
+ * debugging without the other several hundred going out behind them.
+ *
+ * Accepts the same vocabulary as `DISABLE_TELEMETRY` (`true`, `1`, `yes`) so a
+ * developer does not have to remember which of the two spellings each honours.
+ */
+function isPriceCheckDisabled(): boolean {
+  const normalized = process.env.DISABLE_PRICE_CHECK_SCHEDULER?.trim().toLowerCase();
+  return normalized === 'true' || normalized === '1' || normalized === 'yes';
+}
+
+/**
  * Starts all scheduled background tasks.
  */
 export function startScheduler(): void {
   // 1. Price checks every minute
-  cron.schedule('* * * * *', () => {
-    checkPrices().catch((err) => logger.error('Scheduler | Price Check | Unhandled error', 'Scheduler', err));
-  });
+  const priceCheckDisabled = isPriceCheckDisabled();
+  if (!priceCheckDisabled) {
+    cron.schedule('* * * * *', () => {
+      checkPrices().catch((err) => logger.error('Scheduler | Price Check | Unhandled error', 'Scheduler', err));
+    });
+  }
 
   // 2. Log and notification cleanup every day at 3 AM
   cron.schedule('0 3 * * *', () => {
@@ -50,7 +74,16 @@ export function startScheduler(): void {
     runTelemetryBootPing().catch((err) => logger.debug('Scheduler | Telemetry | Initial ping unhandled error', 'Scheduler', err));
   }, 120_000).unref();
 
-  logger.info('System | Scheduler | Started | Price check (1m)', 'Scheduler');
+  if (priceCheckDisabled) {
+    // Logged at warn, not info: a running instance that silently never checks
+    // prices is the single most confusing state this application can be in.
+    logger.warn(
+      'System | Scheduler | Disabled | Price check (DISABLE_PRICE_CHECK_SCHEDULER) -- manual rescans still work',
+      'Scheduler'
+    );
+  } else {
+    logger.info('System | Scheduler | Started | Price check (1m)', 'Scheduler');
+  }
   logger.info('System | Scheduler | Started | Log cleanup (3am)', 'Scheduler');
   logger.info('System | Scheduler | Started | Exchange rates (4am)', 'Scheduler');
   logger.info('System | Scheduler | Started | AI model refresh (5am)', 'Scheduler');

@@ -150,6 +150,7 @@ pass an explicit list to narrow the token. An unknown scope is rejected with
 | `GET` | `/api/admin/logs` | Fetch system logs (paginated/filtered) |
 | `DELETE` | `/api/admin/logs` | Delete specific logs by ID |
 | `DELETE` | `/api/admin/logs/clear` | Clear logs by level or context |
+| `GET` | `/api/admin/about` | Fetch non-secret build versions, runtime/DB metadata, scraper status, and integration flags |
 | `GET` | `/api/admin/debug/db-health` | Fetch active database health monitor state |
 | `POST` | `/api/admin/debug/db-health/test-alert` | Trigger direct SMTP test email |
 | `POST` | `/api/admin/debug/db-health/simulate` | Simulate database state transition |
@@ -184,3 +185,13 @@ pass an explicit list to narrow the token. An unknown scope is rejected with
 * **`use_ai`**: Set to `true` to allow AI extraction fallback on failure.
 * **`returnHtml`**: Set to `true` to return the raw HTML string inside the response payload.
 </details>
+
+---
+
+## Health Endpoints
+*Unauthenticated root-level endpoints (not prefixed with `/api`) used by container health checks.*
+
+| Service | Method | Endpoint | Description |
+|---------|--------|----------|-------------|
+| Backend (`:3001`) | `GET` | `/health` | Verifies PostgreSQL connectivity (`SELECT 1`); returns `200` `{ status: "ok", db: "ok", timestamp }` or `503` `{ status: "error", db: "unreachable", timestamp }` |
+| Scraper (`:5100`) | `GET` | `/health` | Returns `200` `{ status: "ok", pool }` with live Chromium pool status |

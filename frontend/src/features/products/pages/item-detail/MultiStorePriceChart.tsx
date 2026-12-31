@@ -64,7 +64,7 @@ export const MultiStorePriceChart: React.FC<MultiStorePriceChartProps> = ({
   };
 
   // Build a merged timeline for the chart
-  const { chartData, storeKeys } = useMemo(() => {
+  const { chartData, storeKeys, pointCounts } = useMemo(() => {
     const timeMap = new Map<number, Record<string, any>>();
     const keys: Array<{ key: string; name: string; color: string }> = [];
 
@@ -97,7 +97,21 @@ export const MultiStorePriceChart: React.FC<MultiStorePriceChartProps> = ({
       });
     }
 
-    return { chartData: sorted, storeKeys: keys };
+    // How many points each store actually renders, after the forward fill.
+    //
+    // A Recharts <Line> with a single point and `dot={false}` draws nothing at
+    // all -- no line to join and no dot to mark it -- so a store with one
+    // recorded price vanished from the chart entirely (issue #373). The
+    // forward fill above hides this for most stores, because a store whose
+    // price is carried to later timestamps ends up with several points; it
+    // bites the store whose only point is the newest one in the merged
+    // timeline, which is exactly the steady-price case #373 is about.
+    const pointCounts = new Map<string, number>();
+    for (const k of keys) {
+      pointCounts.set(k.key, sorted.filter(row => row[k.key] !== undefined).length);
+    }
+
+    return { chartData: sorted, storeKeys: keys, pointCounts };
   }, [series]);
 
   return (
@@ -280,7 +294,10 @@ export const MultiStorePriceChart: React.FC<MultiStorePriceChartProps> = ({
                   name={k.name}
                   stroke={k.color}
                   strokeWidth={2}
-                  dot={false}
+                  // Dots only where a line cannot be drawn. Showing them
+                  // everywhere clutters a multi-store chart, and hiding them
+                  // everywhere makes a single-point store invisible.
+                  dot={pointCounts.get(k.key) === 1 ? { r: 4, fill: k.color } : false}
                   activeDot={{ r: 5 }}
                   hide={hiddenKeys.has(k.key)}
                 />
