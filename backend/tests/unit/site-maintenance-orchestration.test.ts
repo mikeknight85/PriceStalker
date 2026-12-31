@@ -54,6 +54,8 @@ vi.mock('../../src/services/scraper/orchestration/extraction', () => ({
       result.name = 'Woolworths - The fresh food people';
       result.nameCandidates = [{ value: 'Woolworths - The fresh food people', method: 'title', confidence: 0.5 }];
       result.imageUrl = 'https://woolworths.com.au/logo.png';
+      result.isMarketplace = false;
+      result.isOnlineOnly = false;
       result.imageCandidates = [{ value: 'https://woolworths.com.au/logo.png', method: 'og', confidence: 0.5 }];
     }
     if (state.pushPrice) {
@@ -115,6 +117,8 @@ describe('scrapeProductWithVoting site maintenance orchestration', () => {
     expect(result.stockStatus).toBe('unknown');
     expect(result.name).toBeNull();
     expect(result.imageUrl).toBeNull();
+    expect(result.isMarketplace).toBeUndefined();
+    expect(result.isOnlineOnly).toBeUndefined();
     expect(state.handleRetailerMaintenance).not.toHaveBeenCalled();
     expect(state.handleAutoMapping).not.toHaveBeenCalled();
     expect(state.runConsensusPhase).not.toHaveBeenCalled();
