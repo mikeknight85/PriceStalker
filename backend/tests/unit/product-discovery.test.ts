@@ -74,7 +74,10 @@ describe('ProductDiscoveryService Scrape Failure Reporting', () => {
     } as unknown as ScrapedProductWithVoting);
 
     await expect(service.initiateProductDiscovery(1, 'https://example.com/product', null))
-      .rejects.toThrow('The Browser Scraper failed to fetch the page (timeout of 45000ms exceeded). Check the Browser Scraper container and settings in Admin -> System.');
+      .rejects.toMatchObject({
+        message: 'The Browser Scraper failed to fetch the page (timeout of 45000ms exceeded). Check the Browser Scraper container and settings in Admin -> System.',
+        statusCode: 400,
+      });
   });
 
   it('reports bot challenge when plain scrape is blocked', async () => {

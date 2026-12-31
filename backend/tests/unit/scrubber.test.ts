@@ -86,4 +86,13 @@ describe('Scrubber Unit Tests', () => {
       expect(scrubbed.proxyUrl).toBe('http://[REDACTED]:[REDACTED]@myproxy.com');
     });
   });
+
+  it.each([
+    ['http://user:p@ss@proxy.test:8080', 'http://[REDACTED]:[REDACTED]@proxy.test:8080'],
+    ['http://apikey@proxy.test:8080', 'http://[REDACTED]:[REDACTED]@proxy.test:8080'],
+    ['http://apikey:@proxy.test:8080', 'http://[REDACTED]:[REDACTED]@proxy.test:8080'],
+    ['https://shop.test/@brand/item', 'https://shop.test/@brand/item'],
+  ])('scrubs all of the userinfo in %s', (input, expected) => {
+    expect(scrubSensitiveData({ scraper_proxy: input, note: input })).toEqual({ scraper_proxy: expected, note: expected });
+  });
 });

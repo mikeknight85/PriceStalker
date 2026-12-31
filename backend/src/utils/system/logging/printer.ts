@@ -3,6 +3,7 @@ import fs from 'fs';
 import path from 'path';
 import { scrubSensitiveData } from './scrubber';
 import { formatLogTimestamp } from './timestamp';
+import { getLogContext } from './context';
 
 const DEFAULT_LOG_LEVEL = 'INFO';
 const LOG_DIR = process.env.LOG_DIR_PATH || path.join(process.cwd(), 'logs');
@@ -74,6 +75,20 @@ export function isLevelEnabled(level: LogLevel): boolean {
 const NOISE_CONTEXTS = ['HTTP', 'Database', 'Scheduler'];
 
 export function print(level: LogLevel, msg: string, context?: string, details?: any) {
+  const activeCtx = getLogContext();
+  if (activeCtx?.requestId) {
+    if (
+      typeof details === 'object' &&
+      details !== null &&
+      !Array.isArray(details) &&
+      !(details instanceof Error)
+    ) {
+      details = { requestId: activeCtx.requestId, ...details };
+    } else if (details == null) {
+      details = { requestId: activeCtx.requestId };
+    }
+  }
+
   msg = scrubSensitiveData(msg);
   if (context) context = scrubSensitiveData(context);
   if (details) details = scrubSensitiveData(details);
