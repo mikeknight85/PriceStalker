@@ -1,5 +1,6 @@
 import { ParsedPrice } from '../utils/scraping/priceParser';
 import type { StockUnknownReason, UnavailableReason } from './availability';
+import type { BrowserStockResult } from './browser-stock';
 import type { ExtractedVariant, VariantChoice, VariantExtractionMode, VariantIdentity } from './variants';
 
 export type StockStatus = 'in_stock' | 'out_of_stock' | 'pre_order' | 'not_available' | 'member_only' | 'unknown';
@@ -85,6 +86,10 @@ export interface ScrapedProductWithVoting extends ScrapedProduct {
   unavailableReason?: UnavailableReason;
   /** Set by stock extraction when it leaves `stockStatus` unknown. */
   stockUnknownReason?: StockUnknownReason;
+  /** Undefined when the scrape did not get as far as deciding about a browser pass for stock. */
+  browserStock?: BrowserStockResult;
+  /** The price dialog's word for whether its `stockStatus` was read by a browser pass. */
+  stockFromBrowser?: boolean;
   discoveredVariants?: ExtractedVariant[];
   variantStrategy?: VariantExtractionMode;
   /** Which variant this scrape is about, and who decided it. */

@@ -29,6 +29,34 @@ For standard HTML, Shopify JSON, or Schema.org sites, leave **Use Browser Scrape
 
 ---
 
+## Stock from Browser
+
+Some shops send the price in their HTML but add the stock with JavaScript, so
+their stores stay on "Stock unknown". **Stock from Browser** (**Admin → Retailers
+→ Page acquisition**) lets the browser scraper read the stock while HTTP still
+reads the price, name and image.
+
+| Setting | Meaning |
+|---|---|
+| **Automatic** | Off until needed. When a retailer is scraped for the first time or re-mapped, its page looks like a JavaScript app and no stock is found, PriceStalker tries the browser once. It turns the setting on only if that run finds a clear status. |
+| **Always on** | You decided to use it. PriceStalker never turns it off. |
+| **Never** | You decided against it. PriceStalker never turns it on. |
+
+- **For retailers you already have**, set it to **Always on**, or use **Re-run
+  Auto-Map** or **Re-map on Next Scrape** to let Automatic try.
+- **How often:** only when HTTP shows no stock, and at most every 6 hours per
+  store. Refreshing a product yourself ignores that limit.
+- **What counts:** structured data (Schema.org), your own stock selectors, or a
+  working buy button. Wording found somewhere on the page does not, so some shops
+  stay on "Stock unknown". A stock selector helps there.
+- **When the browser scraper is down or blocked**, the last known stock stays.
+- **When it stops working:** after three runs in a row that loaded the product
+  page but found no stock, Automatic turns itself off. The stores show "Stock
+  unknown" again from their next check.
+- It has no effect on retailers set to **Browser Scraper (Chromium)**.
+
+---
+
 ## Anti-Bot & Session Features
 
 The `scraper` service (`scraper/`) is built around `patchright-core` and `@ghostery/adblocker-playwright`:

@@ -108,7 +108,7 @@ describe('Prices Routes', () => {
       const data = await res.json();
       expect(data.message).toBe('Price refreshed successfully');
       expect(data.currentPrice).toBe(49.99);
-      expect(refreshService.refreshProduct).toHaveBeenCalledWith(mockProduct);
+      expect(refreshService.refreshProduct).toHaveBeenCalledWith(mockProduct, { manual: true });
     });
 
     it('reports out-of-stock message when refreshed product is out of stock', async () => {

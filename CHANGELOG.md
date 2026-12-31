@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Stock from Browser** (#391): for shops that show the price without JavaScript
+  but not the stock, the Browser Scraper can now read the stock alone. HTTP is
+  still used for the price, name and image.
+  - It turns itself on when a new or re-mapped retailer needs it and the browser
+    finds a clear stock status. For retailers you already have, set it under
+    **Admin → Retailers → Page acquisition** or re-run Auto-Map.
+  - It runs at most every 6 hours per store, plus whenever you refresh a product
+    yourself. If the Browser Scraper is down or blocked, the last known stock
+    stays.
+  - If it was turned on automatically and three runs in a row find no stock, it
+    turns itself off and the stores show "Stock unknown" again.
+
 ### Changed
 
 - **Products on pages with several options and no chosen one** (#277): a check no

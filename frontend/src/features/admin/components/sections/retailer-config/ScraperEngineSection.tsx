@@ -22,6 +22,10 @@ export default function ScraperEngineSection({ draftConfig, onUpdateConfig }: Sc
   const isSplit = (isHttpTrue !== isBrowserTrue) || (isHttpFalse !== isBrowserFalse);
   const [showAdvancedProxy, setShowAdvancedProxy] = useState(isSplit);
 
+  const usesBrowserForAll = Boolean(draftConfig.use_browser_scraper);
+  // Only the system can turn this on, so it is offered back but never from scratch.
+  const [wasLearned] = useState(draftConfig.browser_stock_mode === 'learned');
+
   let currentMode: 'system' | 'always' | 'direct' | 'custom' = 'system';
   if (isSplit) {
     currentMode = 'custom';
@@ -66,6 +70,35 @@ export default function ScraperEngineSection({ draftConfig, onUpdateConfig }: Sc
             <option value="standard">Standard HTTP (Auto)</option>
             <option value="impersonated">Impersonated HTTP (Impit)</option>
             <option value="browser">Browser Scraper (Chromium)</option>
+          </select>
+        </div>
+        <div style={{ display: 'flex', justifyContent: 'space-between', gap: '1rem', alignItems: 'center', flexWrap: 'wrap' }}>
+          <div>
+            <span style={{ fontWeight: 600, fontSize: '0.875rem' }}>Stock from Browser</span>
+            <small id="browser-stock-help" style={{ display: 'block', color: 'var(--text-muted)', fontSize: '0.75rem', marginTop: '0.125rem' }}>
+              {usesBrowserForAll
+                ? 'Not needed: the Browser Scraper already reads the whole page.'
+                : 'For shops that show the price without JavaScript but not the stock. The Browser Scraper then reads only the stock, at most every 6 hours per store. Automatic turns this on when a new or re-mapped retailer needs it.'}
+            </small>
+          </div>
+          <select
+            aria-label="Stock from Browser"
+            aria-describedby="browser-stock-help"
+            className="form-control"
+            style={{ width: 'auto', minWidth: '240px' }}
+            disabled={usesBrowserForAll}
+            value={draftConfig.browser_stock_mode ?? 'auto'}
+            onChange={e => {
+              const val = e.target.value;
+              onUpdateConfig({
+                browser_stock_mode: val === 'learned' || val === 'on' || val === 'off' ? val : null
+              });
+            }}
+          >
+            {wasLearned && <option value="learned">Automatic (turned on)</option>}
+            <option value="auto">{wasLearned ? 'Automatic (turn off for now)' : 'Automatic (off)'}</option>
+            <option value="on">Always on</option>
+            <option value="off">Never</option>
           </select>
         </div>
         <div style={{ display: 'flex', justifyContent: 'space-between', gap: '1rem', alignItems: 'center' }}>

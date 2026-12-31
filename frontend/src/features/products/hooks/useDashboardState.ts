@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { ProductService } from '../services/ProductService';
 import { Product, PriceReviewResponse } from '../../../types/api';
 import type { VariantSelectionValue } from '../components/VariantSelector';
-import type { CandidateVariant } from '../components/PriceSelectionModal/utils';
+import { reviewedStock, type CandidateVariant } from '../components/PriceSelectionModal/utils';
 import { useToast } from '../../../context/ToastContext';
 import { isPriceReviewResponse, calculateDashboardSummary } from '../pages/dashboard/utils';
 import { useProductFilters } from './useProductFilters';
@@ -114,7 +114,7 @@ export function useDashboardState() {
         selectedCurrency,
         name: priceReviewData.name,
         imageUrl: priceReviewData.imageUrl,
-        stockStatus: variant?.stock_status ?? priceReviewData.stockStatus,
+        ...reviewedStock(priceReviewData, variant),
         isMarketplace: priceReviewData.isMarketplace,
         isOnlineOnly: priceReviewData.isOnlineOnly,
         html: priceReviewData.html,

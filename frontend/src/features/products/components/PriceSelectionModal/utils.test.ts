@@ -4,6 +4,7 @@ import {
   getModalTitle,
   prepareModalCandidates,
   type ModalPriceCandidate,
+  reviewedStock,
 } from './utils';
 
 describe('PriceSelectionModal multi-option helpers (#277)', () => {
@@ -94,5 +95,21 @@ describe('options that carry an identity (#277)', () => {
   it('lists the options before other prices of the page', () => {
     const pagePrice: ModalPriceCandidate = { price: 10, currency: 'USD', method: 'custom-css', confidence: 0.99 };
     expect(prepareModalCandidates([pagePrice, option('red', 50)], 'multiple_options')[0].variant?.variant_id).toBe('red');
+  });
+});
+
+describe('reviewedStock', () => {
+  const review = { stockStatus: 'out_of_stock', stockFromBrowser: true };
+  const option = { variant_id: 'a', variant_options: null, variant_label: 'A' };
+
+  it('keeps where the status of the page came from', () => {
+    expect(reviewedStock(review)).toEqual(review);
+    expect(reviewedStock({ stockStatus: 'in_stock' })).toEqual({ stockStatus: 'in_stock', stockFromBrowser: undefined });
+  });
+
+  it('gives a picked option its own status, never the one the browser read for the whole page', () => {
+    expect(reviewedStock(review, { ...option, stock_status: 'in_stock' })).toEqual({ stockStatus: 'in_stock', stockFromBrowser: false });
+    expect(reviewedStock(review, option)).toEqual({ stockStatus: 'unknown', stockFromBrowser: false });
+    expect(reviewedStock({ stockStatus: 'in_stock' }, option).stockStatus).toBe('in_stock');
   });
 });

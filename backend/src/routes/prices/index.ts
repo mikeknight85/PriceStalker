@@ -48,7 +48,7 @@ router.post('/:productId/refresh', asyncHandler(async (req: AuthRequest, res: Re
     return;
   }
 
-  const result = await productRefreshService.refreshProduct(product);
+  const result = await productRefreshService.refreshProduct(product, { manual: true });
 
   res.json({
     message: result.stockStatus === 'out_of_stock'

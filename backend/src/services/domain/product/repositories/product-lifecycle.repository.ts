@@ -249,6 +249,7 @@ export const productLifecycleRepository = {
          variant_changed_at = CURRENT_TIMESTAMP, stock_status = 'unknown', anchor_price = NULL,
          preferred_extraction_method = NULL, needs_price_review = false, failure_streak = 0,
          page_gone_streak = 0, unavailable_reason = NULL,
+         browser_stock_checked_at = NULL, stock_from_browser = false,
          checking_paused = checking_paused AND NOT auto_paused, auto_paused = false` : ''}
        WHERE id = $1`,
       [
