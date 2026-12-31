@@ -52,7 +52,78 @@ docker service inspect pricestalker_frontend --format '{{.Spec.TaskTemplate.Cont
   node. The old data stays on the old node.
 - If the image tag is not `stable`, set `PRICESTALKER_TAG` to it. Otherwise the
   deploy changes the version, and database migrations cannot be undone.
-- Take a [database backup](../developer/DATABASE.md#2-database-backup) first.
+- Take a [database backup](#back-up-update-and-go-back) first.
+
+### Check the database before you deploy the file
+
+> **Warning:** `deploy/swarm-stack.yml` runs `postgres:16-alpine` and mounts the
+> volume `postgres` at `/var/lib/postgresql/data`. If your database already runs a
+> newer major version, or uses another volume or mount path, do not deploy the
+> file unchanged. PostgreSQL 16 cannot read newer data: the database fails to
+> start, or comes up old or empty. PriceStalker then looks like a new install.
+
+Show what runs now and compare it with the `postgres` service in the file:
+
+```bash
+docker service inspect pricestalker_postgres --format \
+  '{{.Spec.TaskTemplate.ContainerSpec.Image}} {{json .Spec.TaskTemplate.ContainerSpec.Mounts}}'
+docker exec $(docker ps -q -f name=pricestalker_postgres) \
+  psql -U postgres -d priceghost -c 'SHOW server_version' -c 'SELECT count(*) FROM products'
+```
+
+The major version, the volume name and the mount path must all match. If one
+differs, keep your own stack file, or update only the images as described next.
+
+## Back up, update and go back
+
+These commands update the images of a running stack without `docker stack deploy`.
+They leave the database service alone, whatever version it runs. Run them in
+`bash`, on the node that runs PostgreSQL. It must be a manager node.
+
+Stop the backend first. The database then cannot change after the backup, and the
+old and the new backend never run together. If they do, products are checked twice
+and alerts can be sent twice.
+
+```bash
+set -o pipefail
+docker service inspect pricestalker_backend pricestalker_frontend pricestalker_scraper \
+  --format '{{.Spec.Name}} {{.Spec.TaskTemplate.ContainerSpec.Image}}' | tee images-before.txt
+
+docker service scale pricestalker_backend=0
+docker exec $(docker ps -q -f name=pricestalker_postgres) \
+  pg_dump -U postgres --no-owner --no-privileges priceghost | gzip > backup.sql.gz
+gunzip -c backup.sql.gz | tail -5 | grep 'database dump complete'
+```
+
+Go on only if the last command printed a line. Replace `VERSION` with the release,
+without a leading `v`:
+
+```bash
+TAG=VERSION
+docker service update --with-registry-auth --replicas 1 \
+  --image ghcr.io/mikeknight85/pricestalker-backend:$TAG pricestalker_backend
+docker service update --with-registry-auth \
+  --image ghcr.io/mikeknight85/pricestalker-frontend:$TAG pricestalker_frontend
+docker service update --with-registry-auth \
+  --image ghcr.io/mikeknight85/pricestalker-scraper:$TAG pricestalker_scraper
+docker service logs --since 5m pricestalker_backend 2>&1 | grep -E 'Migrations|Running on port'
+```
+
+To go back, restore the backup and start the old images. **This replaces the whole
+database**, so everything recorded since the backup is lost:
+
+```bash
+docker service scale pricestalker_backend=0
+PG=$(docker ps -q -f name=pricestalker_postgres)
+docker exec $PG psql -v ON_ERROR_STOP=1 -U postgres -d postgres \
+  -c 'DROP DATABASE priceghost WITH (FORCE)' -c 'CREATE DATABASE priceghost'
+gunzip -c backup.sql.gz | docker exec -i $PG \
+  psql -q -v ON_ERROR_STOP=1 --single-transaction -U postgres -d priceghost > /dev/null
+```
+
+Then run the three `docker service update` commands again, with the images from
+`images-before.txt`. Restore a backup into the same major version of PostgreSQL or
+a newer one, not an older one.
 
 ## Deploy from the command line
 
