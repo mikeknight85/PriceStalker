@@ -154,3 +154,124 @@ describe('sanitizeProductImage', () => {
     });
   });
 });
+
+describe('spacer and empty stand-in images (#389)', () => {
+  describe('rejects the lazy-load placeholders that were being stored as product images', () => {
+    it('rejects the Demandware/SFCC empty.gif from the reported product', () => {
+      // Verbatim from #389: ralphlauren.com.au stored this as `image_url`
+      // because `og:image` did not resolve and the next candidate --
+      // `.thumb-img img::attr(src)` -- returned the lazy-load placeholder.
+      expect(
+        isPlaceholderImageUrl(
+          'https://www.ralphlauren.com.au/on/demandware.static/Sites-RalphLauren_AU-Site/-/default/dwa88d3a49/images/empty.gif'
+        )
+      ).toBe(true);
+    });
+
+    it('rejects every extension a spacer ships with', () => {
+      expect(isPlaceholderImageUrl('https://x.test/i/empty.gif')).toBe(true);
+      expect(isPlaceholderImageUrl('https://x.test/i/empty.png')).toBe(true);
+      expect(isPlaceholderImageUrl('https://x.test/i/empty.svg')).toBe(true);
+      expect(isPlaceholderImageUrl('https://x.test/i/empty.webp')).toBe(true);
+    });
+
+    it('rejects the other common names for the same 1x1 transparent GIF', () => {
+      expect(isPlaceholderImageUrl('https://x.test/i/shim.gif')).toBe(true);
+      expect(isPlaceholderImageUrl('https://x.test/i/shim.png')).toBe(true);
+      expect(isPlaceholderImageUrl('https://x.test/i/clear.gif')).toBe(true);
+      expect(isPlaceholderImageUrl('https://x.test/i/clear.png')).toBe(true);
+    });
+
+    it('rejects format and US-spelling variants of the existing markers', () => {
+      expect(isPlaceholderImageUrl('https://x.test/i/pixel.png')).toBe(true);
+      expect(isPlaceholderImageUrl('https://x.test/i/grey.png')).toBe(true);
+      expect(isPlaceholderImageUrl('https://x.test/i/gray.gif')).toBe(true);
+      expect(isPlaceholderImageUrl('https://x.test/i/gray.png')).toBe(true);
+    });
+
+    it('still rejects the markers that were already covered', () => {
+      expect(isPlaceholderImageUrl('https://x.test/i/blank.gif')).toBe(true);
+      expect(isPlaceholderImageUrl('https://x.test/i/spacer.png')).toBe(true);
+      expect(isPlaceholderImageUrl('https://x.test/i/transparent.gif')).toBe(true);
+      expect(isPlaceholderImageUrl('https://x.test/i/grey.gif')).toBe(true);
+      expect(isPlaceholderImageUrl('https://x.test/i/1x1.gif')).toBe(true);
+    });
+
+    it('rejects a spacer carrying a cache-busting query on a relative URL', () => {
+      // A relative URL is matched as a whole string rather than via `new URL`,
+      // so the query has to be stripped here or the basename never matches.
+      expect(isPlaceholderImageUrl('/on/demandware.static/images/empty.gif?v=2')).toBe(true);
+    });
+
+    it.each(['1x1.trans.gif', 'transparent-pixel.gif', 'trans-pixel.gif', '1x1-pixel.gif', 'lazy_blank.gif'])(
+      'rejects the compound spacer name %s',
+      (name) => {
+        expect(isPlaceholderImageUrl(`https://x.test/assets/${name}`)).toBe(true);
+      }
+    );
+
+    it('rejects short-form and missing-image markers', () => {
+      expect(isPlaceholderImageUrl('https://x.test/i/noimg.png')).toBe(true);
+      expect(isPlaceholderImageUrl('https://x.test/i/no-img-large.jpg')).toBe(true);
+      expect(isPlaceholderImageUrl('https://x.test/i/no_img.png')).toBe(true);
+      expect(isPlaceholderImageUrl('https://x.test/i/product_noimg.png')).toBe(true);
+      expect(isPlaceholderImageUrl('https://x.test/i/image-missing.png')).toBe(true);
+      expect(isPlaceholderImageUrl('https://x.test/i/image_missing.png')).toBe(true);
+    });
+  });
+
+  /*
+   * The reason these are matched as whole filenames and not as substrings.
+   * Colour is part of the filename on a large share of retail product images,
+   * so a substring test on `grey.png`/`gray.png` discards real product shots.
+   * Every case below matches the corresponding substring and must still be
+   * accepted.
+   */
+  describe('accepts real product images whose filename ends in a spacer word', () => {
+    it('accepts colour-variant product shots', () => {
+      expect(isPlaceholderImageUrl('https://x.test/media/catalog/sofa-3-seater-grey.png')).toBe(false);
+      expect(isPlaceholderImageUrl('https://x.test/media/catalog/nike-air-max-gray.png')).toBe(false);
+      expect(isPlaceholderImageUrl('https://x.test/media/catalog/tee-light-gray.jpg')).toBe(false);
+    });
+
+    it('accepts products whose name contains a spacer word', () => {
+      expect(isPlaceholderImageUrl('https://x.test/p/crystal-clear.png')).toBe(false);
+      expect(isPlaceholderImageUrl('https://x.test/p/empty-bottle.jpg')).toBe(false);
+      expect(isPlaceholderImageUrl('https://x.test/p/clear-phone-case.webp')).toBe(false);
+      expect(isPlaceholderImageUrl('https://x.test/p/transparent-tape-50m.jpg')).toBe(false);
+    });
+
+    it.each(['pixel-grey.png', 'google-pixel.jpg', 'lazy-chair.jpg', 'empty-pixel-frame.png'])(
+      'accepts %s, where only some of the words are spacer words',
+      (name) => {
+        expect(isPlaceholderImageUrl(`https://x.test/p/${name}`)).toBe(false);
+      }
+    );
+
+    it.each(['domino-img-1.jpg', 'casino-img2.jpg', 'kimono_img_3.jpg', 'casinoimg.jpg'])(
+      'accepts %s, where "no img" is only part of a word',
+      (name) => {
+        expect(isPlaceholderImageUrl(`https://x.test/p/${name}`)).toBe(false);
+      }
+    );
+
+    it.each([
+      // Verbatim from #389: `d_transparent.gif` is a Cloudinary fallback
+      // transform in the middle of the path, not the file being served.
+      'https://resource.logitech.com/c_fill,q_auto,f_auto,dpr_1.0/d_transparent.gif/content/dam/logitech/en/products/mice/m650/update-2025/gallery/rose-medium/m650-rose-medium-top-angle-gallery-1.png',
+      'https://resource.logitech.com/w_800,c_lpad,ar_4:3,q_auto,f_auto,dpr_1.0/d_transparent.gif/content/dam/logitech/en/products/mice/m650/m650.png',
+    ])('accepts a Logitech URL with a /d_transparent.gif/ segment: %s', (url) => {
+      expect(isPlaceholderImageUrl(url)).toBe(false);
+      expect(resolveImageUrl(url, PAGE)).toBe(url);
+    });
+
+    it('accepts a Demandware locale path, which contains /default/', () => {
+      // `default-product` is a marker; a bare `/default/` path segment is not.
+      expect(
+        isPlaceholderImageUrl(
+          'https://x.test/on/demandware.static/Sites-X/-/default/dwabc/images/large/shirt-01.jpg'
+        )
+      ).toBe(false);
+    });
+  });
+});

@@ -24,7 +24,7 @@ export class RetailerMutationService {
       `Name: ${updated.name || 'Unknown'}`,
       `Domain: ${updated.domain}`,
       `Active: ${updated.active ? 'Yes' : 'No'}`,
-      `Engine: ${updated.use_browser_scraper ? 'Browser Scraper' : 'Standard (HTTP)'}`
+      `Engine: ${updated.use_browser_scraper ? 'Browser Scraper' : (updated.use_impersonated_http ? 'Impersonated HTTP (Impit)' : 'Standard (HTTP)')}`
     ];
     if (updated.name_selectors?.length > 0) manualTrace.push(`Name Selectors: ${JSON.stringify(updated.name_selectors)}`);
     if (updated.price_selectors?.length > 0) manualTrace.push(`Price Selectors: ${JSON.stringify(updated.price_selectors)}`);

@@ -8,7 +8,7 @@ This document describes the logging architecture, targets, configuration options
 
 PriceStalker is split into two primary backend components, each handling logging independently:
 1. **Backend API Service**: Utilizes a multi-target, structured system that routes messages to the console, local disk files, and the PostgreSQL database.
-2. **Scraper Service**: Uses a light console-focused logger optimized for streaming Puppeteer/stealth browsing operations.
+2. **Scraper Service**: Uses a light console-focused logger optimized for streaming Patchright/stealth browsing operations.
 
 ---
 

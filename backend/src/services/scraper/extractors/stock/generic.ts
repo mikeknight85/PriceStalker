@@ -10,7 +10,9 @@ export interface StockPhraseSet {
   fulfillmentNegation?: string[];
 }
 
-const ACTIVE_BUY_CTA_PHRASES = [
+type CheerioNode = ReturnType<CheerioAPI>;
+
+const BUY_BUTTON_PHRASES = [
   'add to cart',
   'add to basket',
   'add to bag',
@@ -24,6 +26,39 @@ const ACTIVE_BUY_CTA_PHRASES = [
   'añadir al carrito',
   'aggiungi al carrello',
 ];
+
+const BUY_BUTTON_SELECTOR =
+  'button, a, input[type="submit"], input[type="button"], [role="button"], .btn, .button';
+
+const MAX_BUY_BUTTON_LABEL_LENGTH = 60;
+
+/** Labels that contain a buy phrase but do not buy the product right now. */
+const NON_PURCHASE_LABEL_PATTERN =
+  /\b(?:buy\s+now[,.\s]+pay\s+later|afterpay|klarna|zip\s*pay|affirm|sezzle|humm|laybuy|pay\s+in\s+4|pay\s+later|learn\s+more|how\s+it\s+works|why\s+can'?t)\b/i;
+
+const NON_PURCHASE_LABEL_PHRASES = [
+  'pre-order',
+  'preorder',
+  'out of stock',
+  'sold out',
+  'unavailable',
+  'notify',
+];
+
+/** Containers whose buy buttons belong to some other product. */
+const SECONDARY_CONTAINER_SELECTOR =
+  'nav, header, footer, aside, [class*="recommend" i], [class*="related" i], [class*="similar" i], [class*="carousel" i], [class*="upsell" i], [class*="cross-sell" i], [class*="frequently-bought" i], [class*="also-bought" i], [id*="recommend" i], [id*="related" i], [id*="carousel" i], [id*="upsell" i]';
+
+const INACTIVE_BUTTON_CLASS_PATTERN =
+  /(?:^|[-_])(disabled|sold[-_]?out|out[-_]?of[-_]?stock|unavailable)(?:$|[-_])/;
+
+const HIDDEN_CLASS_TOKENS = new Set(['hidden', 'is-hidden', 'visually-hidden', 'sr-only']);
+
+const RESPONSIVE_VISIBLE_D_NONE_PATTERN =
+  /\bd-(sm|md|lg|xl|xxl)-(block|inline|flex|grid|table)\b/i;
+
+const INACTIVE_ANCESTOR_SELECTOR =
+  'fieldset[disabled], [aria-disabled="true"], [hidden], [aria-hidden="true"], .disabled';
 
 function escapeRegex(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -59,40 +94,73 @@ export function maskFulfillmentNegationPhrases(text: string, negationPhrases?: s
   return masked.replace(/\s+/g, ' ');
 }
 
-function isElementDisabled($: CheerioAPI, el: any): boolean {
-  const attribs = el?.attribs || {};
-  if (attribs.disabled !== undefined && String(attribs.disabled).toLowerCase() !== 'false') {
-    return true;
-  }
-  if (String(attribs['aria-disabled'] || '').toLowerCase() === 'true') {
-    return true;
-  }
-  if (String(attribs['data-disabled'] || '').toLowerCase() === 'true') {
-    return true;
-  }
-  if (attribs.hidden !== undefined || String(attribs['aria-hidden'] || '').toLowerCase() === 'true') {
-    return true;
-  }
-  if (/display\s*:\s*none|visibility\s*:\s*hidden/i.test(String(attribs.style || ''))) {
-    return true;
-  }
-  const classNames = String(attribs.class || '')
-    .toLowerCase()
-    .split(/\s+/)
-    .filter(Boolean);
-  if (classNames.some(c => c === 'disabled' || c === 'd-none' || c === 'hidden' || /(?:^|[-_])disabled$/i.test(c))) {
-    return true;
-  }
-  if ($(el).closest('fieldset[disabled], [aria-disabled="true"], [hidden], [aria-hidden="true"], .disabled, .d-none').length > 0) {
-    return true;
-  }
-  return false;
+function hasHiddenInlineStyle(node: CheerioNode): boolean {
+  const style = (node.attr('style') || '').toLowerCase();
+  return (
+    /(?:^|;)\s*display\s*:\s*none\b/.test(style) ||
+    /(?:^|;)\s*visibility\s*:\s*hidden\b/.test(style)
+  );
 }
 
-function getButtonLabel($: CheerioAPI, el: any): string {
-  const attribs = el?.attribs || {};
-  const raw = $(el).text().trim() || String(attribs.value || '') || String(attribs['aria-label'] || '');
-  return raw.toLowerCase().replace(/\s+/g, ' ').trim();
+function isButtonInactive($: CheerioAPI, $el: CheerioNode): boolean {
+  if ($el.attr('disabled') !== undefined) return true;
+  if (($el.attr('aria-disabled') || '').toLowerCase() === 'true') return true;
+  if (($el.attr('data-disabled') || '').toLowerCase() === 'true') return true;
+  if (($el.attr('data-available') || '').toLowerCase() === 'false') return true;
+  if (($el.attr('data-soldout') || '').toLowerCase() === 'true') return true;
+  if (($el.attr('data-sold-out') || '').toLowerCase() === 'true') return true;
+
+  const classTokens = ($el.attr('class') || '').toLowerCase().split(/\s+/).filter(Boolean);
+  for (const token of classTokens) {
+    if (HIDDEN_CLASS_TOKENS.has(token)) return true;
+    if (INACTIVE_BUTTON_CLASS_PATTERN.test(token) && !/^(?:not|non)[-_]disabled$/.test(token)) {
+      return true;
+    }
+  }
+
+  if (hasHiddenInlineStyle($el)) return true;
+  // `closest` starts at the button itself, so this also covers its own attributes.
+  if ($el.closest(INACTIVE_ANCESTOR_SELECTOR).length > 0) return true;
+
+  let ancestorHidden = false;
+  $el.parents().each((_, parent) => {
+    if (hasHiddenInlineStyle($(parent))) {
+      ancestorHidden = true;
+      return false;
+    }
+  });
+
+  return ancestorHidden;
+}
+
+function getButtonLabel($el: CheerioNode): string {
+  const raw = $el.text().trim() || $el.attr('value') || $el.attr('aria-label') || '';
+  return raw.replace(/\s+/g, ' ').trim().toLowerCase();
+}
+
+/**
+ * The single answer to "can this product be bought from this page right now?".
+ *
+ * A control counts only if its label is an explicit purchase action, nothing in
+ * the label says otherwise (instalment plans, pre-orders, sold out), it does not
+ * sit in a widget selling another product, and it is neither disabled nor hidden.
+ * Checks run cheapest first: ancestors are walked only for matching labels.
+ */
+function hasActiveBuyButton($: CheerioAPI, area: CheerioNode, phrases: StockPhraseSet): boolean {
+  const disqualifyingPhrases = [...NON_PURCHASE_LABEL_PHRASES, ...phrases.pre, ...phrases.oos]
+    .map((p) => p.trim().toLowerCase())
+    .filter(Boolean);
+
+  return area.find(BUY_BUTTON_SELECTOR).toArray().some((el) => {
+    const $el = $(el);
+    const label = getButtonLabel($el);
+    if (!label || label.length > MAX_BUY_BUTTON_LABEL_LENGTH) return false;
+    if (!BUY_BUTTON_PHRASES.some((p) => label.includes(p))) return false;
+    if (NON_PURCHASE_LABEL_PATTERN.test(label)) return false;
+    if (disqualifyingPhrases.some((p) => label.includes(p))) return false;
+    if ($el.closest(SECONDARY_CONTAINER_SELECTOR).length > 0) return false;
+    return !isButtonInactive($, $el);
+  });
 }
 
 /**
@@ -111,99 +179,53 @@ export function checkGenericStockPhrases(
 
   if (targetedArea.length === 0) return null;
 
-  // Clone and prune noise for phrase matching to prevent reading from script/style/json-ld blocks
+  // Clone and prune noise for phrase matching to prevent reading from
+  // script/style/json-ld blocks, page chrome, and closed or hidden modals and
+  // templates. Scoped to the phrase-matching clone only -- `targetedArea`
+  // itself is untouched, so this prunes nothing the extractors read.
   const prunedArea = targetedArea.clone();
-  prunedArea.find('script, style, noscript').remove();
-
-  const rawText = prunedArea.text().toLowerCase();
-  const maskedText = maskFulfillmentNegationPhrases(rawText, phrases.fulfillmentNegation);
-
-  const interactiveElements = prunedArea.find('button, a, input[type="submit"], input[type="button"], [role="button"], .btn, .button');
-
-  const hasAddToCartButton = interactiveElements.filter((_, el) => {
-    if (isElementDisabled($, el)) return false;
-    const text = getButtonLabel($, el);
-    if (!text) return false;
-    return phrases.is.some((p: string) => text.includes(p.toLowerCase())) &&
-           !text.includes('pre-order') && !text.includes('preorder') &&
-           !text.includes('out of stock') && !text.includes('sold out');
-  }).length > 0;
-
-  // Strengthened primary purchase CTA check: only explicit purchase actions (never passive
-  // tokens like 'available' or 'clearance') inside enabled, non-nav/footer/carousel controls.
-  const hasActiveBuyCta = interactiveElements.filter((_, el) => {
-    if (isElementDisabled($, el)) return false;
-    if (
-      $(el).closest(
-        'nav, header, footer, aside, [class*="recommend" i], [class*="related" i], [class*="similar" i], [class*="carousel" i], [class*="upsell" i], [class*="cross-sell" i], [class*="frequently-bought" i], [class*="also-bought" i], [id*="recommend" i], [id*="related" i], [id*="carousel" i], [id*="upsell" i]'
-      ).length > 0
-    ) {
-      return false;
+  prunedArea
+    .find('script, style, noscript, header, footer, nav, template, dialog:not([open]), [hidden]')
+    .remove();
+  prunedArea.find('.d-none').each((_, el) => {
+    const classAttr = $(el).attr('class') || '';
+    if (!RESPONSIVE_VISIBLE_D_NONE_PATTERN.test(classAttr)) {
+      $(el).remove();
     }
-    const text = getButtonLabel($, el);
-    if (!text || text.length > 60) return false;
-
-    const matchesBuyAction = ACTIVE_BUY_CTA_PHRASES.some(p => text.includes(p));
-    if (!matchesBuyAction) return false;
-
-    if (
-      /\b(?:buy\s+now[,.\s]+pay\s+later|afterpay|klarna|zip\s*pay|affirm|sezzle|humm|laybuy|pay\s+in\s+4|pay\s+later|learn\s+more|how\s+it\s+works|why\s+can'?t)\b/i.test(
-        text
-      )
-    ) {
-      return false;
-    }
-
-    if (
-      text.includes('pre-order') ||
-      text.includes('preorder') ||
-      text.includes('out of stock') ||
-      text.includes('sold out') ||
-      text.includes('unavailable') ||
-      text.includes('notify')
-    ) {
-      return false;
-    }
-
-    if (phrases.pre.some((p: string) => text.includes(p.toLowerCase()))) return false;
-    if (phrases.oos.some((p: string) => text.includes(p.toLowerCase()))) return false;
-
-    return true;
-  }).length > 0;
+  });
+  const textToSearch = prunedArea.text().toLowerCase();
+  const maskedText = maskFulfillmentNegationPhrases(textToSearch, phrases.fulfillmentNegation);
 
   // Specific generic tokens
-  if (rawText.includes('schema.org/instock') || rawText.includes('schema.org/onlineonly')) {
+  if (textToSearch.includes('schema.org/instock') || textToSearch.includes('schema.org/onlineonly')) {
     return { value: 'in_stock', method: 'generic-phrases', context: 'instock/onlineonly', confidence: 0.50 };
   }
-  if (rawText.includes('schema.org/outofstock')) {
+  if (textToSearch.includes('schema.org/outofstock')) {
     return { value: 'out_of_stock', method: 'generic-phrases', context: 'outofstock', confidence: 0.50 };
   }
-  if (rawText.includes('schema.org/preorder')) {
+  if (textToSearch.includes('schema.org/preorder')) {
     return { value: 'pre_order', method: 'generic-phrases', context: 'preorder', confidence: 0.50 };
   }
 
   // Member only check
   const memberPhrases = (domainConfig?.member_only_phrases?.length ? domainConfig.member_only_phrases : []) || [];
-  if (memberPhrases.some((p: string) => rawText.includes(p.toLowerCase()))) {
+  if (memberPhrases.some((p: string) => textToSearch.includes(p.toLowerCase()))) {
     return { value: 'member_only', method: 'generic-phrases', context: 'member-only-phrases', confidence: 0.50 };
   }
 
-  // Pre-order phrases precede active buy CTA and OOS checks
-  if (phrases.pre.some((p: string) => rawText.includes(p.toLowerCase()))) {
+  // Buy signals / Precedence Check
+  // Check preorder phrases first, then an active buy CTA (issue #346) so stray body-text
+  // OOS phrases (e.g. "discontinued" in press quotes) do not override an enabled Add to Cart button.
+  if (phrases.pre.some((p: string) => textToSearch.includes(p.toLowerCase()))) {
     return { value: 'pre_order', method: 'generic-phrases', context: 'generic-pre-phrases', confidence: 0.50 };
   }
-
-  // An enabled, interactive primary purchase CTA supersedes ambient body OOS phrases
-  // (e.g. store-fulfillment notices), unless explicit schema OOS or pre-order dictated otherwise.
-  if (hasActiveBuyCta) {
-    return { value: 'in_stock', method: 'generic-phrases', context: 'active-buy-cta', confidence: 0.50 };
+  if (hasActiveBuyButton($, prunedArea, phrases)) {
+    return { value: 'in_stock', method: 'generic-phrases', context: 'active-buy-button', confidence: 0.50 };
   }
-
   if (phrases.oos.some((p: string) => maskedText.includes(p.toLowerCase()))) {
     return { value: 'out_of_stock', method: 'generic-phrases', context: 'generic-oos-phrases', confidence: 0.50 };
   }
-
-  if (hasAddToCartButton || phrases.is.some((p: string) => maskedText.includes(p.toLowerCase()))) {
+  if (phrases.is.some((p: string) => maskedText.includes(p.toLowerCase()))) {
     return { value: 'in_stock', method: 'generic-phrases', context: 'generic-is-phrases', confidence: 0.50 };
   }
 

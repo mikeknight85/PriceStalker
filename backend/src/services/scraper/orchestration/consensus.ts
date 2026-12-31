@@ -200,6 +200,7 @@ export async function runConsensusPhase(
         'member-price',
         'pre-order-price',
         'json-ld',
+        'schema-microdata',
         'custom-css',
         'custom-regex',
         'expert-ai',
@@ -215,7 +216,8 @@ export async function runConsensusPhase(
       // straight through the guardrail this block exists to apply.
       const isCorroborated = !!winningGroupSources && winningGroupSources.size > 1;
 
-      const isJsonLdWithoutCorroboration = method === 'json-ld' && !isCorroborated;
+      const isStructuredDataWithoutCorroboration =
+        (method === 'json-ld' || method === 'schema-microdata') && !isCorroborated;
 
       // Drift in both directions. Only the downward half was checked, so a
       // price that spiked -- a currency mix-up, a wrong element, a bundle price
@@ -224,10 +226,10 @@ export async function runConsensusPhase(
       const isExtremeDrift = !!anchorPrice &&
         (resolvedPrice < anchorPrice * PRICE_DRIFT_LOWER || resolvedPrice > anchorPrice * PRICE_DRIFT_UPPER);
       
-      if (!isHighConfidence || isJsonLdWithoutCorroboration || isExtremeDrift) {
+      if (!isHighConfidence || isStructuredDataWithoutCorroboration || isExtremeDrift) {
         let reason = '';
         if (!isHighConfidence) reason = `low confidence method (${method})`;
-        else if (isJsonLdWithoutCorroboration) reason = 'uncorroborated json-ld';
+        else if (isStructuredDataWithoutCorroboration) reason = `uncorroborated ${method}`;
         else if (isExtremeDrift) reason = `extreme drift (price ${resolvedPrice} vs anchor ${anchorPrice})`;
         
         extractionSteps.push(`Consensus | Guardrail | Price nullified due to ${reason}`);

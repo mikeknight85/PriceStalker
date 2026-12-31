@@ -30,7 +30,7 @@ export function startSettingsListener() {
 
           debounceTimeout = setTimeout(() => {
             const payloads = Array.from(pendingPayloads).join(', ');
-            logger.info(`System | Settings Listener | Notifications processed: [${payloads}]. Clearing cache.`, 'System');
+            logger.debug(`System | Settings Listener | Notifications processed: [${payloads}]. Clearing cache.`, 'System');
             configCache.invalidate();
             regionalMappingCache.clear();
             settingsCache.clear();

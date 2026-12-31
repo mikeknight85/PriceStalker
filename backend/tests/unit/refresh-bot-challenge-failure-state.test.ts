@@ -19,7 +19,7 @@ import type { UnavailableReason } from '../../src/types/availability';
  * is what the scraper used to return for a challenge. The rest assert the fix.
  */
 
-const { repo, prices, persistence, notifications, scrape } = vi.hoisted(() => ({
+const { repo, prices, persistence, notifications, scrape, loggerError } = vi.hoisted(() => ({
   repo: {
     getPreferredExtractionMethod: vi.fn().mockResolvedValue(null),
     getAnchorPrice: vi.fn().mockResolvedValue(null),
@@ -42,6 +42,7 @@ const { repo, prices, persistence, notifications, scrape } = vi.hoisted(() => ({
     notifyPriceAnnounced: vi.fn().mockResolvedValue(undefined),
   },
   scrape: vi.fn(),
+  loggerError: vi.fn(),
 }));
 
 vi.mock('../../src/models', () => ({
@@ -65,7 +66,7 @@ vi.mock('../../src/utils/system/url-safety', () => ({
 }));
 
 vi.mock('../../src/utils/system/logger', () => ({
-  logger: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} },
+  logger: { info: () => {}, warn: () => {}, error: loggerError, debug: () => {} },
 }));
 
 const product = (over: Partial<Product> = {}): Product => ({
@@ -274,5 +275,50 @@ describe('page-gone streak debouncing and auto-pause recovery (commit 98c97da)',
 
     expect(repo.setPaused).not.toHaveBeenCalled();
     expect(notifications.notifyProductRestored).not.toHaveBeenCalled();
+  });
+
+  it('resolves promptly even when notification delivery hangs', async () => {
+    notifications.notifyProductRestored.mockReturnValueOnce(new Promise<void>(() => {}));
+
+    const recovered: ScrapedProductWithVoting = {
+      ...gone(),
+      unavailableReason: undefined,
+      stockStatus: 'in_stock',
+      price: { price: 79, currency: 'CHF' },
+    };
+
+    await refresh(recovered, {
+      stock_status: 'not_available',
+      checking_paused: true,
+      auto_paused: true,
+    });
+
+    expect(repo.setPaused).toHaveBeenCalledWith(42, false, false);
+    expect(repo.setUnavailableReason).toHaveBeenCalledWith(42, null);
+    expect(notifications.notifyProductRestored).toHaveBeenCalledWith(expect.objectContaining({ id: 42 }));
+  });
+
+  it('still resolves cleanly if notification dispatch rejects unexpectedly', async () => {
+    notifications.notifyProductRestored.mockRejectedValueOnce(new Error('smtp exploded'));
+
+    const recovered: ScrapedProductWithVoting = {
+      ...gone(),
+      unavailableReason: undefined,
+      stockStatus: 'in_stock',
+      price: { price: 79, currency: 'CHF' },
+    };
+
+    await refresh(recovered, {
+      stock_status: 'not_available',
+      checking_paused: true,
+      auto_paused: true,
+    });
+
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(loggerError).toHaveBeenCalledWith(
+      'Product | Notify | Unexpected dispatch error',
+      'Products',
+      expect.objectContaining({ error: expect.any(Error) })
+    );
   });
 });

@@ -5,11 +5,15 @@ vi.mock('axios', () => ({
 }));
 
 const sentMail: any[] = [];
+const transportConfigs: any[] = [];
 vi.mock('nodemailer', () => ({
   default: {
-    createTransport: () => ({
-      sendMail: async (mail: any) => { sentMail.push(mail); return {}; },
-    }),
+    createTransport: (config: any) => {
+      transportConfigs.push(config);
+      return {
+        sendMail: async (mail: any) => { sentMail.push(mail); return {}; },
+      };
+    },
   },
 }));
 
@@ -67,6 +71,7 @@ function wireText(): string {
 beforeEach(() => {
   post.mockClear();
   sentMail.length = 0;
+  transportConfigs.length = 0;
 });
 
 describe('every provider covers every event', () => {
@@ -568,4 +573,30 @@ describe('ntfy authentication', () => {
     await provider!.send(base);
     expect(post.mock.calls[0][2]?.headers?.Authorization).toBe('Bearer tk_12345');
   });
+});
+
+describe('provider timeouts', () => {
+  it('EmailProvider configures bounded SMTP connection, greeting, and socket timeouts', async () => {
+    await new EmailProvider('smtp.example', 25, 'a@example.com', 'b@example.com', null, null).send(base);
+
+    expect(transportConfigs).toHaveLength(1);
+    const config = transportConfigs[0];
+    expect(config.connectionTimeout).toBeGreaterThan(0);
+    expect(config.connectionTimeout).toBeLessThanOrEqual(15000);
+    expect(config.greetingTimeout).toBeGreaterThan(0);
+    expect(config.greetingTimeout).toBeLessThanOrEqual(15000);
+    expect(config.socketTimeout).toBeGreaterThan(0);
+    expect(config.socketTimeout).toBeLessThanOrEqual(15000);
+  });
+
+  for (const provider of PROVIDERS) {
+    it(`${provider.name} passes a bounded request timeout to axios`, async () => {
+      await provider.send(base);
+
+      expect(post).toHaveBeenCalledTimes(1);
+      const config = post.mock.calls[0][2];
+      expect(config?.timeout).toBeGreaterThan(0);
+      expect(config?.timeout).toBeLessThanOrEqual(10000);
+    });
+  }
 });
