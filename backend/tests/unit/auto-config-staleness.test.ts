@@ -293,4 +293,42 @@ describe('Auto-Config Selector Staleness & Eviction Unit Tests', () => {
     expect(mockUpsert).toHaveBeenCalledTimes(1);
     expect(mockUpsert.mock.calls[0][0].use_impersonated_http).toBe(true);
   });
+
+  // The save is skipped when nothing structural changed (#375), so a flag missing
+  // from that comparison is dropped without an error.
+  it('saves a newly learned use_impersonated_http when nothing else changed', async () => {
+    const { retailerRepository } = await import('../../src/models');
+    const save = async (existing: Record<string, unknown> | null, learned: boolean) => {
+      mockUpsert.mockClear();
+      vi.mocked(retailerRepository.getByDomainForUpdate).mockResolvedValueOnce(
+        existing as unknown as Awaited<ReturnType<typeof retailerRepository.getByDomainForUpdate>>
+      );
+      await runAutoRetailerConfig({
+        url: 'https://example.com/product',
+        productId: 123,
+        html: '<html></html>',
+        scrapedData: {
+          price: { price: 99.99, currency: 'USD' },
+          priceCandidates: [],
+          selectedMethod: 'json-ld',
+          needsReview: false,
+          name: 'Test Product',
+          stockStatus: 'in_stock',
+          imageUrl: '',
+          url: 'https://example.com/product',
+          aiStatus: null,
+          ...(learned ? { learnedFlags: { use_impersonated_http: true } } : {}),
+        },
+        source: 'refresh',
+        client: mockClient as unknown as import('pg').PoolClient,
+      });
+      return mockUpsert.mock.calls[0]?.[0];
+    };
+
+    // What a previous save left in the row, so the next one has nothing to do.
+    const stored = { ...(await save(null, false)), id: 1, name: 'Example', use_impersonated_http: false };
+    expect(await save(stored, false)).toBeUndefined();
+
+    expect(await save(stored, true)).toMatchObject({ use_impersonated_http: true });
+  });
 });

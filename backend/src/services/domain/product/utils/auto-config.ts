@@ -188,6 +188,9 @@ export async function runAutoRetailerConfig(params: {
       const nextUseBrowserScraper = scrapedData?.learnedFlags?.use_browser_scraper
         ? true
         : existing?.use_browser_scraper;
+      const nextUseImpersonatedHttp = scrapedData?.learnedFlags?.use_impersonated_http
+        ? true
+        : existing?.use_impersonated_http;
       const nextUseProxyHttp = scrapedData?.learnedFlags?.use_proxy_http && existing?.use_proxy_http !== false
         ? true
         : existing?.use_proxy_http;
@@ -209,6 +212,7 @@ export async function runAutoRetailerConfig(params: {
         || finalName !== existing.name
         || existing.active !== true
         || nextUseBrowserScraper !== existing.use_browser_scraper
+        || nextUseImpersonatedHttp !== existing.use_impersonated_http
         || nextUseProxyHttp !== existing.use_proxy_http
         || nextUseProxyBrowser !== existing.use_proxy_browser
         || (!existing.description && Boolean(nextDescription));
