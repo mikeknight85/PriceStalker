@@ -8,6 +8,7 @@ export interface RetailerConfig {
   use_proxy_http: boolean | null;
   use_proxy_browser: boolean | null;
   use_browser_scraper: boolean;
+  use_impersonated_http?: boolean;
   currency_hint: string | null;
   name_selectors: string[];
   retailer_name_selectors: string[];

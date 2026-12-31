@@ -234,8 +234,8 @@ export default function SystemSection() {
           <label>Browser Scraper URL</label>
           <input type="text" className="form-control" value={systemSettings?.remote_scraper_url || ''} onChange={e => setSystemSettings(s => s ? { ...s, remote_scraper_url: e.target.value } : null)} placeholder="http://scraper:5100/scrape" />
           <small style={{ color: 'var(--text-muted)' }}>
-            Where the browser scraper service is running. Retailers with
-            &ldquo;Use Browser Scraper&rdquo; enabled are fetched through it.
+            Where the browser scraper service is running. Retailers set to
+            &ldquo;Browser Scraper (Chromium)&rdquo; are fetched through it.
           </small>
         </div>
       </CollapsibleCard>

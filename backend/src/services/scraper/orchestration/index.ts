@@ -39,6 +39,19 @@ export async function scrapeProduct(url: string, userId?: number): Promise<Scrap
   };
 }
 
+function emptyResult(url: string): ScrapedProductWithVoting {
+  return {
+    name: null,
+    price: null,
+    imageUrl: null,
+    url,
+    stockStatus: 'unknown',
+    aiStatus: null,
+    priceCandidates: [],
+    needsReview: false
+  };
+}
+
 /**
  * Full-featured scraper orchestration with voting and consensus logic.
  */
@@ -54,16 +67,7 @@ export async function scrapeProductWithVoting(
 ): Promise<ScrapedProductWithVoting> {
   const requestId = getLogContext()?.requestId || `REQ-${randomUUID()}`;
   return runWithLogContext({ requestId }, async () => {
-    const result: ScrapedProductWithVoting = {
-      name: null,
-      price: null,
-      imageUrl: null,
-      url,
-      stockStatus: 'unknown',
-      aiStatus: null,
-      priceCandidates: [],
-      needsReview: false
-    };
+    const result = emptyResult(url);
 
     let html = '';
     let $: any = null;
@@ -100,6 +104,7 @@ export async function scrapeProductWithVoting(
     // is updated on save even when AI auto-mapping is disabled (issue #45).
     const mergedLearnedFlags: {
       use_browser_scraper?: boolean;
+      use_impersonated_http?: boolean;
       use_proxy_http?: boolean;
       use_proxy_browser?: boolean;
     } = {
@@ -125,6 +130,52 @@ export async function scrapeProductWithVoting(
     
     currencyHint = extResults.currencyHint;
     localeHint = extResults.localeHint;
+
+    // The browser was asked only because impit's page showed no structured
+    // price. Selectors may still find one there, so extract that page as well:
+    // it wins when the browser's page has no price, and it alone decides what
+    // is learned when it says the same as the browser's, which keeps a
+    // server-rendered retailer from being sent to Chromium on every scrape.
+    let learnedFlags = acqResult.learnedFlags;
+    if (acqResult.unprovenPage) {
+      const { html: impitHtml, learnedFlags: impitFlags } = acqResult.unprovenPage;
+      const { load } = await import('cheerio');
+      const impit$ = load(impitHtml);
+      const impitResult = emptyResult(url);
+      const impitSteps: string[] = [];
+      const impitHints = await runExtractionPhase({
+        url,
+        userId,
+        html: impitHtml,
+        $: impit$,
+        domainConfig,
+        currencyHint: session.currencyHint,
+        localeHint: session.localeHint,
+        extractionSteps: impitSteps
+      }, impitResult);
+
+      const priceKeys = (r: ScrapedProductWithVoting) => (r.priceCandidates || []).map(c => `${c.price}|${c.currency}`);
+      const browserPrices = priceKeys(result);
+      const impitPrices = new Set(priceKeys(impitResult));
+
+      if (impitPrices.size > 0 && browserPrices.length === 0) {
+        extractionSteps.push('Scraper | Fallback | Browser page has no price; using the Impit page', ...impitSteps);
+        Object.assign(result, impitResult);
+        html = impitHtml;
+        $ = impit$;
+        currencyHint = impitHints.currencyHint;
+        localeHint = impitHints.localeHint;
+        learnedFlags = impitFlags;
+      } else if (
+        impitPrices.size > 0
+        && impitResult.stockStatus === result.stockStatus
+        && browserPrices.every(price => impitPrices.has(price))
+      ) {
+        extractionSteps.push('Scraper | Fallback | Impit page has the same prices; no browser needed for this retailer');
+        learnedFlags = impitFlags;
+      }
+      result.learnedFlags = learnedFlags;
+    }
 
     // --- Phase 3: Validation & Success-First Logic ---
     if (result.priceCandidates && result.priceCandidates.length > 0 && challenge) {
@@ -164,7 +215,7 @@ export async function scrapeProductWithVoting(
         !!overrideConfig,
         extractionSteps,
         productId,
-        { domain: session.lookupDomain, learnedFlags: acqResult.learnedFlags }
+        { domain: session.lookupDomain, learnedFlags }
       );
       if (maintainedConfig) {
         domainConfig = maintainedConfig;
@@ -217,7 +268,7 @@ export async function scrapeProductWithVoting(
             localeHint,
             productId,
             extractionSteps,
-            learnedFlags: acqResult.learnedFlags,
+            learnedFlags,
             isRefresh: !!domainConfig
           });
         }
@@ -232,7 +283,7 @@ export async function scrapeProductWithVoting(
             currencyHint,
             localeHint,
             extractionSteps,
-            learnedFlags: acqResult.learnedFlags,
+            learnedFlags,
             existingConfig: domainConfig
           });
         }

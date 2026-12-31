@@ -188,6 +188,9 @@ export async function runAutoRetailerConfig(params: {
       const nextUseBrowserScraper = scrapedData?.learnedFlags?.use_browser_scraper
         ? true
         : existing?.use_browser_scraper;
+      const nextUseImpersonatedHttp = scrapedData?.learnedFlags?.use_impersonated_http
+        ? true
+        : existing?.use_impersonated_http;
       const nextUseProxyHttp = scrapedData?.learnedFlags?.use_proxy_http && existing?.use_proxy_http !== false
         ? true
         : existing?.use_proxy_http;
@@ -209,6 +212,7 @@ export async function runAutoRetailerConfig(params: {
         || finalName !== existing.name
         || existing.active !== true
         || nextUseBrowserScraper !== existing.use_browser_scraper
+        || nextUseImpersonatedHttp !== existing.use_impersonated_http
         || nextUseProxyHttp !== existing.use_proxy_http
         || nextUseProxyBrowser !== existing.use_proxy_browser
         || (!existing.description && Boolean(nextDescription));
@@ -242,6 +246,7 @@ export async function runAutoRetailerConfig(params: {
         // Only ever learned positively — absence means "leave the stored value alone".
         // Respects explicit false ("Direct Only") overrides set by admins.
         ...(scrapedData?.learnedFlags?.use_browser_scraper ? { use_browser_scraper: true } : {}),
+        ...(scrapedData?.learnedFlags?.use_impersonated_http ? { use_impersonated_http: true } : {}),
         ...(scrapedData?.learnedFlags?.use_proxy_http && existing?.use_proxy_http !== false ? { use_proxy_http: true } : {}),
         ...(scrapedData?.learnedFlags?.use_proxy_browser && existing?.use_proxy_browser !== false ? { use_proxy_browser: true } : {})
       };
