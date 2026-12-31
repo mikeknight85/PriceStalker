@@ -1,6 +1,7 @@
 import { type CheerioAPI } from 'cheerio';
 import { ScrapedProductWithVoting } from '../../../types/scraper';
 import { RetailerConfig } from '../../../models';
+import { getSpacedText } from '../extractors/spaced-text';
 import { findInJsonLd } from './utils';
 
 export interface FulfillmentSignals {
@@ -17,6 +18,10 @@ const GENERIC_SELLER_PLACEHOLDERS = new Set([
 ]);
 
 const EXPLICIT_MARKETPLACE_SELLER_PATTERN = /\b(?:big\s*w\s+market|walmart\s+marketplace|target\s+plus|marketplace|market\s*place|third[\s-]party)\b/i;
+
+/** "Shipped by Monday", "shipped by 24 December": a deadline, not a seller. */
+const SHIPPING_DEADLINE_PATTERN =
+  /^(?:\d{1,2}(?:st|nd|rd|th)?\b|(?:mon|tues|wednes|thurs|fri|satur|sun)day\b|(?:mon|tue|wed|thu|fri|sat|sun|jan|feb|mar|apr|may|jun|jul|aug|sept?|oct|nov|dec)\b|(?:january|february|march|april|june|july|august|september|october|november|december)\b|(?:today|tomorrow|christmas)\b)/i;
 
 function normalizeAlnum(value: string): string {
   return value.toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -36,8 +41,12 @@ function buildRetailerTokens(pageUrl?: string | null, domainConfig?: Partial<Ret
   if (pageUrl) {
     try {
       const host = new URL(pageUrl).hostname;
-      const stripped = normalizeAlnum(stripDomainTld(host));
+      const withoutTld = stripDomainTld(host);
+      const stripped = normalizeAlnum(withoutTld);
       if (stripped.length >= 2) tokens.add(stripped);
+      // `eu.store.example.com` is still run by "Example".
+      const brandLabel = normalizeAlnum(withoutTld.split('.').pop() || '');
+      if (brandLabel.length >= 2) tokens.add(brandLabel);
       const fullHost = normalizeAlnum(host.replace(subdomainStrip, ''));
       if (fullHost.length >= 2) tokens.add(fullHost);
     } catch {
@@ -185,7 +194,7 @@ export function extractFulfillmentSignals(
         'script, style, noscript, header, footer, nav, aside, [class*="recommend" i], [class*="related" i], [class*="similar" i], [class*="carousel" i], [class*="upsell" i], [class*="cross-sell" i], [id*="recommend" i], [id*="related" i], [id*="carousel" i]'
       )
       .remove();
-    const scopedText = scoped.text().replace(/\s+/g, ' ').trim();
+    const scopedText = getSpacedText(scoped.toArray());
 
     // Online-only badges / labels (guarded against "not online only")
     if (/(?<!\bnot\s+)\b(online\s+only|delivery\s+only|home\s+delivery\s+only|available\s+online\s+only|web\s+only)\b/i.test(scopedText)) {
@@ -230,6 +239,9 @@ export function extractFulfillmentSignals(
         signals.push(`dom:seller(${rawVendor})`);
         break;
       }
+      if (verb === 'shipped' && SHIPPING_DEADLINE_PATTERN.test(rawVendor)) continue;
+      // Seller names are capitalised; "sold by hand" and "sold by independent shops" are prose.
+      if (/^[a-z'-]+$/.test(rawVendor.split(' ')[0])) continue;
       if (!isSameAsRetailer(rawVendor, retailerTokens)) {
         isMarketplace = true;
         signals.push(`dom:seller(${rawVendor})`);

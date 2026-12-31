@@ -613,3 +613,86 @@ describe('issue #261: store notices are not proof of online stock', () => {
     expect(maskFulfillmentNegationPhrases('Not available in store and online only')).not.toContain('available');
   });
 });
+
+describe('issue #261: buy button detector, phrase and guard matrix', () => {
+  const phrases = {
+    pre: CANONICAL_SELECTOR_ARRAYS.generic_pre_order_phrases,
+    oos: CANONICAL_SELECTOR_ARRAYS.generic_out_of_stock_phrases,
+    is: CANONICAL_SELECTOR_ARRAYS.generic_in_stock_phrases,
+    fulfillmentNegation: CANONICAL_SELECTOR_ARRAYS.generic_fulfillment_negation_phrases,
+  };
+  const check = (body: string) =>
+    checkGenericStockPhrases(cheerio.load(`<html><body><main><p>Sold out</p>${body}</main></body></html>`), phrases);
+
+  const labels = [
+    'Add to cart', 'Add to basket', 'Add to bag', 'Add to trolley',
+    'Buy now', 'Buy it now', 'Purchase now', 'Order now',
+    'In den Warenkorb', 'Ajouter au panier', 'Añadir al carrito', 'Aggiungi al carrello',
+  ];
+
+  it.each(labels)('%s: an enabled button beats stray out-of-stock text', (label) => {
+    for (const html of [
+      `<button>${label}</button>`,
+      `<input type="submit" value="${label}">`,
+      `<div role="button" aria-label="${label}"></div>`,
+      `<div class="hidden md:block"><button>${label}</button></div>`,
+    ]) {
+      expect(check(html), html).toMatchObject({ value: 'in_stock', context: 'active-buy-button' });
+    }
+  });
+
+  it.each(labels)('%s: a dead, hidden or unrelated button does not', (label) => {
+    for (const html of [
+      `<button disabled>${label}</button>`,
+      `<button disabled="false">${label}</button>`,
+      `<button aria-disabled="true">${label}</button>`,
+      `<button data-available="false">${label}</button>`,
+      `<button class="btn--sold-out">${label}</button>`,
+      `<button style="display:none">${label}</button>`,
+      `<div class="d-none"><button>${label}</button></div>`,
+      `<div class="hidden"><button>${label}</button></div>`,
+      `<div aria-hidden="true"><button>${label}</button></div>`,
+      `<fieldset disabled><button>${label}</button></fieldset>`,
+      `<template><button>${label}</button></template>`,
+      `<dialog><button>${label}</button></dialog>`,
+      `<nav><button>${label}</button></nav>`,
+      `<section class="you-may-also-like"><button>${label}</button></section>`,
+      `<section class="recently-viewed"><button>${label}</button></section>`,
+      `<section class="product-carousel"><button>${label}</button></section>`,
+    ]) {
+      expect(check(html)?.value, html).toBe('out_of_stock');
+    }
+  });
+
+  it.each([
+    'Buy now, pay later', 'Buy now with Klarna', 'Buy now, pay in 3', 'Buy now, pay monthly',
+    'Buy now, pay over time', 'Pre order now', 'Pre-order now', 'Back order now',
+  ])('%s is not a buy button, even beside a disabled cart button', (label) => {
+    expect(check(`<button>${label}</button><button disabled>Add to cart</button>`)?.value).not.toBe('in_stock');
+  });
+});
+
+describe('issue #261: fulfillment signals on minified markup and prose', () => {
+  const signals = (body: string, url = 'https://www.bigw.com.au/p/1') =>
+    extractFulfillmentSignals(cheerio.load(`<html><body><main>${body}</main></body></html>`), url);
+
+  it('reads labels that have no whitespace between elements', () => {
+    expect(signals('<span>Online Only</span><div>Sold by PartnerTech</div><b>Qty</b>')).toMatchObject({
+      isOnlineOnly: true,
+      isMarketplace: true,
+    });
+  });
+
+  it.each([
+    'Order today, shipped by Monday',
+    'Will be shipped by December 24',
+    'Shipped by 24 December',
+    'Our rugs are sold by hand in small markets',
+  ])('does not treat %j as a third-party seller', (text) => {
+    expect(signals(`<p>${text}</p>`).isMarketplace).toBe(false);
+  });
+
+  it('recognises the brand behind a nested store subdomain', () => {
+    expect(signals('<p>Sold by Bambu Lab EU</p>', 'https://eu.store.bambulab.com/p').isMarketplace).toBe(false);
+  });
+});
