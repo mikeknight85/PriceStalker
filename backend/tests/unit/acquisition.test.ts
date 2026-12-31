@@ -1013,6 +1013,32 @@ describe('acquireHtml impit escalation and learning', () => {
     expect(impitTransport.fetchImpitHtml).toHaveBeenCalledTimes(1);
   });
 
+  it('falls back to Axios when the learned Impit transport is blocked, and learns nothing from it', async () => {
+    vi.mocked(impitTransport.fetchImpitHtml).mockResolvedValueOnce({
+      status: 403,
+      body: 'Forbidden',
+      finalUrl: 'http://example.com/product',
+      browser: 'chrome',
+    });
+    vi.mocked(axios.get).mockResolvedValueOnce({
+      status: 200,
+      data: '<html><head><title>Axios Works</title></head><body><div class="price">$30</div></body></html>',
+      request: { res: { responseUrl: 'http://example.com/product' } },
+    });
+
+    const result = await acquireHtml({
+      url: 'http://example.com/product',
+      domain: 'example.com',
+      domainConfig: { use_impersonated_http: true, use_browser_scraper: false } as unknown as RetailerConfig,
+      extractionSteps: [],
+    });
+
+    expect(result.html).toContain('Axios Works');
+    expect(result.challengeReason).toBeNull();
+    expect(result.learnedFlags).toEqual({});
+    expect(impitTransport.fetchImpitHtml).toHaveBeenCalledTimes(1);
+  });
+
   it('skips both Axios and Impit when domainConfig.use_browser_scraper is true', async () => {
     vi.mocked(axios.post).mockResolvedValueOnce({
       status: 200,

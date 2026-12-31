@@ -199,6 +199,40 @@ export async function acquireHtml(options: AcquisitionOptions): Promise<Acquisit
     }
   }
 
+  // --- Attempt 2a (reverse): Axios when the learned Impit transport is blocked ---
+  // `use_impersonated_http` is learned from a single success and never cleared
+  // automatically, and some sites refuse impit while serving Axios. Without this
+  // a domain that stops accepting impit stays blocked until an admin notices:
+  // it has a config by then, so the browser fallback below is off as well.
+  if (standardHttpRan && challengeReason && impitPrimaryRan) {
+    try {
+      extractionSteps.push(
+        `Request | HTTP | Impit blocked (${challengeReason}). Retrying with standard HTTP.`
+      );
+      const axiosHtml = await acquireStandardHtml({
+        url,
+        domain,
+        domainConfig,
+        extractionSteps,
+        requestId,
+        strictProxy: alreadyUsedHttpProxy
+      });
+      if (axiosHtml) {
+        const axiosChallenge = adoptRetryHtml(axiosHtml, 'Standard HTTP', {}, `Request | HTTP | Success via standard HTTP.`);
+        if (axiosChallenge) {
+          extractionSteps.push(`Request | HTTP | Blocked (${axiosChallenge}). Escalating.`);
+        }
+      }
+    } catch (e) {
+      if (e instanceof PageNotAvailableError || e instanceof SiteMaintenanceError) {
+        throw e;
+      } else if (!(e instanceof BotChallengeError)) {
+        const message = e instanceof Error ? e.message : String(e);
+        logger.warn(`Scraper | Axios Retry | Failed: ${message}`, 'Scraper');
+      }
+    }
+  }
+
   // --- Attempt 2b: HTTP Proxy Retry (Impit when available, else Axios) ---
   if (standardHttpRan && challengeReason && !alreadyUsedHttpProxy && systemProxyAvailable && proxyAllowed) {
     try {
