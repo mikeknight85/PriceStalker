@@ -19,6 +19,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - The next check stores the right price without a review if the product is in
     stock. That looks like a large price drop, so a price-drop or target-price
     alert can be sent once. The wrong prices already in the history stay there.
+- **The old price of a reduced product could be stored as its current price.**
+  The built-in price selectors, such as `.price`, also match a former price
+  (`class="price former-price"`, `<s>`, `<del>`) and a bare discount (`-60%`).
+  They now leave both out, unless nothing else is left on the page. Retailer
+  selectors, and default selectors you added yourself, work as before.
 
 ## [2.3.0-beta.1] - 2026-12-31
 
