@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { api } from './client';
+import { api, resetAuthRedirectForTesting } from './client';
 import { ApiError } from './error';
 import { queryClient } from './queryClient';
 import { syncProductCaches } from './productCache';
@@ -30,6 +30,7 @@ beforeEach(() => {
 afterEach(() => {
   storage.clear();
   location.href = '';
+  resetAuthRedirectForTesting();
   queryClient.clear();
   vi.unstubAllGlobals();
 });
@@ -60,5 +61,60 @@ describe('api client', () => {
 
     expect(queryClient.getQueryData<Product[]>(['products'])?.[0].name).toBe('Renamed');
     expect(queryClient.getQueryData<ProductWithStats>(['products', product.id])?.stats).toEqual(product.stats);
+  });
+
+  it('short-circuits subsequent non-auth requests after a 401 triggers login redirect', async () => {
+    storage.set('token', 'expired-token');
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ error: 'Token expired' }), { status: 401 }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(api.get('/products/items')).rejects.toMatchObject({ status: 401 } satisfies Partial<ApiError>);
+    expect(location.href).toBe('/login?redirect=%2Fproducts');
+    expect(storage.has('token')).toBe(false);
+
+    await expect(api.get('/notifications/recent')).rejects.toMatchObject({ status: 401 } satisfies Partial<ApiError>);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not redirect if client-side navigation moved to /login while request was in flight', async () => {
+    storage.set('token', 'token-value');
+    const fetchMock = vi.fn().mockImplementation(async () => {
+      location.pathname = '/login';
+      return new Response(JSON.stringify({ error: 'Token expired' }), { status: 401 });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(api.get('/notifications/recent')).rejects.toMatchObject({ status: 401 } satisfies Partial<ApiError>);
+    expect(location.href).toBe('');
+    location.pathname = '/products';
+  });
+
+  it('only redirects once when concurrent in-flight requests return 401', async () => {
+    storage.set('token', 'expired-token');
+    let hrefSets = 0;
+    let hrefVal = '';
+    const trackedLocation = {
+      origin: 'http://localhost',
+      pathname: '/products',
+      search: '',
+      hash: '',
+      get href() { return hrefVal; },
+      set href(v: string) { hrefSets++; hrefVal = v; },
+    };
+    vi.stubGlobal('window', { location: trackedLocation });
+
+    const fetchMock = vi.fn().mockImplementation(async () =>
+      new Response(JSON.stringify({ error: 'Token expired' }), { status: 401 })
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const results = await Promise.allSettled([
+      api.get('/products/items'),
+      api.get('/notifications/recent'),
+    ]);
+
+    expect(results.every(r => r.status === 'rejected')).toBe(true);
+    expect(hrefSets).toBe(1);
+    expect(hrefVal).toBe('/login?redirect=%2Fproducts');
   });
 });

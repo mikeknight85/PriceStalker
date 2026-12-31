@@ -19,7 +19,11 @@ export const requestLogger = (req: any, res: any, next: () => void) => {
     const pollingRoutes = ['/api/notifications/recent', '/api/admin/logs', '/api/admin/debug', '/health'];
     const isPolling = pollingRoutes.some(path => req.originalUrl.includes(path));
 
-    if (res.statusCode >= 400) {
+    const isLoginAttempt = req.method === 'POST' && req.originalUrl.includes('/api/auth/login');
+
+    // Routine expired/unauthenticated 401s (e.g. SPA tab wakeups) should not flood WARN / error.log / Admin Event Log;
+    // failed login attempts remain WARN for security visibility.
+    if (res.statusCode >= 400 && (res.statusCode !== 401 || isLoginAttempt)) {
       logger.warn(msg, 'HTTP');
     } else if (isPolling) {
       logger.debug(msg, 'HTTP');
