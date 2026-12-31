@@ -14,13 +14,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- The daily AI model refresh polls only the active AI provider (#398). It polled
-  every provider with a saved key or base URL, so an old key or a switched-off
-  Ollama host logged a warning each day. Other providers can still be refreshed
-  from the admin UI.
-
-- Warnings logged with an error keep its message and stack, instead of only
-  `{"name":"AxiosError"}` (#398).
+- Retailers behind a WAF that answers plain HTTP with a bare `HTTP 406 Not
+  Acceptable` are now retried through the proxy and the browser scraper (#394).
+  Only `403` and `429` escalated as a bot challenge, so a `406` surfaced as
+  `unknown_scrape_failure`: no proxy retry, no browser fallback, and nothing
+  learned, so every later scrape repeated the same dead request.
 
 - The log scrubber now redacts every notification credential, not just the ones
   whose field name happens to contain `password`, `token` or `secret`. It
@@ -48,6 +46,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 
 - False-positive bot challenge detection on full-size loaded product pages that embed Imperva/Incapsula resource scripts (`_Incapsula_Resource`) or Product/Offer JSON-LD structured data (#345). Size-gating `_Incapsula_Resource` and skipping challenge waits when Product/Offer JSON-LD is already present avoids ~24s of wasted auto-resolve retries and misleading `Unresolved challenge wall returned` warnings.
+
+- The daily AI model refresh polls only the active AI provider (#398). It polled
+  every provider with a saved key or base URL, so an old key or a switched-off
+  Ollama host logged a warning each day. Other providers can still be refreshed
+  from the admin UI.
+
+- Warnings logged with an error keep its message and stack, instead of only
+  `{"name":"AxiosError"}` (#398).
 
 ### Added
 
