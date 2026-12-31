@@ -2,8 +2,7 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { RetailerConfig } from '../../../../../types/api';
 import ToggleSwitch from '../../../../../components/ToggleSwitch';
-import Icon from '../../../../../components/Icon';
-import { GROUPED_PRESET_USER_AGENTS, diagnoseRetailerUserAgent } from '../../index';
+import { UserAgentPresetSelect } from '../../index';
 import { adminSystemSettingsQuery } from '../../../../../api/queries';
 
 interface ScraperEngineSectionProps {
@@ -45,6 +44,7 @@ export default function ScraperEngineSection({ draftConfig, onUpdateConfig }: Sc
             </small>
           </div>
           <select
+            aria-label="Scrape Engine"
             className="form-control"
             style={{ width: 'auto', minWidth: '240px' }}
             value={
@@ -184,65 +184,24 @@ export default function ScraperEngineSection({ draftConfig, onUpdateConfig }: Sc
       </div>
 
       <div className="form-group">
-        <label>User Agent Profile</label>
-        <select
+        <UserAgentPresetSelect
+          label="User Agent Profile"
+          inheritLabel="Use System Default (Inherit)"
           className="form-control mb-2"
-          value={draftConfig.user_agent || ''}
-          onChange={e => { onUpdateConfig({ user_agent: e.target.value || null }); }}
+          config={draftConfig}
+          onChange={value => onUpdateConfig({ user_agent: value || null })}
         >
-          <option value="">Use System Default (Inherit)</option>
-          {Boolean(
-            draftConfig.user_agent &&
-            !GROUPED_PRESET_USER_AGENTS.some(grp => grp.options.some(p => p.value === draftConfig.user_agent))
-          ) && (
-            <option value={draftConfig.user_agent || ''}>
-              Custom User-Agent
-            </option>
-          )}
-          {GROUPED_PRESET_USER_AGENTS.map(grp => (
-            <optgroup key={grp.group} label={grp.group}>
-              {grp.options.map(p => (
-                <option key={p.value} value={p.value}>
-                  {p.label}
-                </option>
-              ))}
-            </optgroup>
-          ))}
-        </select>
-        <input
-          type="text"
-          className="form-control"
-          value={draftConfig.user_agent || ''}
-          onChange={e => onUpdateConfig({ user_agent: e.target.value || null })}
-          placeholder="System default (leave empty to inherit)..."
-        />
-        {(() => {
-          const diag = diagnoseRetailerUserAgent(draftConfig.user_agent, !!draftConfig.use_browser_scraper);
-          if (diag.message) {
-            return (
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '0.5rem',
-                  marginTop: '0.5rem',
-                  padding: '0.5rem 0.75rem',
-                  borderRadius: '0.375rem',
-                  background: 'rgba(var(--warning-rgb, 217, 119, 6), 0.1)',
-                  border: '1px solid rgba(var(--warning-rgb, 217, 119, 6), 0.3)',
-                  color: 'var(--warning)',
-                  fontSize: '0.8rem'
-                }}
-              >
-                <Icon name="alertTriangle" size="16px" />
-                <span>{diag.message}</span>
-              </div>
-            );
-          }
-          return null;
-        })()}
+          <input
+            type="text"
+            className="form-control"
+            aria-label="Custom User-Agent"
+            value={draftConfig.user_agent || ''}
+            onChange={e => onUpdateConfig({ user_agent: e.target.value || null })}
+            placeholder="System default (leave empty to inherit)..."
+          />
+        </UserAgentPresetSelect>
       </div>
-      
+
       <div className="form-group mt-2">
         <label>HTTP Referrer</label>
         <input 

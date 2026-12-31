@@ -131,6 +131,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   marked, and a product is no longer called "Not in stock" or "Out of Stock
   Everywhere" while a store's stock is unknown.
 
+- The User-Agent dropdown in the retailer settings and the Scraper Workstation
+  now offers only presets that fit the selected scrape engine, and says why the
+  others are disabled (#399). The Browser Scraper accepts Chromium presets.
+  Impersonated HTTP accepts Chrome and Firefox: it has no Safari profile, so a
+  Safari preset was sent as Chrome without saying so. A saved User-Agent that
+  does not fit is kept and shown with a warning, and custom text still works.
+
 ### Fixed
 
 - Member and struck-through prices published as HTML microdata are classified

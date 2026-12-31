@@ -55,7 +55,7 @@ export const GROUPED_PRESET_USER_AGENTS: UserAgentGroup[] = [
     ],
   },
   {
-    group: 'Mobile Chromium',
+    group: 'Mobile Chrome',
     options: [
       {
         label: 'Android (Samsung Galaxy) - Chrome 154',
@@ -81,7 +81,7 @@ export const GROUPED_PRESET_USER_AGENTS: UserAgentGroup[] = [
     ],
   },
   {
-    group: 'Non-Chromium (Plain HTTP Scraper Only)',
+    group: 'Non-Chromium (HTTP Only)',
     options: [
       {
         label: 'macOS - Safari 18.4',
@@ -131,12 +131,16 @@ export interface UserAgentDiagnostic {
 /**
  * Validates a retailer's User-Agent string against the retailer's scraper configuration.
  * Warns if:
- * 1. The retailer uses the Browser Scraper (Puppeteer/Chromium) but configures a Safari/Firefox User-Agent.
- * 2. The User-Agent is a Chromium build older than Chrome 140 (which risks anti-bot challenge triggers).
+ * 1. The retailer uses the Browser Scraper (Chromium) but configures a User-Agent from another engine.
+ *    That includes Chrome on iOS (`CriOS`), which is WebKit; the backend warns about it too.
+ * 2. The retailer uses Impersonated HTTP, which never sends the configured text: it only picks impit's
+ *    Firefox profile for a Firefox User-Agent and its Chrome profile for everything else.
+ * 3. The User-Agent is a Chromium build older than Chrome 140 (which risks anti-bot challenge triggers).
  */
 export function diagnoseRetailerUserAgent(
   userAgent?: string | null,
-  useBrowserScraper?: boolean
+  useBrowserScraper?: boolean,
+  useImpersonatedHttp?: boolean
 ): UserAgentDiagnostic {
   if (!userAgent || !userAgent.trim()) {
     return {
@@ -166,12 +170,18 @@ export function diagnoseRetailerUserAgent(
     majorVersion = parseInt(safariMatch[1], 10);
   }
 
-  const isMismatchedEngine = Boolean(useBrowserScraper && family !== 'chromium');
+  const isIosChrome = /CriOS\//i.test(ua);
+  // The Browser Scraper wins when both flags are set, as it does in the backend.
+  const isMismatchedEngine = useBrowserScraper
+    ? family !== 'chromium' || isIosChrome
+    : Boolean(useImpersonatedHttp && family !== 'chromium' && family !== 'firefox');
   const isOutdated = Boolean(family === 'chromium' && majorVersion !== null && majorVersion < 140);
 
   let message: string | undefined;
-  if (isMismatchedEngine) {
-    message = `Browser Scraper runs Chromium, but this User-Agent specifies ${family}. Engine mismatch can increase anti-bot challenge rates.`;
+  if (isMismatchedEngine && !useBrowserScraper) {
+    message = `Impersonated HTTP has no profile for this User-Agent (${family}), so requests are sent as Chrome.`;
+  } else if (isMismatchedEngine) {
+    message = `Browser Scraper runs Chromium, but this User-Agent specifies ${isIosChrome ? 'Chrome on iOS, which runs WebKit' : family}. Engine mismatch can increase anti-bot challenge rates.`;
   } else if (isOutdated) {
     message = `User-Agent specifies Chrome v${majorVersion}, which is older than modern anti-bot baselines (v140+).`;
   }
