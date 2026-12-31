@@ -7,8 +7,8 @@ The **System** tab in the Admin Panel provides the core configurations for netwo
 ## 1. Network & Integration
 * **Proxy URL/Port (`scraper_proxy`)**: Specify the HTTP/HTTPS proxy address used to route outgoing PDP requests (e.g. `http://user:pass@proxyhost:port`).
 * **Browser Scraper URL (`remote_scraper_url`)**: Sets the address of your
-  containerized stealth Puppeteer scraping service (`scraper`, e.g.
-  `http://scraper:5100/scrape`). Retailers with **Use Browser Scraper**
+  containerized stealth Patchright scraping service (`scraper`, e.g.
+  `http://scraper:5100/scrape`, running headful under Xvfb by default). Retailers with **Use Browser Scraper**
   enabled are fetched through it. The stored setting key keeps its original
   name so existing configurations are unaffected. The scraper service also
   exposes `GET /health` on port `5100` (e.g. `http://scraper:5100/health`) for
@@ -32,7 +32,7 @@ PriceStalker integrates with SearXNG to search for products across search engine
 ---
 
 ## 4. Browser Configuration
-Adjusts how the remote Puppeteer browser behaves when resolving anti-bot protections:
+Adjusts how the remote Patchright browser behaves when resolving anti-bot protections:
 * **Default User-Agent (`default_user_agent`)**: The User-Agent string sent during standard HTTP calls.
 * **Default Referrer (`default_referrer`)**: The referrer headers set on requests (default: `https://www.google.com/`).
 * **Browser Timeout (`browser_timeout`)**: Time in milliseconds (e.g. `60000`) for the **whole** browser scrape, not just the page load. The scraper divides it between navigation (60%) and the phases after it, reserving a slice of up to 40% for waiting out an anti-bot challenge interstitial so a slow navigation cannot starve it.
