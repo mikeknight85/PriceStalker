@@ -186,37 +186,42 @@ const MAINTENANCE_BODY =
 const SITE_DOWN_BODY =
   /\b(?:our\s+|the\s+|this\s+)?(?:website|web\s*site|site|online\s+store|online\s+services?|web\s*shop|storefront|website\s+and\s+app|app\s+and\s+website|service|platform)\s+(?:is|are)\s+(?:currently\s+|temporarily\s+)?(?:down|unavailable|offline|experiencing\s+(?:an\s+outage|technical\s+difficulties|issues))\b|\btemporarily\s+(?:shut\s*down|closed|taken\s+offline)\s+(?:our\s+|the\s+)?(?:website|site|online\s+services?|online\s+store|storefront|platform)\b|\b(?:503\s+service\s+(?:temporarily\s+)?unavailable|service\s+temporarily\s+unavailable)\b|\b(?:we['’]?ll\s+be\s+(?:right\s+)?back(?:\s+soon|\s+shortly|\s+online)?|back\s+online\s+(?:soon|shortly))\b/i;
 
+const STRUCTURED_PRICE_SELECTOR =
+  'meta[itemprop="price"], meta[itemprop="lowPrice"], [itemprop="price"], [itemprop="lowPrice"], meta[property="product:price:amount"], meta[property="og:price:amount"]';
+
+/** Text of every JSON-LD block on the page. */
+function jsonLdTexts($: CheerioAPI): string[] {
+  return $('script')
+    .toArray()
+    .filter(el => ($(el).attr('type') || '').trim().toLowerCase().startsWith('application/ld+json'))
+    .map(el => $(el).html() || '');
+}
+
+const JSON_LD_PRICE_VALUE = /"(?:price|lowPrice)"\s*:\s*(?:"[^"]*[1-9]|\d*\.?\d*[1-9])/;
+
+/**
+ * Whether the page carries a structured price with a value in it.
+ *
+ * Stricter than `hasProductEvidence`, which asks only whether this looks like a
+ * product page: a JavaScript shell can ship product markup whose price is still
+ * empty or zero, and that is a page whose price has yet to be rendered.
+ */
+export function hasStructuredPrice($: CheerioAPI): boolean {
+  const inMarkup = $(STRUCTURED_PRICE_SELECTOR)
+    .toArray()
+    .some(el => /[1-9]/.test($(el).attr('content') || $(el).text()));
+  return inMarkup || jsonLdTexts($).some(text => JSON_LD_PRICE_VALUE.test(text));
+}
+
 /**
  * Read-only check for product/price structured metadata so a live product page
  * that happens to display a maintenance banner is never misclassified.
  */
 function hasProductEvidence($: CheerioAPI): boolean {
-  if (
-    $(
-      'meta[itemprop="price"], meta[itemprop="lowPrice"], [itemprop="price"], [itemprop="lowPrice"], meta[property="product:price:amount"], meta[property="og:price:amount"]'
-    ).length > 0
-  ) {
-    return true;
-  }
-
-  let hasJsonLdProduct = false;
-  $('script').each((_, el) => {
-    if (hasJsonLdProduct) return;
-    const type = ($(el).attr('type') || '').trim().toLowerCase();
-    if (!type.startsWith('application/ld+json')) return;
-    const text = $(el).html();
-    if (
-      text &&
-      (text.includes('"Product"') ||
-        text.includes('"ProductGroup"') ||
-        text.includes('"Offer"') ||
-        text.includes('"price"'))
-    ) {
-      hasJsonLdProduct = true;
-    }
-  });
-
-  return hasJsonLdProduct;
+  return (
+    $(STRUCTURED_PRICE_SELECTOR).length > 0 ||
+    jsonLdTexts($).some(text => /"(?:Product|ProductGroup|Offer|price)"/.test(text))
+  );
 }
 
 /**
