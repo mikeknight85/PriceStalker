@@ -146,7 +146,11 @@ export function isProxyConnectionError(err: unknown, hasProxy: boolean): boolean
   if (typeof record.name === 'string' && IMPIT_PROXY_ERROR_NAMES.has(record.name)) {
     return true;
   }
-  const msg = typeof record.message === 'string' ? record.message.toLowerCase() : '';
+  // impit messages embed the requested URL, and a product slug may itself
+  // contain "proxy" or "tunnel". Drop it before matching on words.
+  const msg = typeof record.message === 'string'
+    ? record.message.replace(/\burl: "[^"]*"/g, '').toLowerCase()
+    : '';
   return (
     msg.includes('proxy') ||
     msg.includes('tunnel') ||

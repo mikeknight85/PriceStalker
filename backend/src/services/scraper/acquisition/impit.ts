@@ -77,25 +77,13 @@ export async function acquireImpitHtml(options: ImpitAcquisitionOptions): Promis
   extractionSteps.push(`Request | Impit | Profile: ${browser} | Proxy: ${currentProxy ? 'Yes' : 'No'}`);
 
   const executeRequest = async (proxyUrl?: string): Promise<ImpitFetchResult> => {
-    let fetchResult: ImpitFetchResult;
-    try {
-      fetchResult = await fetchImpitHtml({
-        url,
-        browser,
-        proxyUrl,
-        timeoutMs,
-        referrer,
-      });
-    } catch (err: unknown) {
-      // Normalize impit timeout error names so withRetry's timeout condition catches them.
-      if (err && typeof err === 'object') {
-        const record = err as { name?: unknown; code?: unknown };
-        if (typeof record.name === 'string' && record.name.includes('Timeout') && !record.code) {
-          record.code = 'ECONNABORTED';
-        }
-      }
-      throw err;
-    }
+    const fetchResult = await fetchImpitHtml({
+      url,
+      browser,
+      proxyUrl,
+      timeoutMs,
+      referrer,
+    });
 
     // Every non-2xx leaves here as a status error. `withRetry` decides from the
     // status whether to try again, and `handleImpitError` classifies whatever

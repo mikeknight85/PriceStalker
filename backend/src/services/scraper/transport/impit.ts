@@ -1,5 +1,6 @@
 import type { Impit, ImpitOptions } from 'impit';
 import { logger } from '../../../utils/system/logger';
+import { scrubUrlCredentials } from '../../../utils/system/logging/scrubber';
 import { parseUserAgent } from './user-agent';
 
 export type ImpitBrowserProfile = 'chrome' | 'firefox';
@@ -95,6 +96,34 @@ export function clearImpitClientCache(): void {
 }
 
 /**
+ * The Node error code Axios would have reported for an impit failure.
+ *
+ * impit's errors carry a class name and a dump of the Rust error, never a
+ * `code`. Retry, proxy fallback and transport-failure classification all key on
+ * the code, so without one they behave differently on this transport.
+ */
+function nodeErrorCodeFor(err: Error): string | undefined {
+  if (err.name.includes('Timeout') || err.message.includes('source: TimedOut')) return 'ECONNABORTED';
+  // The peer accepted the connection and closed it without answering. A dying
+  // proxy does either this or a TCP reset, depending on a race over when the
+  // close lands. Axios reports both as ECONNRESET ("socket hang up").
+  if (err.name === 'RemoteProtocolError') return 'ECONNRESET';
+  if (err.message.includes('kind: ConnectionReset')) return 'ECONNRESET';
+  if (err.message.includes('kind: ConnectionRefused')) return 'ECONNREFUSED';
+  if (err.message.includes('"dns error"')) return 'ENOTFOUND';
+  return undefined;
+}
+
+/** Adds the matching Node error code, and removes proxy credentials from the message. */
+function normalizeImpitError(err: unknown): unknown {
+  if (!(err instanceof Error)) return err;
+  const code = nodeErrorCodeFor(err);
+  const normalized = new Error(scrubUrlCredentials(err.message));
+  normalized.name = err.name;
+  return code ? Object.assign(normalized, { code }) : normalized;
+}
+
+/**
  * Fetches a URL using impit's browser-impersonating TLS/HTTP2 transport.
  */
 export async function fetchImpitHtml(options: ImpitFetchOptions): Promise<ImpitFetchResult> {
@@ -108,8 +137,6 @@ export async function fetchImpitHtml(options: ImpitFetchOptions): Promise<ImpitF
   const timeoutMs = typeof rawTimeout === 'number' && Number.isFinite(rawTimeout) && rawTimeout > 0
     ? rawTimeout
     : 30000;
-  const client = getOrCreateClient(mod.Impit, browser, options.proxyUrl);
-
   // Only pass non-fingerprint headers so impit's TLS/HTTP2 profile, User-Agent,
   // Client Hints, and header order stay internally consistent.
   const headers: Record<string, string> = {
@@ -119,19 +146,24 @@ export async function fetchImpitHtml(options: ImpitFetchOptions): Promise<ImpitF
     headers['Referer'] = options.referrer;
   }
 
-  const response = await client.fetch(options.url, {
-    method: 'GET',
-    headers,
-    timeout: timeoutMs,
-    redirect: 'follow',
-  });
+  try {
+    const client = getOrCreateClient(mod.Impit, browser, options.proxyUrl);
+    const response = await client.fetch(options.url, {
+      method: 'GET',
+      headers,
+      timeout: timeoutMs,
+      redirect: 'follow',
+    });
 
-  const body = await response.text();
-  return {
-    status: response.status,
-    body,
-    finalUrl: response.url || options.url,
-    browser,
-    retryAfter: response.headers.get('retry-after'),
-  };
+    const body = await response.text();
+    return {
+      status: response.status,
+      body,
+      finalUrl: response.url || options.url,
+      browser,
+      retryAfter: response.headers.get('retry-after'),
+    };
+  } catch (err: unknown) {
+    throw normalizeImpitError(err);
+  }
 }

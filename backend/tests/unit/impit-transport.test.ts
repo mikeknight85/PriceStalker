@@ -9,7 +9,7 @@ import {
   resolveImpitBrowser,
 } from '../../src/services/scraper/transport/impit';
 import { acquireImpitHtml } from '../../src/services/scraper/acquisition/impit';
-import { BotChallengeError } from '../../src/services/scraper/acquisition/http-response';
+import { BotChallengeError, isProxyConnectionError } from '../../src/services/scraper/acquisition/http-response';
 import { PageNotAvailableError } from '../../src/services/scraper/transport/errors';
 import type { RetailerConfig } from '../../src/models';
 
@@ -135,6 +135,21 @@ describe('impit native transport & acquireImpitHtml', () => {
           'Content-Encoding': 'gzip',
         });
         res.end(zlib.gzipSync(latin1));
+        return;
+      }
+
+      if (url === '/stalled-body') {
+        res.writeHead(200, { 'Content-Type': 'text/html' });
+        res.write('<html>');
+        return;
+      }
+
+      if (url.startsWith('/slow-hop/')) {
+        const hop = Number(url.slice('/slow-hop/'.length));
+        setTimeout(() => {
+          res.writeHead(302, { Location: hop >= 10 ? '/ok' : `/slow-hop/${hop + 1}` });
+          res.end();
+        }, 200);
         return;
       }
 
@@ -313,6 +328,61 @@ describe('impit native transport & acquireImpitHtml', () => {
     } finally {
       await new Promise<void>((resolve) => deadProxy.close(() => resolve()));
     }
+  });
+
+  // How the test above fails depends on a race: the dying proxy's close reaches
+  // impit as a TCP reset or as a clean end of stream. These pin each outcome.
+  it.each([
+    ['reset', (socket: net.Socket) => socket.resetAndDestroy()],
+    ['clean close', (socket: net.Socket) => socket.end()],
+  ])('falls back when the proxy drops the request with a %s', async (_label, drop) => {
+    const deadProxy = net.createServer((socket) => {
+      socket.on('error', () => undefined);
+      socket.once('data', () => drop(socket));
+    });
+    await new Promise<void>((resolve) => deadProxy.listen(0, '127.0.0.1', () => resolve()));
+    const proxyPort = (deadProxy.address() as net.AddressInfo).port;
+
+    try {
+      mockSettings.getScraperProxy.mockResolvedValue(`http://127.0.0.1:${proxyPort}`);
+      const steps: string[] = [];
+      const html = await acquireImpitHtml({
+        url: `${baseUrl}/ok`,
+        domain: '127.0.0.1',
+        domainConfig: { use_proxy_http: true } as unknown as RetailerConfig,
+        extractionSteps: steps,
+      });
+      expect(html).toContain('$42.00');
+      expect(steps.some(s => s.includes('Proxy failed (ECONNRESET)'))).toBe(true);
+    } finally {
+      await new Promise<void>((resolve) => deadProxy.close(() => resolve()));
+    }
+  });
+
+  it('does not mistake a product URL containing "proxy" for a proxy failure', () => {
+    const err = new Error('Error reading: reqwest::Error { kind: Decode, url: "https://shop.example/proxy-tunnel-kit" }');
+    expect(isProxyConnectionError(err, true)).toBe(false);
+  });
+
+  it('removes proxy credentials from the error itself, not only from the trace', async () => {
+    const failure = await fetchImpitHtml({
+      url: `${baseUrl}/ok`,
+      proxyUrl: 'http://secretuser:secretpass@:x',
+    }).catch((err: unknown) => err);
+
+    expect(failure).toBeInstanceOf(Error);
+    expect((failure as Error).message).toContain('[REDACTED]');
+    expect((failure as Error).stack).not.toContain('secretpass');
+  });
+
+  it('gives a refused connection the code the transport classifier reads', async () => {
+    await expect(fetchImpitHtml({ url: 'http://127.0.0.1:1/' })).rejects.toMatchObject({ code: 'ECONNREFUSED' });
+  });
+
+  it('times out a body that stalls after the headers', async () => {
+    await expect(
+      fetchImpitHtml({ url: `${baseUrl}/stalled-body`, timeoutMs: 300 })
+    ).rejects.toMatchObject({ code: 'ECONNABORTED' });
   });
 
   it('throws rather than falling back to direct when strictProxy is true', async () => {
