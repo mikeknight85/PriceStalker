@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import express from 'express';
 import type { Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import { startTestServer } from '../helpers/test-server';
 
 const notification = {
   getRecentWithCount: vi.fn(),
@@ -42,9 +42,7 @@ describe('Notifications Routes', () => {
     app.use(express.json());
     app.use('/api/notifications', router);
 
-    server = app.listen(0);
-    await new Promise<void>((resolve) => server.once('listening', () => resolve()));
-    baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    ({ server, baseUrl } = await startTestServer(app));
   });
 
   afterEach(async () => {

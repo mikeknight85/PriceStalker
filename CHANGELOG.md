@@ -57,6 +57,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ignores instalment-plan links, back-order buttons, and buttons in
   recommendation or carousel sections (#261).
 
+- Backend route tests no longer fail at random with a `404` on macOS. The test
+  servers listened on all interfaces but were called on `127.0.0.1`, where macOS
+  lets another process hold the same port and answer instead. They now listen on
+  `127.0.0.1` through a shared helper.
+
 - The Playwright route suite is far less likely to time out on clicks when the
   machine is busy (#402). A click waits for the browser to deliver animation
   frames, and recording a screencast of every test took most of the capacity
