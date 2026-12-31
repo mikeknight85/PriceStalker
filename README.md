@@ -41,7 +41,7 @@ Product pages often contain several prices: sale prices, member prices, financin
 
 PriceStalker compares the available candidates and saves a clear result automatically. When the correct price is uncertain, it shows you the candidates and lets you choose which one to track. Confirmed selections can also improve future checks for that retailer.
 
-For more detail, see [How price selection works](docs/user/README.md#5-price-consensus--the-voting-modal).
+For more detail, see [How price selection works](docs/user/README.md#7-price-consensus--the-voting-modal).
 
 ---
 
@@ -180,7 +180,18 @@ Once running, set the URL in **Admin → System → Network & Integration** to
 
 ### Upgrading & migrating from PriceGhost
 
-**Take a database backup before major upgrades — schema migrations run automatically at boot and are one-way.** If migrating from [clucraft/PriceGhost](https://github.com/clucraft/PriceGhost) or 1.x, set `POSTGRES_DB=priceghost` and `POSTGRES_VOLUME_NAME=priceghost_postgres_data` in `.env`, swap to `ghcr.io/mikeknight85/pricestalker-*`, and log out and back in after the first boot. See the **[Administration Guide](docs/admin/README.md)** and [.env.example](.env.example) for details.
+**Take a database backup before major upgrades. Schema migrations run automatically at boot and are one-way: rolling back means restoring that backup.** See [Database Backup](docs/developer/DATABASE.md#2-database-backup) for the `pg_dump` command. It is written for Docker Swarm and the `priceghost` database; with Docker Compose, run `pg_dump` through `docker compose exec -T postgres` and use your own database name.
+
+To keep your existing data, set these in `.env` before the first start:
+
+| Coming from | `POSTGRES_DB` | `POSTGRES_VOLUME_NAME` |
+|---|---|---|
+| [clucraft/PriceGhost](https://github.com/clucraft/PriceGhost) | `priceghost` | `priceghost_postgres_data` (confirm with `docker volume ls`) |
+| PriceStalker 1.x, default Compose settings | `pricestalker` | `pricestalker_postgres_data` (the default) |
+
+If you changed either value in 1.x, keep your own. `POSTGRES_PASSWORD` must match the existing database's password (the 1.x Compose default was `postgres`), and `JWT_SECRET` is now required. PriceGhost users also swap their images to `ghcr.io/mikeknight85/pricestalker-*`.
+
+After the first boot from PriceGhost or 1.x, log out and back in, and have an admin re-enter the AI provider key under **Admin → AI Engine**: per-user AI keys are not migrated. The [2.0.0-beta.1 upgrade notes](CHANGELOG.md#200-beta1---2026-07-21) list everything the migration changes, including the conversion and removal of `notification_history`. See [.env.example](.env.example) for all available overrides.
 
 ### Image channels
 
@@ -218,7 +229,18 @@ image: ghcr.io/mikeknight85/pricestalker-frontend:2.2.0
 
 ## Privacy & telemetry
 
-PriceStalker includes **optional, privacy-focused telemetry**: a daily anonymous heartbeat reporting only an anonymous instance UUID and version/build info — never your users, products, URLs, or prices. You can inspect the exact payload and toggle it in **Admin → System Settings**, or disable it via `DISABLE_TELEMETRY=true`, `TELEMETRY_ENABLED=false`, or `DO_NOT_TRACK=1` (see [Environment Variables](docs/developer/ENVIRONMENT_VARIABLES.md)).
+PriceStalker sends an **anonymous daily heartbeat**, on by default and easy to turn off. It contains only:
+
+- a random instance UUID
+- the PriceStalker version and build commit
+- the OS platform, CPU architecture, and Node.js version
+- whether it runs in Docker
+- whether AI, the browser scraper, SearXNG, and SSO are configured (yes/no flags only)
+- rough size ranges for the number of tracked products, stores, and users (for example `11-50`)
+
+It never sends product names, URLs, prices, retailer names, user details, credentials, or API keys. The receiving service records a two-letter country code supplied by Cloudflare; its code never reads or stores your IP address.
+
+You can inspect the exact payload and turn it off under **Admin → System → Anonymous Telemetry**, or disable it with any one of `DISABLE_TELEMETRY=true`, `TELEMETRY_ENABLED=false`, or `DO_NOT_TRACK=1` (see [Environment Variables](docs/developer/ENVIRONMENT_VARIABLES.md#general-configuration)).
 
 ---
 
