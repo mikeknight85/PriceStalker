@@ -223,6 +223,22 @@ function handleAxiosError(err: any, url: string, extractionSteps: string[], requ
   } else if (err instanceof AxiosError && status === 429) {
     extractionSteps.push('Request | Challenge | HTTP 429 Too Many Requests');
     throw new BotChallengeError('HTTP 429 Too Many Requests');
+  } else if (err instanceof AxiosError && status === 406) {
+    // Fastly and several other WAFs answer a plain HTTP client with a bare 406
+    // and an empty body rather than a challenge page (#394). Nothing in the
+    // response identifies it as a block, so without this branch it fell to the
+    // generic `throw err` below and surfaced as `unknown_scrape_failure` --
+    // which teaches the domain nothing, so every later scrape repeats it.
+    //
+    // Escalated unconditionally rather than after a body inspection, as with
+    // 403: the characteristic response has no body to inspect. A *genuine*
+    // content-negotiation 406 is not a response this scraper can provoke --
+    // `getHeaders` sends `Accept: text/html,...,*/*;q=0.8`, and a `*/*` term
+    // means every representation is acceptable, so a conforming origin has
+    // nothing to refuse. A 406 here is therefore always a middlebox, never
+    // negotiation.
+    extractionSteps.push('Request | Challenge | HTTP 406 Not Acceptable');
+    throw new BotChallengeError('HTTP 406 Not Acceptable');
   } else if (err.code === 'ERR_FR_TOO_MANY_REDIRECTS' || err.message?.toLowerCase().includes('maximum number of redirects exceeded')) {
     extractionSteps.push(`Request | Redirect Loop | ${err.message || 'Maximum number of redirects exceeded'}`);
     throw new BotChallengeError('Redirect Loop (Queue-it / Anti-Bot Challenge)');

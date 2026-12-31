@@ -14,14 +14,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- `make dev` no longer runs the every-minute price sweep against the whole
-  catalogue (#392). A local database is frequently a restored production
-  backup, so a development session scraped every due product alongside the
-  developer's live instance -- doubling the request rate a retailer sees from
-  one IP, and burying the URL being debugged in background scrapes. `make
-  dev-env` now writes `DISABLE_PRICE_CHECK_SCHEDULER=true`, which stops only
-  the scheduled sweep: manual adds and rescans, and the other scheduled jobs,
-  are unaffected.
+- Retailers behind a WAF that answers plain HTTP with a bare `HTTP 406 Not
+  Acceptable` are now retried through the proxy and the browser scraper (#394).
+  Only `403` and `429` escalated as a bot challenge, so a `406` surfaced as
+  `unknown_scrape_failure`: no proxy retry, no browser fallback, and nothing
+  learned, so every later scrape repeated the same dead request.
 
 - The log scrubber now redacts every notification credential, not just the ones
   whose field name happens to contain `password`, `token` or `secret`. It
@@ -30,6 +27,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `webhook_headers` were written verbatim -- six of the ten fields the API
   already refuses to return. A test now fails if a field is added to
   `NOTIFICATION_CREDENTIALS` and not to the scrubber.
+
+- `make dev` no longer runs the every-minute price sweep against the whole
+  catalogue (#392). A local database is frequently a restored production
+  backup, so a development session scraped every due product alongside the
+  developer's live instance -- doubling the request rate a retailer sees from
+  one IP, and burying the URL being debugged in background scrapes. `make
+  dev-env` now writes `DISABLE_PRICE_CHECK_SCHEDULER=true`, which stops only
+  the scheduled sweep: manual adds and rescans, and the other scheduled jobs,
+  are unaffected.
 
 - Products on pages without structured image data get an image again. Six
   gallery and media fallbacks in `CANONICAL_SELECTOR_ARRAYS.generic_image_selectors`
