@@ -1,4 +1,5 @@
 import type { CheerioAPI } from 'cheerio';
+import { isMarkedFormer, withoutPercentages } from './former-price';
 
 type Selection = ReturnType<CheerioAPI>;
 type AnyNode = Selection[number];
@@ -112,15 +113,17 @@ function joinDecimals($: CheerioAPI, before: string, el: AnyNode, raw: string, t
   return `${before.slice(0, wholeStart)}${whole.replace(/\D/g, '')}.${decimals[2]}`;
 }
 
-function renderPriceText($: CheerioAPI, node: AnyNode): string {
+function renderPriceText($: CheerioAPI, node: AnyNode, isSkipped?: (node: AnyNode) => boolean): string {
   if (node.type === 'text') return node.data;
   if (!('children' in node)) return '';
   if ('name' in node && SKIPPED_TAGS.has(node.name)) return '';
+  // A gap, so that the numbers around it do not run together.
+  if (isSkipped?.(node)) return ' ';
 
   let text = '';
   // Numbers that touch without being one price, such as the digits of a counter.
   let isRunOfNumbers = false;
-  const parts = node.children.map(child => ({ child, raw: renderPriceText($, child) })).filter(part => part.raw !== '');
+  const parts = node.children.map(child => ({ child, raw: renderPriceText($, child, isSkipped) })).filter(part => part.raw !== '');
   parts.forEach(({ child, raw }, i) => {
     if (child.type !== 'text') {
       const next = parts[i + 1]?.raw ?? '';
@@ -148,4 +151,21 @@ function renderPriceText($: CheerioAPI, node: AnyNode): string {
  */
 export function readPriceText($: CheerioAPI, el: AnyNode): string {
   return renderPriceText($, el).trim();
+}
+
+/**
+ * `readPriceText` without the prices inside the element that are marked as former.
+ * Empty when the only number left is a discount such as "-60%".
+ */
+export function readCurrentPriceText($: CheerioAPI, el: AnyNode): string {
+  let hasFormer = false;
+  const text = renderPriceText($, el, node => {
+    const isFormer = isMarkedFormer($, node);
+    hasFormer ||= isFormer;
+    return isFormer;
+  }).trim();
+  const amounts = withoutPercentages(text).trim();
+  if (!/\d/.test(amounts)) return '';
+  // The discount beside a former price would now be the first number.
+  return hasFormer ? amounts : text;
 }

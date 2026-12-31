@@ -18,6 +18,7 @@ import { applyChosenVariant, holdPriceOfOpenChoice } from '../arbitrators/varian
 import { resolveScrapeContext } from '../context';
 import { evaluateSelector, type EvaluationResult } from '../core/engine';
 import { parseSelector } from '../core/selectors';
+import { skipsFormerPrices } from '../extractors/generic-prices';
 import { denoiseDomForExtraction, RECOMMENDATION_CONTAINERS } from '../extractors/dom-denoiser';
 import { checkCustomStockSelectors } from '../extractors/stock/custom';
 import type { StockPhraseSet } from '../extractors/stock/generic';
@@ -235,6 +236,11 @@ class PageProbe {
     }
   }
 
+  /** The matches of a default price selector that the scraper takes for the current price. */
+  currentPrices(selector: string): EvaluationResult[] {
+    return this.bounded(() => evaluateSelector(this.$denoised, this.html, selector, { asPrice: true, skipFormer: true }), selector);
+  }
+
   whyPruned(selector: string): string {
     const parsed = parseSelector(selector);
     const general = 'Removed by the denoiser (page furniture such as header, footer, pop-up or script)';
@@ -338,7 +344,25 @@ export async function diagnoseSelectors(params: DiagnoseSelectorsParams): Promis
       add(match.raw === 0 ? { status: 'no_match' } : { status: 'pruned', ...counts, reason: probe.whyPruned(selector) });
       return false;
     }
-    const values = match.found.map(r => (r.value ?? '').trim()).filter(Boolean);
+    let values = match.found.map(r => (r.value ?? '').trim()).filter(Boolean);
+    if (category === 'price' && tier === 'default' && skipsFormerPrices(selector)) {
+      let current: string[];
+      try {
+        current = probe.currentPrices(selector).map(r => (r.value ?? '').trim()).filter(v => /\d/.test(v));
+      } catch (err) {
+        add({ status: 'invalid', ...counts, reason: (err as Error).message });
+        return false;
+      }
+      if (current.length > 0) {
+        values = current;
+      } else if (values.some(v => /\d/.test(v)) && !result.priceCandidates?.some(c => c.selector === selector)) {
+        add({
+          status: 'parse_failed', ...counts, sampleValues: toSamples(values),
+          reason: 'The page marks this as a former price, or it is only a discount, so it is not used as the current price',
+        });
+        return false;
+      }
+    }
     if (values.length === 0) {
       add({ status: 'parse_failed', ...counts, reason: 'The matched element is empty' });
       return false;

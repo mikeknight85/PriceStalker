@@ -3,7 +3,8 @@ import { DOMParser } from '@xmldom/xmldom';
 import * as xpath from 'xpath';
 import { parseSelector, ParsedSelector } from './selectors';
 import { extractByRegex } from '../extractors/price-extraction';
-import { readPriceText } from '../extractors/price-text';
+import { isFormerPrice } from '../extractors/former-price';
+import { readCurrentPriceText, readPriceText } from '../extractors/price-text';
 
 export interface EvaluationResult {
   value: string | null;
@@ -122,6 +123,8 @@ function denoisedHtmlFor($: CheerioAPI, fallback: string): string {
 export interface EvaluateOptions {
   /** The values are prices: read the text so that the decimal point survives. */
   asPrice?: boolean;
+  /** With `asPrice`: leave out former prices, as marked in the page, and bare discounts. CSS selectors only. */
+  skipFormer?: boolean;
 }
 
 /** `readPriceText` for an XPath result, which is not a Cheerio node. */
@@ -199,6 +202,7 @@ export function evaluateSelector(
   const matched = $(parsed.realSelector);
   const hasMultipleMatches = matched.length > 1 && matched.length <= 60;
   matched.each((_, el) => {
+    if (options.skipFormer && isFormerPrice($, el)) return;
     let val: string | null = null;
     if (parsed.method === 'attr' && parsed.attribute) {
       val = $(el).attr(parsed.attribute) || null;
@@ -220,7 +224,9 @@ export function evaluateSelector(
           }
         }
         // Last, so modifiers and labels still compare the text as the page has it.
-        if (options.asPrice && parsed.method === 'text') modified.value = readPriceText($, el);
+        if (options.asPrice && parsed.method === 'text') {
+          modified.value = options.skipFormer ? readCurrentPriceText($, el) : readPriceText($, el);
+        }
         results.push(modified);
       }
     }
