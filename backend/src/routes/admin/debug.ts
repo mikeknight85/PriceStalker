@@ -57,7 +57,7 @@ router.post('/extract', asyncHandler(async (req: AuthRequest, res: Response) => 
     // Run the scraper with optional mock config
     // If no config provided, scrapeProductWithVoting will look it up in DB automatically
     result = await scrapeProductWithVoting(
-      url, undefined, undefined, undefined, false, true, config, productId, undefined, { mode: 'stored' }
+      url, undefined, undefined, undefined, false, true, config, productId, undefined, undefined, { mode: 'stored' }
     );
   }
 

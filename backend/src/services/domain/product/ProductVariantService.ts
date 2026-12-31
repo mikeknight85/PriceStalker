@@ -46,7 +46,7 @@ export class ProductVariantService {
     await this.assertNotTracked(url, product.user_id, identity.variant_key, product.id);
 
     const scraped = await scrapeProductWithVoting(
-      url, product.user_id, undefined, undefined, true, true, undefined, product.id, target
+      url, product.user_id, undefined, undefined, true, true, undefined, product.id, target, { manual: true }
     );
     if (target && !this.hasVariant(scraped)) {
       throw httpError(422, 'The selected variant could not be found on the page. Previous variant was kept.');

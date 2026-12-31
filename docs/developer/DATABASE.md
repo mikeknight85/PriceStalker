@@ -106,6 +106,8 @@ Houses the extraction selectors and custom routing rules. **Strictly no retailer
  - `domain` (unique primary lookup key, e.g. `amazon.com.au`).
  - `use_browser_scraper`: Offloads page rendering to the `scraper` service.
  - `use_impersonated_http`: Uses the browser-impersonating HTTP transport (`impit`) directly, skipping standard Axios (auto-learned when `impit` bypasses a TLS/HTTP2 block; migration 039).
+ - `browser_stock_mode`: Whether the browser scraper supplies a stock status HTTP does not show. `learned` was set by the system, `on` and `off` by an admin, `NULL` is off but may be learned. `browser_stock_misses` counts the passes in a row that found none (migration 043).
+ - `price_source`: Id of the optional price API asked on every check (`asin`), `NULL` for none (migration 040). Its key is in `system_settings`, see [Price Sources](../admin/price_sources.md).
  - `currency_hint`: Default fallback currency for parser.
  - **JSONB Arrays**: Standardized selectors for `name_selectors`, `retailer_name_selectors`, `price_selectors`, `deal_price_selectors`, `member_price_selectors`, `pre_order_price_selectors`, `original_price_selectors`, `image_selectors`, `stock_selectors`, `exclusion_selectors`.
  - `in_stock_phrases`, `out_of_stock_phrases`, `pre_order_phrases`, `member_only_phrases`: Evaluated availability phrases.

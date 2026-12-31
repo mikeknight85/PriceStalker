@@ -1,9 +1,24 @@
 import { formatPrice } from '../../../../utils/format';
+import type { PriceReviewResponse } from '../../../../types/api';
 import type { VariantSelectionValue } from '../VariantSelector/utils';
 
 /** The option a price belongs to. Sent back when it is picked, so that it is what gets tracked. */
 export interface CandidateVariant extends VariantSelectionValue {
   stock_status?: string | null;
+}
+
+/**
+ * The stock to save with the picked price: the option's own, or else the page's.
+ * A status the browser scraper read belongs to the page as a whole, so it is not
+ * passed on to one option of it (issue #391).
+ */
+export function reviewedStock(
+  review: Pick<PriceReviewResponse, 'stockStatus' | 'stockFromBrowser'>,
+  variant?: CandidateVariant
+): { stockStatus: string; stockFromBrowser?: boolean } {
+  if (variant?.stock_status) return { stockStatus: variant.stock_status, stockFromBrowser: false };
+  if (variant && review.stockFromBrowser) return { stockStatus: 'unknown', stockFromBrowser: false };
+  return { stockStatus: review.stockStatus, stockFromBrowser: review.stockFromBrowser };
 }
 
 export interface ModalPriceCandidate {

@@ -21,6 +21,7 @@ Phase 3: Validation → success-first challenge handling → retailer maintenanc
 Phase 4: handleAutoMapping → active AI provider may generate a retailer config
 Phase 5: runConsensusPhase → findPriceConsensus → saved preference → weighted arbitration → OOS guardrails
 Phase 6: runVerificationPhase → Optional AI cross-verification of selected price
+         runBrowserStockPass → Optional browser run for the stock alone, if it is still unknown
  → Result returned to caller (ProductRefreshService / ProductDiscoveryService)
 ```
 
@@ -268,6 +269,31 @@ If a price was resolved, HTML and a user ID are available, no prior AI status ex
 
 ---
 
+## Browser Pass for Stock
+
+**File:** `backend/src/services/scraper/orchestration/browser-stock.ts`
+
+Some storefronts send the price in their HTML and add the stock with JavaScript (issue #391). `use_browser_scraper` would fetch every check of such a retailer with Chromium. Instead, after Phase 6, `runBrowserStockPass()` can ask the browser scraper for the stock alone. It fills in `stockStatus` and changes nothing else: not the price, name, image or learned transport flags.
+
+**It runs when** the page was read over HTTP, the stock is still `unknown`, a `Browser Scraper URL` is set, the retailer does not use the browser scraper anyway, and `retailer_configs.browser_stock_mode` is `learned` or `on`. Only product checks, adding a product and re-scans can trigger it. The Live Tester and the debug extractor never do.
+
+- **Learning** happens only on a retailer's first scrape or a re-map, with a price found, no stock signal at all, and HTML that looks client-rendered (`looksClientRendered`). The mode becomes `learned` only if that pass finds a status.
+- **Gap:** `BROWSER_STOCK_MIN_GAP_MS` (6 hours) per listing, from `products.browser_stock_checked_at`. Checks the user asks for ignore it. The pass is part of its listing's check, so the scheduler's spacing per retailer applies after it.
+- **Evidence:** JSON-LD, microdata, the retailer's own `stock_selectors` and pre-order price selectors, or an active buy button. Generic phrases and the global stock selectors do not count. A buy button alone does not turn a known "out of stock" into "in stock", because some shops keep it working on sold-out products.
+- **The right page:** the product's name or its JSON-LD price must match what HTTP read. A consent screen or a home page is therefore not evidence of anything.
+- **Chosen variants:** only that variant's own status is used, never the page's.
+
+| Pass | Stored stock | Counts towards turning it off |
+|---|---|---|
+| Status found | Updated | No, resets the count |
+| Skipped because of the gap | Kept | No |
+| Outage, challenge, maintenance, other page, variant not identified | Kept | No |
+| Product page without clear stock | Kept | Yes, if the mode is `learned` |
+
+After `BROWSER_STOCK_MAX_MISSES` (3) counted passes in a row at a retailer, a `learned` mode is cleared. `on` and `off` are an admin's and never change. `products.stock_from_browser` marks a status that came from a pass. When the retailer no longer uses passes, nothing keeps such a status up to date, so the listing's next check that finds no stock over HTTP sets it back to `unknown`. This is the one case where `unknown` replaces a known status.
+
+---
+
 ## Voting Modal Flow
 
 When `needsReview = true`, the API response includes a `PriceReviewResponse` blob:
@@ -322,7 +348,7 @@ The scraper result and the product monitoring state are separate concerns:
 | Scrape result | Product effect |
 |---|---|
 | `in_stock`, `out_of_stock`, `pre_order`, or `member_only` | Persist a stock transition if it differs from the previous status; evaluate relevant notifications. |
-| `unknown` | Preserve a previously known stock status rather than treating uncertainty as a real observation. |
+| `unknown` | Preserve a previously known stock status rather than treating uncertainty as a real observation. One exception: a status from a [browser pass](#browser-pass-for-stock) at a retailer that no longer uses them. |
 | `not_available` below the page-gone threshold | Increment the page-gone streak and retain the previous status. |
 | `not_available` at the threshold (3 consecutive) | Persist unavailable status, auto-pause checking, and notify the user. |
 | Transient transport error (streak of 6) | Retain stock status; notify user of unreachable retailer without pausing. |

@@ -75,9 +75,8 @@ automatically at startup by `backend/src/app/migrateOnBoot.ts`. There is no
 manual "run the migrations" step in production.
 
 - Number the next migration in sequence. Give it `up` and `down`. `main` ends at
-  `042`, so the next free number is `043`. `036` is a gap.
-  Check the directory and the open PRs,
-  which may already claim a number.
+  `043`, so the next free number is `044`. `036` is a gap. Check the directory
+  and the open PRs, which may already claim a number.
 - **Make it idempotent.** It may run against a fresh database, a database
   restored from `init.sql`, or one already partly migrated. Use
   `IF NOT EXISTS`, `ON CONFLICT DO NOTHING`, and existence guards.
@@ -86,8 +85,8 @@ manual "run the migrations" step in production.
   `WHERE` — Postgres cannot always deduce the type, and it fails at runtime, not
   compile time (`inconsistent types deduced for parameter $N`).
 - A new `retailer_configs` column that `retailerMutationRepository.upsert` writes
-  also needs slots there, and those parameters are numbered by hand. `$1`–`$67`
-  are taken, so the next free one is `$68`. Two branches that take the same slot
+  also needs slots there, and those parameters are numbered by hand. `$1`–`$69`
+  are taken, so the next free one is `$70`. Two branches that take the same slot
   collide without a type error;
   `backend/tests/integration/retailer-upsert-parameter-binding.test.ts` catches
   it, but skips unless `TEST_DATABASE_URL` is set.
@@ -231,6 +230,9 @@ get past bot detection, not only to render JavaScript:
   flagged more often, and makes synthetic mouse movements and scrolls.
 - **Proxy routing.** Requests can go through proxies the administrator
   configures. A challenged direct request may be retried through one.
+- **Stock only.** Where HTTP shows a price but no stock, one extra browser run may
+  read the stock and nothing else (`browser_stock_mode`), at most every 6 hours
+  per listing unless the user refreshes.
 - **Challenge pages.** They are detected and can trigger the escalation above. The
   browser waits for a challenge to clear by itself, with more synthetic input
   between waits; may visit the retailer's home page first to obtain session

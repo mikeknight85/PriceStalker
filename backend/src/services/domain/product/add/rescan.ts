@@ -30,7 +30,8 @@ export class ProductRescanService {
       userId, 
       undefined, undefined, undefined, undefined, undefined, 
       productId,
-      trackedVariant(product)
+      trackedVariant(product),
+      { manual: true, storedStatus: product.stock_status }
     );
 
     return {
@@ -38,6 +39,7 @@ export class ProductRescanService {
       name: scrapedData.name ? scrapedData.name.substring(0, 255) : null,
       imageUrl: scrapedData.imageUrl,
       stockStatus: scrapedData.stockStatus,
+      stockFromBrowser: scrapedData.browserStock?.found === true,
       isMarketplace: scrapedData.isMarketplace,
       isOnlineOnly: scrapedData.isOnlineOnly,
       priceCandidates: buildReviewCandidates(scrapedData),

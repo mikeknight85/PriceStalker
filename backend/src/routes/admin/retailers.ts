@@ -152,6 +152,17 @@ router.post('/remap', asyncHandler(async (req: AuthRequest, res: Response) => {
     return;
   }
 
+  const { learnBrowserStockFromPage } = await import('../../services/scraper/orchestration/browser-stock');
+  await learnBrowserStockFromPage({
+    url,
+    html: acquired.html,
+    config,
+    readByBrowser: acquired.usedRemoteFallback,
+    localeHint: 'en-US',
+    extractionSteps,
+  });
+  config = await retailerService.getRetailerByDomain(domain) ?? config;
+
   // The running scraper caches configs; without this the next scrape would keep
   // using the previous one for up to 30 minutes.
   configCache.invalidate(domain);

@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { ProductService } from '../../services/ProductService';
 import PriceSelectionModal from '../../components/PriceSelectionModal';
 import { PriceReviewResponse } from '../../../../types/api';
-import type { CandidateVariant } from '../../components/PriceSelectionModal/utils';
+import { reviewedStock, type CandidateVariant } from '../../components/PriceSelectionModal/utils';
 import { useToast } from '../../../../context/ToastContext';
 import { VariantSelector, type VariantSelectionValue } from '../../components/VariantSelector';
 import { useAuth } from '../../../auth';
@@ -85,7 +85,7 @@ export const AddStoreUrlModal: React.FC<AddStoreUrlModalProps> = ({
         selectedCurrency,
         name: priceReviewData.name,
         imageUrl: priceReviewData.imageUrl,
-        stockStatus: variant?.stock_status ?? priceReviewData.stockStatus,
+        ...reviewedStock(priceReviewData, variant),
         isMarketplace: priceReviewData.isMarketplace,
         isOnlineOnly: priceReviewData.isOnlineOnly,
         category,

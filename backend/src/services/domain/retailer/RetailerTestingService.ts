@@ -23,7 +23,7 @@ export class RetailerTestingService {
 
     // Run the scraper with this temporary config
     const result = await scrapeProductWithVoting(
-      url, undefined, undefined, undefined, undefined, true, config, undefined, undefined, { mode: 'stored' }
+      url, undefined, undefined, undefined, undefined, true, config, undefined, undefined, undefined, { mode: 'stored' }
     );
 
     return {

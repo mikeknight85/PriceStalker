@@ -15,11 +15,13 @@ import { initScrapeSession } from './init';
 import { runExtractionPhase } from './extraction';
 import { runConsensusPhase } from './consensus';
 import { runVerificationPhase } from './verification';
+import { runBrowserStockPass } from './browser-stock';
 import { applyPriceSourceQuote, startPriceSourceQuote, PRICE_SOURCE_METHOD, type PriceSourceOptions } from './price-source';
 import { handleRetailerMaintenance, handleAutoMapping, handleHeuristicAutoMapping, handleRestoreStatus } from './maintenance';
 import { retailerMutationRepository } from '../../domain/retailer/repositories/retailer-mutation.repository';
 import { configCache } from '../../../utils/cache';
 import { classifyTransportError } from '../../../types/availability';
+import type { BrowserStockRequest } from '../../../types/browser-stock';
 import type { VariantTarget } from '../../../types/variants';
 import { applyChosenVariant, holdPriceOfOpenChoice } from '../arbitrators/variant-choice';
 
@@ -75,6 +77,8 @@ export async function scrapeProductWithVoting(
   overrideConfig?: Partial<RetailerConfig>,
   productId?: number,
   variantTarget?: VariantTarget,
+  /** Lets the browser scraper supply a stock status HTTP does not show. Left out by tests and previews. */
+  browserStock?: BrowserStockRequest,
   priceSourceOptions?: PriceSourceOptions
 ): Promise<ScrapedProductWithVoting> {
   const requestId = getLogContext()?.requestId || `REQ-${randomUUID()}`;
@@ -92,6 +96,8 @@ export async function scrapeProductWithVoting(
     scrapedDomain = session.domain;
     let domainConfig = session.domainConfig;
     let { currencyHint, localeHint } = session;
+    // Read now: Phase 4 clears the flag.
+    const isFirstScrapeOrRemap = !domainConfig || domainConfig.re_auto_map === true;
 
     extractionSteps.push(`Scraper | Identify | Domain: ${session.domain}`);
     extractionSteps.push(`Scraper | Identify | URL: ${url}`);
@@ -420,6 +426,26 @@ export async function scrapeProductWithVoting(
             userId,
             productId,
             finalSkipAiVerification: session.finalSkipAiVerification,
+            extractionSteps
+          }, result);
+        }
+
+        // Last, so that the price is settled before the browser is asked.
+        if (browserStock && !overrideConfig) {
+          await runBrowserStockPass({
+            url,
+            userId,
+            productId,
+            requestId,
+            lookupDomain: session.lookupDomain,
+            domainConfig,
+            mayLearn: isFirstScrapeOrRemap,
+            html,
+            readByBrowser: acqResult.usedRemoteFallback,
+            currencyHint,
+            localeHint,
+            variantTarget,
+            request: browserStock,
             extractionSteps
           }, result);
         }

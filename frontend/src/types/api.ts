@@ -109,6 +109,8 @@ export interface PriceReviewResponse {
   name: string | null;
   imageUrl: string | null;
   stockStatus: string;
+  /** The browser scraper read this status, because the page over HTTP showed none. */
+  stockFromBrowser?: boolean;
   isMarketplace?: boolean;
   isOnlineOnly?: boolean;
   priceCandidates: PriceCandidate[];
@@ -333,6 +335,8 @@ export interface RetailerConfig {
   use_proxy_browser?: boolean | null;
   use_browser_scraper: boolean;
   use_impersonated_http?: boolean;
+  /** `learned` is set by the system; null is off, but may be learned. */
+  browser_stock_mode?: 'learned' | 'on' | 'off' | null;
   currency_hint: string | null;
   name_selectors: string[];
   retailer_name_selectors: string[];

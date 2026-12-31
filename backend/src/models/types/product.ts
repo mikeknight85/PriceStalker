@@ -28,6 +28,10 @@ export interface Product {
   checking_paused: boolean;
   is_marketplace?: boolean;
   is_online_only?: boolean;
+  /** When the browser scraper was last asked for this listing's stock (issue #391). */
+  browser_stock_checked_at?: Date | null;
+  /** True when `stock_status` came from such a pass rather than from the page HTTP read. */
+  stock_from_browser?: boolean;
   item_id?: number | null;
   is_primary?: boolean;
   variant_options?: string[] | null;
