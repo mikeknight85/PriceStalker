@@ -105,6 +105,11 @@ describe('startPriceSourceQuote is opt-in', () => {
     expect(trace).not.toContain('test-key');
   });
 
+  it('says so when the answer took too long', async () => {
+    fakeProvider.fetchQuote.mockRejectedValue(Object.assign(new Error('canceled'), { code: 'ERR_CANCELED' }));
+    expect((await start())!.steps.join('\n')).toContain('Request failed: No complete answer in time');
+  });
+
   it('drops a quote that is old, undated, unpriced or in another currency', async () => {
     const refused = async (overrides: Partial<PriceSourceQuote>, options = {}) => {
       fakeProvider.fetchQuote.mockResolvedValue(quote(overrides));

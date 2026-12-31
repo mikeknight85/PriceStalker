@@ -41,6 +41,7 @@ export function describePriceSourceError(error: unknown): string {
     const code = (response.data as { error?: { code?: unknown } } | undefined)?.error?.code;
     return `HTTP ${response.status}${typeof code === 'string' && /^[a-z0-9_]{1,40}$/i.test(code) ? ` ${code}` : ''}`;
   }
+  if ((error as { code?: unknown } | null)?.code === 'ERR_CANCELED') return 'No complete answer in time';
   return error instanceof Error ? error.message : String(error);
 }
 
