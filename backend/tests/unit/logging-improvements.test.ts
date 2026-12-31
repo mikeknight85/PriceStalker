@@ -391,6 +391,7 @@ describe('Logging improvements', () => {
       const recordFailure = vi.fn();
       vi.doMock('../../src/models', () => ({
         productRepository: {
+          findById: vi.fn().mockResolvedValue(null),
           getPreferredExtractionMethod: vi.fn().mockResolvedValue(null),
           getAnchorPrice: vi.fn().mockResolvedValue(null),
           isAiVerificationDisabled: vi.fn().mockResolvedValue(true),

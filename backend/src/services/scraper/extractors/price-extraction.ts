@@ -216,7 +216,7 @@ interface SchemaNodeMeta {
 
 function extractNodeMeta(
   record: Record<string, unknown>,
-  idIndex: Map<string, Record<string, unknown>>,
+  idIndex: ReadonlyMap<string, Record<string, unknown>>,
   visitedIds: Set<string>,
   inherited?: SchemaNodeMeta,
   isVariantProduct = false
@@ -274,13 +274,46 @@ export function extractJsonLdCandidates(
   localeHint?: string,
   targetUrl?: string
 ): PriceCandidate[] {
+  const parsedDocs = parseJsonLdScripts($);
+  const idIndex = buildJsonLdIdIndex(parsedDocs);
+  return collectJsonLdCandidates(
+    parsedDocs,
+    idIndex,
+    collectSkippedVariantNodes(parsedDocs, idIndex, targetUrl),
+    currencyHint,
+    jsonLdPriceKey,
+    localeHint
+  );
+}
+
+/**
+ * The price a shopper pays for one offer, read by the same rules as the page's
+ * own price: member, list and unit prices never stand in for it.
+ */
+export function extractJsonLdNodePrice(
+  node: Record<string, unknown>,
+  idIndex: ReadonlyMap<string, Record<string, unknown>>,
+  currencyHint?: string,
+  jsonLdPriceKey: string = 'price',
+  localeHint?: string
+): { price: number; currency: string } | null {
+  const prices = collectJsonLdCandidates([node], idIndex, new WeakSet(), currencyHint, jsonLdPriceKey, localeHint)
+    .filter(c => c.method === 'json-ld')
+    .sort((a, b) => a.price - b.price);
+  return prices.length > 0 ? { price: prices[0].price, currency: prices[0].currency } : null;
+}
+
+function collectJsonLdCandidates(
+  parsedDocs: unknown[],
+  idIndex: ReadonlyMap<string, Record<string, unknown>>,
+  skippedVariantNodes: WeakSet<object>,
+  currencyHint?: string,
+  jsonLdPriceKey: string = 'price',
+  localeHint?: string
+): PriceCandidate[] {
   const customCandidates: PriceCandidate[] = [];
   const defaultCandidates: PriceCandidate[] = [];
   const secondaryCandidates: PriceCandidate[] = [];
-
-  const parsedDocs = parseJsonLdScripts($);
-  const idIndex = buildJsonLdIdIndex(parsedDocs);
-  const skippedVariantNodes = collectSkippedVariantNodes(parsedDocs, idIndex, targetUrl);
 
   const findData = (
     obj: unknown,

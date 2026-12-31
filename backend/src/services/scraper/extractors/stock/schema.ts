@@ -22,7 +22,8 @@ interface ExtractedOffer {
   context: string;
 }
 
-function parseAvailability(val: unknown): StockStatus | null {
+/** Maps a schema.org availability value to a status, or null if unrecognised. */
+export function parseAvailability(val: unknown): StockStatus | null {
   if (!val) return null;
   const a = String(val).trim().toLowerCase();
   if (

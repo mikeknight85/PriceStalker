@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '../../../auth';
 import { formatPrice } from '../../../../utils/format';
 import LoadingSpinner from '../../../../components/LoadingSpinner';
@@ -6,20 +6,22 @@ import './PriceSelectionModal.css';
 import Icon from '../../../../components/Icon';
 import { useQuery } from '@tanstack/react-query';
 import { currenciesQuery } from '../../../../api/queries';
+import {
+  REVIEW_REASON_COPY,
+  getCandidateContextText,
+  getModalTitle,
+  prepareModalCandidates,
+  type ModalPriceCandidate,
+  type CandidateVariant,
+} from './utils';
+import { stockStatusLabel } from '../../../../utils/availability';
 
-export interface PriceCandidate {
-  price: number;
-  currency: string;
-  method: string;
-  context?: string;
-  confidence: number;
-  selector?: string;
-}
+export type PriceCandidate = ModalPriceCandidate;
 
 interface PriceSelectionModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onSelect: (price: number, method: string, currency: string, category: string | null, selector?: string) => void;
+  onSelect: (price: number, method: string, currency: string, category: string | null, selector?: string, variant?: CandidateVariant) => void;
   productName: string | null;
   imageUrl: string | null;
   candidates: PriceCandidate[];
@@ -48,65 +50,12 @@ const METHOD_LABELS: Record<string, string> = {
   'deal-price': 'Limited Deal',
   'original-price': 'Original Price / RRP',
   'pre-order-price': 'Pre-order Price',
+  'variant': 'Product Option',
 };
 
-const METHOD_DESCRIPTIONS: Record<string, string> = {
-  'json-ld': 'Found in JSON-LD page metadata (schema.org)',
-  'schema-microdata': 'Found in HTML microdata attributes (schema.org)',
-  'custom-css': 'Matched configured retailer selector',
-  'custom-regex': 'Matched configured pattern rule',
-  'standard-css': 'Found using standard CSS selectors',
-  'site-specific': 'Extracted using site-specific rules',
-  'generic-css': 'Found using general price selectors',
-  'ai': 'Detected by AI analysis',
-  'member-price': 'Price available to members/subscribers',
-  'deal-price': 'Promotional or limited-time deal',
-  'original-price': 'Original list price or MSRP / RRP',
-  'pre-order-price': 'Price for item currently in pre-order',
-};
-
-const METHOD_TIERS: Record<string, number> = {
-  'deal-price': 1,
-  'member-price': 1,
-  'pre-order-price': 1,
-  'original-price': 1,
-  'custom-css': 2,
-  'custom-regex': 2,
-  'json-ld': 3,
-  'schema-microdata': 3,
-  'ai': 4,
-  'standard-css': 4,
-  'generic-css': 5,
-};
-
-const REVIEW_REASON_COPY: Record<string, string> = {
-  no_consensus: 'Our scrapers found multiple conflicting prices. Please confirm the correct price.',
-  missing_currency: 'We found a price but could not determine its currency. Please confirm the price and select its currency.',
-  ai_correction: 'Our AI suggested a different price from the raw layout. Please review and confirm.',
-  oos_guardrail: 'This item appears to be out of stock. Please confirm the last known price.',
-  manual_rescan: 'You requested a manual re-scan. Please verify the current price.',
-  first_scan: 'This is the first scan for this product. Please select the correct price to track.',
-};
-
-export function getCandidateContextText(candidate: PriceCandidate, locale?: string | null): string {
-  const raw = candidate.context?.trim();
-  if (raw) {
-    const currencyCode = candidate.currency?.trim();
-    const escapedCode = currencyCode ? currencyCode.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') : '';
-    const currencyToken = escapedCode
-      ? `(?:${escapedCode}|AU\\$|US\\$|CA\\$|NZ\\$|HK\\$|SG\\$|R\\$|CHF|kr|[$€£¥₹])`
-      : `(?:AU\\$|US\\$|CA\\$|NZ\\$|HK\\$|SG\\$|R\\$|CHF|kr|[$€£¥₹])`;
-    const priceOnlyPattern = new RegExp(`^(?:${currencyToken}\\s*)*[\\d,.\\s]+(?:\\s*${currencyToken})?$`);
-    if (priceOnlyPattern.test(raw)) {
-      const normalized = raw.replace(/[^0-9.,]/g, '');
-      const formattedDigits = formatPrice(candidate.price, candidate.currency, locale).replace(/[^0-9.,]/g, '');
-      if (normalized.length > 0 && (normalized === formattedDigits || parseFloat(normalized.replace(/,/g, '')) === candidate.price)) {
-        return METHOD_DESCRIPTIONS[candidate.method] || 'No additional context';
-      }
-    }
-    return raw;
-  }
-  return METHOD_DESCRIPTIONS[candidate.method] || 'No additional context';
+/** Shown for an option that cannot be bought now. In stock is the normal case and needs no label. */
+function soldOutLabel(status?: string | null): string | null {
+  return status && status !== 'in_stock' && status !== 'unknown' ? stockStatusLabel(status) : null;
 }
 
 const PriceSelectionModal: React.FC<PriceSelectionModalProps> = ({
@@ -132,27 +81,11 @@ const PriceSelectionModal: React.FC<PriceSelectionModalProps> = ({
   const [warningMessage, setWarningMessage] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  // Method tier + confidence hybrid sort and (price, tier) deduplication
-  const uniqueCandidates = useMemo(() => {
-    const sorted = [...candidates].sort((a, b) => {
-      const tierA = METHOD_TIERS[a.method] ?? 99;
-      const tierB = METHOD_TIERS[b.method] ?? 99;
-      if (tierA !== tierB) return tierA - tierB;
-      return b.confidence - a.confidence;
-    });
-
-    const result: PriceCandidate[] = [];
-    const seen = new Set<string>();
-    for (const c of sorted) {
-      const tier = METHOD_TIERS[c.method] ?? 99;
-      const key = `${c.price.toFixed(2)}_${tier}`;
-      if (!seen.has(key)) {
-        seen.add(key);
-        result.push(c);
-      }
-    }
-    return result;
-  }, [candidates]);
+  // Method tier + confidence hybrid sort, ascending price tie-break, and (price, tier) deduplication
+  const uniqueCandidates = useMemo(
+    () => prepareModalCandidates(candidates, reviewReason),
+    [candidates, reviewReason]
+  );
 
   // Zone A: Price Context summary extraction
   const priceContext = useMemo(() => {
@@ -168,12 +101,39 @@ const PriceSelectionModal: React.FC<PriceSelectionModalProps> = ({
   const [selectedIndex, setSelectedIndex] = useState<number | null>(0);
 
   // Handle selected candidate state syncing
-  React.useEffect(() => {
+  useEffect(() => {
     setSelectedIndex(uniqueCandidates.length > 0 ? 0 : null);
     setWarningMessage(null);
   }, [uniqueCandidates]);
 
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const optionRefs = useRef<Array<HTMLDivElement | null>>([]);
+
+  // Keyboard users start inside the dialog, not on the page behind it.
+  useEffect(() => {
+    if (isOpen) (optionRefs.current[0] ?? dialogRef.current)?.focus();
+  }, [isOpen, uniqueCandidates]);
+
   if (!isOpen) return null;
+
+  const select = (index: number) => {
+    setSelectedIndex(index);
+    setWarningMessage(null);
+  };
+
+  /** The keys a native radio group answers to. */
+  const handleOptionKey = (event: React.KeyboardEvent, index: number) => {
+    const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[event.key];
+    if (step !== undefined) {
+      event.preventDefault();
+      const next = (index + step + uniqueCandidates.length) % uniqueCandidates.length;
+      select(next);
+      optionRefs.current[next]?.focus();
+    } else if (event.key === ' ' || event.key === 'Enter') {
+      event.preventDefault();
+      select(index);
+    }
+  };
 
   const handleConfirm = async () => {
     if (showManualEntry) {
@@ -188,7 +148,7 @@ const PriceSelectionModal: React.FC<PriceSelectionModalProps> = ({
         // candidate, keep that candidate's method and selector so the backend
         // can still learn the retailer configuration.
         if (manualSource && parsed === manualSource.price) {
-          await onSelect(parsed, manualSource.method, manualCurrency, category || null, manualSource.selector);
+          await onSelect(parsed, manualSource.method, manualCurrency, category || null, manualSource.selector, manualSource.variant);
         } else {
           await onSelect(parsed, 'manual', manualCurrency, category || null);
         }
@@ -218,7 +178,7 @@ const PriceSelectionModal: React.FC<PriceSelectionModalProps> = ({
 
     setIsSubmitting(true);
     try {
-      await onSelect(selected.price, selected.method, selected.currency, category || null, selected.selector);
+      await onSelect(selected.price, selected.method, selected.currency, category || null, selected.selector, selected.variant);
     } finally {
       setIsSubmitting(false);
     }
@@ -237,11 +197,16 @@ const PriceSelectionModal: React.FC<PriceSelectionModalProps> = ({
   };
 
   return (
-    <div className="price-modal-overlay">
-      <div className="price-modal">
+    <div
+      className="price-modal-overlay"
+      onKeyDown={event => {
+        if (event.key === 'Escape' && !isSubmitting) onClose();
+      }}
+    >
+      <div className="price-modal" role="dialog" aria-modal="true" aria-labelledby="price-modal-title" ref={dialogRef} tabIndex={-1}>
         <div className="price-modal-header">
-          <h2 className="price-modal-title">
-            {uniqueCandidates.length > 1 ? 'Multiple Prices Found' : 'Confirm Price'}
+          <h2 className="price-modal-title" id="price-modal-title">
+            {getModalTitle(reviewReason, uniqueCandidates.length)}
           </h2>
           <p className="price-modal-subtitle">
             {reviewReason && REVIEW_REASON_COPY[reviewReason]
@@ -350,7 +315,7 @@ const PriceSelectionModal: React.FC<PriceSelectionModalProps> = ({
               </button>
             </div>
           ) : (
-            <div className="price-candidates-list">
+            <div className="price-candidates-list" role="radiogroup" aria-labelledby="price-modal-title">
               {uniqueCandidates.length === 0 ? (
                 <div style={{ textAlign: 'center', padding: '2rem 0', color: 'var(--text-muted)', fontSize: '0.875rem' }}>
                   No price candidates found.
@@ -360,10 +325,12 @@ const PriceSelectionModal: React.FC<PriceSelectionModalProps> = ({
                   <div
                     key={index}
                     className={`price-candidate ${selectedIndex === index ? 'selected' : ''}`}
-                    onClick={() => {
-                      setSelectedIndex(index);
-                      setWarningMessage(null);
-                    }}
+                    ref={element => { optionRefs.current[index] = element; }}
+                    role="radio"
+                    aria-checked={selectedIndex === index}
+                    tabIndex={selectedIndex === index ? 0 : -1}
+                    onClick={() => select(index)}
+                    onKeyDown={event => handleOptionKey(event, index)}
                   >
                     <div className="price-candidate-check">
                       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
@@ -381,11 +348,19 @@ const PriceSelectionModal: React.FC<PriceSelectionModalProps> = ({
                         {getConfidenceLabel(candidate.confidence)} confidence
                       </span>
                     </div>
+                    {candidate.variant && (
+                      <div className="price-candidate-option">
+                        {candidate.variant.variant_label || candidate.context}
+                        {soldOutLabel(candidate.variant.stock_status) && (
+                          <span className="price-candidate-stock">{soldOutLabel(candidate.variant.stock_status)}</span>
+                        )}
+                      </div>
+                    )}
                     <div className="price-candidate-method">
                       {METHOD_LABELS[candidate.method] || candidate.method}
                     </div>
                     <div className="price-candidate-context">
-                      {getCandidateContextText(candidate, user?.locale)}
+                      {getCandidateContextText(candidate.variant ? { ...candidate, context: undefined } : candidate, user?.locale)}
                     </div>
                     {candidate.selector && (
                       <div className="candidate-selector-wrapper">

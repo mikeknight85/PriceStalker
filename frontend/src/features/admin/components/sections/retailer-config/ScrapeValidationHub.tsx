@@ -80,6 +80,30 @@ export default function ScrapeValidationHub({
               <strong>Found Price:</strong> {testResult.price ? formatPrice(testResult.price.price, testResult.price.currency, userLocale) : '---'}
             </div>
           </div>
+          {Array.isArray(testResult.discoveredVariants) && testResult.discoveredVariants.length > 0 && (
+            <div style={{ marginTop: '1rem', padding: '0.75rem', background: 'var(--background)', borderRadius: '0.375rem', border: '1px solid var(--border)' }}>
+              <strong style={{ display: 'block', marginBottom: '0.5rem' }}>
+                Discovered Variants ({testResult.discoveredVariants.length})
+              </strong>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem', maxHeight: '180px', overflowY: 'auto' }}>
+                {testResult.discoveredVariants.map((v, idx) => (
+                  <div
+                    key={`${v.id || v.label}-${idx}`}
+                    style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', fontSize: '0.8rem', padding: '0.35rem 0.5rem', background: 'var(--surface)', borderRadius: '0.25rem' }}
+                  >
+                    <span>
+                      <strong>{v.label}</strong>
+                      {v.id ? <code style={{ marginLeft: '0.4rem', color: 'var(--text-muted)' }}>{v.id}</code> : null}
+                    </span>
+                    <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                      {typeof v.price === 'number' && v.price > 0 ? formatPrice(v.price, v.currency || undefined, userLocale) : null}
+                      <span className={`badge status-${v.stockStatus}`}>{v.stockStatus}</span>
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
           {testResult.error && (
             <div style={{ marginTop: '1rem', padding: '0.75rem', background: 'rgba(239, 68, 68, 0.1)', color: 'var(--danger)', borderRadius: '0.375rem', fontFamily: 'monospace', fontSize: '0.75rem', whiteSpace: 'pre-wrap' }}>
               <strong>Error Trace:</strong><br />

@@ -114,6 +114,20 @@ Extract | Deals | Default selectors: [".price-item--sale", ".special-price .pric
 
 JSON-LD is not part of this cascade: it is a structured-data source, always evaluated, and carries weight 2.0 in the weighted fallback.
 
+### Which option of the page is tracked
+
+A page can sell several sizes or configurations (issue #277). `arbitrators/variant-choice.ts` is the only place that decides which one a scrape is about, in this order:
+
+1. **The option the user picked** (`products.variant_id` / `variant_options`). Its price and stock replace the page's before Phase 5, and AI does not get to correct them. It is matched by ID, then by exactly the same option values. If it is not on the page, no price or stock is recorded, and the scrape reports the transient reason `variant_not_found` (`variant_extraction_failed` when no options could be read at all).
+2. **The option the tracked URL names** (`extractors/schema-variant.ts`, issue #367).
+3. **Neither, and the options have different prices.** Adding a product asks in the Voting Modal. A check keeps to the option that still costs the last recorded price. When none does, it records nothing and reports `variant_choice_needed`.
+
+A page that states only a price range (`AggregateOffer` with `lowPrice` and `highPrice`) is not treated as undecided during a check: its low end is tracked, as before. A price from the retailer's own selector is not questioned either.
+
+Options come from `extractors/variants/`, by the retailer's `variant_config` or from Schema.org. They use the same JSON-LD, price and availability parsers as the rest of Phase 2.
+
+`products.variant_changed_at` marks when the tracked option or URL last changed. A refresh never compares a price with one recorded before it, and a scrape that was overtaken by such a change is dropped.
+
 ---
 
 ## Phase 3 — Bot/Maintenance Validation

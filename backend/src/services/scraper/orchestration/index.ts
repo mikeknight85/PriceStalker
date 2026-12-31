@@ -19,6 +19,8 @@ import { handleRetailerMaintenance, handleAutoMapping, handleHeuristicAutoMappin
 import { retailerMutationRepository } from '../../domain/retailer/repositories/retailer-mutation.repository';
 import { configCache } from '../../../utils/cache';
 import { classifyTransportError } from '../../../types/availability';
+import type { VariantTarget } from '../../../types/variants';
+import { applyChosenVariant, holdPriceOfOpenChoice } from '../arbitrators/variant-choice';
 
 /**
  * High-level scraper entry point.
@@ -54,6 +56,11 @@ function emptyResult(url: string): ScrapedProductWithVoting {
   };
 }
 
+/** True when the user picked a variant and this page has it. */
+function hasChosenVariant(result: ScrapedProductWithVoting): boolean {
+  return result.variantChoice?.by === 'user' && result.variantChoice.resolution.status === 'matched';
+}
+
 /**
  * Full-featured scraper orchestration with voting and consensus logic.
  */
@@ -65,7 +72,8 @@ export async function scrapeProductWithVoting(
   skipAiVerification?: boolean,
   skipAiExtraction?: boolean,
   overrideConfig?: Partial<RetailerConfig>,
-  productId?: number
+  productId?: number,
+  variantTarget?: VariantTarget
 ): Promise<ScrapedProductWithVoting> {
   const requestId = getLogContext()?.requestId || `REQ-${randomUUID()}`;
   return runWithLogContext({ requestId }, async () => {
@@ -127,6 +135,7 @@ export async function scrapeProductWithVoting(
       domainConfig,
       currencyHint,
       localeHint,
+      variantTarget,
       extractionSteps
     }, result);
     
@@ -153,6 +162,7 @@ export async function scrapeProductWithVoting(
         domainConfig,
         currencyHint: session.currencyHint,
         localeHint: session.localeHint,
+        variantTarget,
         extractionSteps: impitSteps
       }, impitResult);
 
@@ -160,8 +170,16 @@ export async function scrapeProductWithVoting(
       const browserPrices = priceKeys(result);
       const impitPrices = new Set(priceKeys(impitResult));
 
-      if (impitPrices.size > 0 && browserPrices.length === 0) {
-        extractionSteps.push('Scraper | Fallback | Browser page has no price; using the Impit page', ...impitSteps);
+      // The option the user tracks counts like a price: a page without it is no
+      // substitute for one that has it.
+      const impitHasVariant = hasChosenVariant(impitResult);
+      const browserHasVariant = hasChosenVariant(result);
+
+      if ((impitPrices.size > 0 && browserPrices.length === 0) || (impitHasVariant && !browserHasVariant)) {
+        extractionSteps.push(
+          `Scraper | Fallback | Browser page has no ${browserPrices.length === 0 ? 'price' : 'match for the tracked variant'}; using the Impit page`,
+          ...impitSteps
+        );
         Object.assign(result, impitResult);
         html = impitHtml;
         $ = impit$;
@@ -170,6 +188,7 @@ export async function scrapeProductWithVoting(
         learnedFlags = impitFlags;
       } else if (
         impitPrices.size > 0
+        && impitHasVariant === browserHasVariant
         && impitResult.stockStatus === result.stockStatus
         && browserPrices.every(price => impitPrices.has(price))
       ) {
@@ -180,7 +199,8 @@ export async function scrapeProductWithVoting(
     }
 
     // --- Phase 3: Validation & Success-First Logic ---
-    if (result.priceCandidates && result.priceCandidates.length > 0 && challenge) {
+    const hasPriceData = (result.priceCandidates?.length ?? 0) > 0 || hasChosenVariant(result);
+    if (hasPriceData && challenge) {
       logger.debug(`Scraper | Success-First | Ignoring ${challenge} because price data was found`, 'Scraper', {
         product_id: productId,
         retailer_domain: session.domain,
@@ -191,7 +211,7 @@ export async function scrapeProductWithVoting(
       challenge = null;
     }
 
-    if (result.priceCandidates && result.priceCandidates.length > 0 && maintenance) {
+    if (hasPriceData && maintenance) {
       logger.info(`Scraper | Success-First | Ignoring ${maintenance} because price data was found`, 'Scraper', { product_id: productId });
       extractionSteps.push(`Scraper | Success-First | Ignoring ${maintenance}`);
       maintenance = null;
@@ -255,7 +275,8 @@ export async function scrapeProductWithVoting(
         (!domainConfig.name_selectors || domainConfig.name_selectors.length === 0) &&
         (!domainConfig.image_selectors || domainConfig.image_selectors.length === 0) &&
         (!domainConfig.stock_selectors || domainConfig.stock_selectors.length === 0) &&
-        !domainConfig.jsonld_price_key;
+        !domainConfig.jsonld_price_key &&
+        !domainConfig.variant_config;
 
       const isDefinitivelyUnavailable = result.stockStatus === 'out_of_stock' || result.stockStatus === 'not_available';
       const priceExtracted = result.price !== null;
@@ -319,6 +340,7 @@ export async function scrapeProductWithVoting(
             domainConfig,
             currencyHint,
             localeHint,
+            variantTarget,
             extractionSteps
           }, result);
           currencyHint = reExtract.currencyHint;
@@ -329,31 +351,44 @@ export async function scrapeProductWithVoting(
 
       // --- Phase 5: Consensus & Arbitration ---
       if (!challenge) {
-        await runConsensusPhase({
-          url,
-          html,
-          userId,
-          productId,
-          finalSkipAiExtraction: session.finalSkipAiExtraction,
-          anchorPrice,
-          // The caller's saved Troubleshoot Price choice. Declared here since the
-          // voting modal shipped and never forwarded, so it decided nothing
-          // (issue #159).
-          preferredMethod,
-          extractionSteps
-        }, result);
+        const choice = result.variantChoice ?? { by: 'none' };
+        const isResolvedHere = choice.by === 'user' || (choice.by === 'url' && result.variantStrategy !== 'schema');
+        const needsPagePrice = !isResolvedHere || applyChosenVariant(choice, result, extractionSteps);
+
+        if (needsPagePrice) {
+          const variantStock = isResolvedHere ? result.stockStatus : null;
+          await runConsensusPhase({
+            url,
+            html,
+            userId,
+            productId,
+            finalSkipAiExtraction: session.finalSkipAiExtraction,
+            anchorPrice,
+            // The caller's saved Troubleshoot Price choice. Declared here since the
+            // voting modal shipped and never forwarded, so it decided nothing
+            // (issue #159).
+            preferredMethod,
+            extractionSteps
+          }, result);
+          if (variantStock) result.stockStatus = variantStock;
+          holdPriceOfOpenChoice(choice, result, anchorPrice, extractionSteps);
+        }
 
         await handleRestoreStatus(result, domainConfig, !!overrideConfig, challenge, extractionSteps);
 
         // --- Phase 6: AI Verification ---
-        await runVerificationPhase({
-          url,
-          html,
-          userId,
-          productId,
-          finalSkipAiVerification: session.finalSkipAiVerification,
-          extractionSteps
-        }, result);
+        // Not for a chosen variant: the AI judges the page as a whole and would
+        // "correct" the price to the option the page shows first.
+        if (!isResolvedHere) {
+          await runVerificationPhase({
+            url,
+            html,
+            userId,
+            productId,
+            finalSkipAiVerification: session.finalSkipAiVerification,
+            extractionSteps
+          }, result);
+        }
       }
     }
 
@@ -365,7 +400,7 @@ export async function scrapeProductWithVoting(
 
     // Record why, while the reasons are still in scope. Callers turn this into
     // something a user can act on instead of a flat "could not extract price".
-    if (!result.price && !isOosOrPreOrderSuccess) {
+    if (!result.price && !isOosOrPreOrderSuccess && !result.failureReason) {
       if (maintenance) {
         result.failureReason = 'site_maintenance';
         result.failureDetail = maintenance;

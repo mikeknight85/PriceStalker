@@ -154,6 +154,30 @@
   background: var(--background);
 }
 
+.price-candidate-option {
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--text);
+  margin-bottom: 0.25rem;
+  overflow-wrap: anywhere;
+}
+
+.price-candidate:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.price-modal:focus {
+  outline: none;
+}
+
+.price-candidate-stock {
+  margin-left: 0.5rem;
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--danger);
+}
+
 .price-candidate-method {
   font-size: 0.875rem;
   font-weight: 500;

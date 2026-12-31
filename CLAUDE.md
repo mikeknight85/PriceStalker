@@ -75,9 +75,9 @@ automatically at startup by `backend/src/app/migrateOnBoot.ts`. There is no
 manual "run the migrations" step in production.
 
 - Number the next migration in sequence. Give it `up` and `down`. `main` ends at
-  `042`, so the next free number is `043`. `036` is a gap; `040` and `041` are
-  reserved by open pull requests (#364 and #366). Check the directory and the
-  open PRs, which may already claim a number.
+  `042`, so the next free number is `043`. `036` is a gap; `040` is
+  reserved by an open pull request (#364). Check the directory and the open PRs,
+  which may already claim a number.
 - **Make it idempotent.** It may run against a fresh database, a database
   restored from `init.sql`, or one already partly migrated. Use
   `IF NOT EXISTS`, `ON CONFLICT DO NOTHING`, and existence guards.
@@ -86,8 +86,8 @@ manual "run the migrations" step in production.
   `WHERE` — Postgres cannot always deduce the type, and it fails at runtime, not
   compile time (`inconsistent types deduced for parameter $N`).
 - A new `retailer_configs` column that `retailerMutationRepository.upsert` writes
-  also needs slots there, and those parameters are numbered by hand. `$1`–`$63`
-  are taken, so the next free one is `$64`. Two branches that take the same slot
+  also needs slots there, and those parameters are numbered by hand. `$1`–`$65`
+  are taken, so the next free one is `$66`. Two branches that take the same slot
   collide without a type error;
   `backend/tests/integration/retailer-upsert-parameter-binding.test.ts` catches
   it, but skips unless `TEST_DATABASE_URL` is set.

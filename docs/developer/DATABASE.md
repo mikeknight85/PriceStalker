@@ -61,6 +61,9 @@ and every product belongs to exactly one.
  - `failure_streak` & `last_failure_at`: Consecutive *transient* failures (timeout, DNS, bot challenge). Tracked separately because a transient failure is evidence about the network, not about the product, and never pauses monitoring.
  - `checking_paused` & `auto_paused`: Whether monitoring is stopped, and whether the system stopped it rather than the user. The system only resumes what the system paused.
  - `is_marketplace` & `is_online_only`: Fulfillment signals behind the Marketplace and Online Only badges, refreshed on each successful scrape (issue #261, migration 042).
+ - `variant_id`, `variant_options`, `variant_label`: The option of the page the user chose to track (issue #277, migration 041). All null when the page as a whole is tracked.
+ - `variant_key`: The same choice in normalised form, `''` for none. Built by `buildVariantKey` only. `UNIQUE (user_id, url, variant_key)` lets one URL be tracked once per option.
+ - `variant_changed_at`: When the tracked option or URL last changed. Prices recorded earlier belong to something else and are never compared with.
  - `preferred_extraction_method`: Stores the winning consensus extraction type.
  - `anchor_price`: Benchmark price used to detect anomalous consensus pricing drift.
  - `needs_price_review`: Boolean flag indicating manual verification required.
@@ -106,6 +109,7 @@ Houses the extraction selectors and custom routing rules. **Strictly no retailer
  - `currency_hint`: Default fallback currency for parser.
  - **JSONB Arrays**: Standardized selectors for `name_selectors`, `retailer_name_selectors`, `price_selectors`, `deal_price_selectors`, `member_price_selectors`, `pre_order_price_selectors`, `original_price_selectors`, `image_selectors`, `stock_selectors`, `exclusion_selectors`.
  - `in_stock_phrases`, `out_of_stock_phrases`, `pre_order_phrases`, `member_only_phrases`: Evaluated availability phrases.
+ - `variant_config`: How to read a page's options when Schema.org data does not list them. See [selectors.md](../admin/selectors.md).
  - `prefer_jsonld_image`: Tri-state override for JSON-LD images (`true`, `false`, `null` to inherit global).
  - `user_agent` & `referrer`: Request header overrides.
 

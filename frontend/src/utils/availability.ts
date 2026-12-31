@@ -22,6 +22,9 @@ const DESCRIPTIONS: Record<string, string> = {
   remote_scraper_failure: 'The browser scraper could not fetch the page',
   bot_or_challenge: 'The retailer served a bot check instead of the product page',
   site_maintenance: "The retailer's website is temporarily down or under maintenance",
+  variant_extraction_failed: 'The options on the product page could not be read',
+  variant_not_found: 'The option you track is no longer listed on the page. Use Troubleshoot Price to choose one',
+  variant_choice_needed: 'The page sells several options at different prices. Use Troubleshoot Price to choose which one to track',
   unknown_scrape_failure: 'The page could not be read',
 };
 
@@ -109,4 +112,16 @@ export function stockUnknownReason(product: StockUnknownInput): StockUnknownReas
 export function describeUncheckedStock(product: StockUnknownInput): string {
   if (product.checking_paused) return 'Paused';
   return product.last_checked ? 'Check failed' : 'Not checked yet';
+}
+
+const STOCK_STATUS_LABELS: Record<string, string> = {
+  in_stock: 'In stock',
+  out_of_stock: 'Out of stock',
+  pre_order: 'Pre-order',
+  member_only: 'Members only',
+  not_available: 'Not available',
+};
+
+export function stockStatusLabel(status?: string | null): string {
+  return (status && STOCK_STATUS_LABELS[status]) || 'Stock unknown';
 }

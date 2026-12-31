@@ -21,6 +21,7 @@ import type { UnavailableReason } from '../../src/types/availability';
 
 const { repo, prices, persistence, notifications, scrape, loggerError } = vi.hoisted(() => ({
   repo: {
+    findById: vi.fn().mockResolvedValue(null),
     getPreferredExtractionMethod: vi.fn().mockResolvedValue(null),
     getAnchorPrice: vi.fn().mockResolvedValue(null),
     isAiVerificationDisabled: vi.fn().mockResolvedValue(true),

@@ -3,6 +3,8 @@ import { useNavigate } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
 import { ProductService } from '../services/ProductService';
 import { Product, PriceReviewResponse } from '../../../types/api';
+import type { VariantSelectionValue } from '../components/VariantSelector';
+import type { CandidateVariant } from '../components/PriceSelectionModal/utils';
 import { useToast } from '../../../context/ToastContext';
 import { isPriceReviewResponse, calculateDashboardSummary } from '../pages/dashboard/utils';
 import { useProductFilters } from './useProductFilters';
@@ -58,9 +60,21 @@ export function useDashboardState() {
     await Promise.all([productsQuery.refetch(), profile.refetch()]);
   }, [productsQuery, profile]);
 
-  const handleAddProduct = async (url: string, refreshInterval: number, tags: string) => {
+  const handleAddProduct = async (
+    url: string,
+    refreshInterval: number,
+    tags: string,
+    variant?: VariantSelectionValue
+  ) => {
     try {
-      const response = await ProductService.create({ url, refreshInterval, category: tags || null });
+      const response = await ProductService.create({
+        url,
+        refreshInterval,
+        category: tags || null,
+        variant_options: variant?.variant_options ?? null,
+        variant_id: variant?.variant_id ?? null,
+        variant_label: variant?.variant_label ?? null,
+      });
 
       if (isPriceReviewResponse(response)) {
         setPriceReviewData(response);
@@ -88,7 +102,7 @@ export function useDashboardState() {
     }
   };
 
-  const handlePriceSelected = async (selectedPrice: number, selectedMethod: string, selectedCurrency: string, category: string | null, selector?: string) => {
+  const handlePriceSelected = async (selectedPrice: number, selectedMethod: string, selectedCurrency: string, category: string | null, selector?: string, variant?: CandidateVariant) => {
     if (!priceReviewData) return;
 
     try {
@@ -100,12 +114,15 @@ export function useDashboardState() {
         selectedCurrency,
         name: priceReviewData.name,
         imageUrl: priceReviewData.imageUrl,
-        stockStatus: priceReviewData.stockStatus,
+        stockStatus: variant?.stock_status ?? priceReviewData.stockStatus,
         isMarketplace: priceReviewData.isMarketplace,
         isOnlineOnly: priceReviewData.isOnlineOnly,
         html: priceReviewData.html,
         selector,
-        category
+        category,
+        variant_options: (variant ?? priceReviewData).variant_options ?? null,
+        variant_id: (variant ?? priceReviewData).variant_id ?? null,
+        variant_label: (variant ?? priceReviewData).variant_label ?? null,
       });
 
       if (!isPriceReviewResponse(response)) {
@@ -161,11 +178,11 @@ export function useDashboardState() {
     showPriceModal: showPriceModal || showRescanPriceModal,
     priceReviewData: priceReviewData || rescanPriceReviewData,
     handleAddProduct,
-    handlePriceSelected: (price: number, method: string, currency: string, cat: string | null, sel?: string) => {
+    handlePriceSelected: (price: number, method: string, currency: string, cat: string | null, sel?: string, variant?: CandidateVariant) => {
       if (showRescanPriceModal) {
-        return handleRescanPriceSelected(price, method, currency, cat, sel);
+        return handleRescanPriceSelected(price, method, currency, cat, sel, variant);
       } else {
-        return handlePriceSelected(price, method, currency, cat, sel);
+        return handlePriceSelected(price, method, currency, cat, sel, variant);
       }
     },
     handlePriceModalClose: () => {

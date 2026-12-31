@@ -30,6 +30,12 @@ export interface Product {
   is_online_only?: boolean;
   item_id?: number | null;
   is_primary?: boolean;
+  variant_options?: string[] | null;
+  variant_id?: string | null;
+  variant_label?: string | null;
+  variant_key?: string;
+  /** When the tracked variant or URL last changed. Earlier prices are another variant's. */
+  variant_changed_at?: Date | null;
   created_at: Date;
 }
 

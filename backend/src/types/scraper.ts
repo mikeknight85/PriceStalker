@@ -1,5 +1,6 @@
 import { ParsedPrice } from '../utils/scraping/priceParser';
 import type { StockUnknownReason, UnavailableReason } from './availability';
+import type { ExtractedVariant, VariantChoice, VariantExtractionMode, VariantIdentity } from './variants';
 
 export type StockStatus = 'in_stock' | 'out_of_stock' | 'pre_order' | 'not_available' | 'member_only' | 'unknown';
 export type AIStatus = 'verified' | 'corrected' | 'confirmed' | null;
@@ -15,6 +16,8 @@ export interface ExtractionCandidate {
 export interface PriceCandidate extends ExtractionCandidate {
   price: number;
   currency: string;
+  /** Set when the price belongs to one option of the page; stored if the user picks it. */
+  variant?: VariantIdentity & { stock_status: StockStatus | null };
 }
 
 export interface ScrapedProduct {
@@ -44,9 +47,12 @@ export type ScrapeFailureReason =
   | 'site_maintenance'
   | 'auto_map_rejected'
   | 'browser_scraper_failed'
+  | 'no_variants_found'
+  | 'variant_not_found'
+  | 'variant_choice_needed'
   | 'no_price_found';
 
-export type ReviewReason = 'no_consensus' | 'ai_correction' | 'oos_guardrail' | 'manual_rescan' | 'first_scan' | 'missing_currency';
+export type ReviewReason = 'no_consensus' | 'ai_correction' | 'oos_guardrail' | 'manual_rescan' | 'first_scan' | 'missing_currency' | 'multiple_options';
 
 export interface ScrapedProductWithVoting extends ScrapedProduct {
   priceCandidates: PriceCandidate[];
@@ -79,6 +85,10 @@ export interface ScrapedProductWithVoting extends ScrapedProduct {
   unavailableReason?: UnavailableReason;
   /** Set by stock extraction when it leaves `stockStatus` unknown. */
   stockUnknownReason?: StockUnknownReason;
+  discoveredVariants?: ExtractedVariant[];
+  variantStrategy?: VariantExtractionMode;
+  /** Which variant this scrape is about, and who decided it. */
+  variantChoice?: VariantChoice;
 }
 
-export type ExtractionMethod = 'json-ld' | 'schema-microdata' | 'site-specific' | 'generic-css' | 'custom-css' | 'custom-regex' | 'ai' | 'generic' | 'deal-price' | 'member-price' | 'pre-order-price' | 'original-price';
+export type ExtractionMethod = 'json-ld' | 'schema-microdata' | 'site-specific' | 'generic-css' | 'custom-css' | 'custom-regex' | 'ai' | 'generic' | 'deal-price' | 'member-price' | 'pre-order-price' | 'original-price' | 'variant';

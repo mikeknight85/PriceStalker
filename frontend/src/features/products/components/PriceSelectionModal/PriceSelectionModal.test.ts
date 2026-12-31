@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { getCandidateContextText } from './PriceSelectionModal';
+import { getCandidateContextText } from './utils';
 
 describe('getCandidateContextText', () => {
   it('falls back to method description when context only repeats the price', () => {

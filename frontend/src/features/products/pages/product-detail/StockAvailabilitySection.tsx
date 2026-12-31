@@ -9,9 +9,10 @@ import { useProductDetail } from './ProductDetailContext';
 
 interface StockAvailabilitySectionProps {
   productId: number;
+  variantLabel?: string | null;
 }
 
-const StockAvailabilitySection: React.FC<StockAvailabilitySectionProps> = ({ productId }) => {
+const StockAvailabilitySection: React.FC<StockAvailabilitySectionProps> = ({ productId, variantLabel }) => {
   const { state } = useProductDetail();
   const stockQuery = useQuery(stockHistoryQuery(productId, 30));
   const history = stockQuery.data?.history ?? [];
@@ -43,6 +44,11 @@ const StockAvailabilitySection: React.FC<StockAvailabilitySectionProps> = ({ pro
 
   return (
     <div className="stock-availability-section">
+      {variantLabel && (
+        <div style={{ marginBottom: '0.75rem', fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+          Tracked variant: <span className="pb-card-tag">{variantLabel}</span>
+        </div>
+      )}
       {state.product && <StockUnknownNotice product={state.product} defaultOpen />}
       <StockTimeline history={history} stats={stats} days={30} />
       <StockHistoryList history={history} />

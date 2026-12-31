@@ -26,6 +26,11 @@ export type UnavailableReason =
   | 'remote_scraper_failure'
   | 'bot_or_challenge'
   | 'site_maintenance'
+  // The page was read, but not the option being tracked. Counted like a failed
+  // check so the user hears about it, and never recorded as a price or status.
+  | 'variant_extraction_failed'
+  | 'variant_not_found'
+  | 'variant_choice_needed'
   | 'unknown_scrape_failure';
 
 const DEFINITIVE: ReadonlySet<UnavailableReason> = new Set<UnavailableReason>([
@@ -59,6 +64,9 @@ const DESCRIPTIONS: Record<UnavailableReason, string> = {
   remote_scraper_failure: 'The browser scraper could not fetch the page',
   bot_or_challenge: 'The retailer served a bot check instead of the product page',
   site_maintenance: "The retailer's website is temporarily down or under maintenance",
+  variant_extraction_failed: 'The options on the product page could not be read',
+  variant_not_found: 'The option you track is no longer listed on the page. Use Troubleshoot Price to choose one',
+  variant_choice_needed: 'The page sells several options at different prices. Use Troubleshoot Price to choose which one to track',
   unknown_scrape_failure: 'The page could not be read',
 };
 

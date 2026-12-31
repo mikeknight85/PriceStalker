@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Products on pages with several options and no chosen one** (#277): a check no
+  longer moves to a different option when prices change. The price is followed
+  while one option still costs what was last recorded. After that the last price
+  is kept and the product page asks you to choose an option once, with
+  **Troubleshoot Price**.
+  Pages with one price, and pages that only state a price range, are unaffected.
+
 - **Logging signal-to-noise, correlation, and Log Viewer UX:**
   - HTTP `4xx`/`5xx` logs now carry structured error context (`error`, `requestId`,
     `retailer_domain`, `product_id`, scrubbed `body`, and `stack` on `5xx`) in
@@ -139,6 +146,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `{"name":"AxiosError"}` (#398).
 
 ### Added
+
+- **Track one option of a product page** (#277). A page that sells several sizes,
+  colours or configurations can now be tracked per option, and one URL can be
+  tracked once for each option.
+  - Adding such a page asks which option you want. The one you pick is stored, so
+    a check follows it by its ID when prices change, options are reordered or
+    renamed, and reports its price and its stock rather than the page's.
+  - An option is never swapped for another. If yours is no longer listed, the
+    last price and stock are kept, the product page says so, and **Troubleshoot
+    Price** lets you choose again.
+  - Changing the option starts a new comparison: no price-drop or back-in-stock
+    alert compares two different options. The price history is kept.
+  - Admin -> Retailers has a **Variant tracking** section for shops whose options
+    are not in their Schema.org data, with **Detect Strategy** for WooCommerce,
+    Shopify and Next.js.
+  - Adds migration 041.
 
 - Documentation highlighting PriceStalker's architecture, lightweight HTTP extraction engine, on-demand browser offloading, and low-resource homelab footprint in `README.md` and user guides.
 
