@@ -15,6 +15,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The Playwright route suite is far less likely to time out on clicks when the
+  machine is busy (#402). A click waits for the browser to deliver animation
+  frames, and recording a screencast of every test took most of the capacity
+  that produces them. Traces no longer include it, and the suite runs one worker
+  by default. A failed test still keeps its trace, with DOM snapshots, and a
+  screenshot of the final state.
+
 - Retailers behind a WAF that answers plain HTTP with a bare `HTTP 406 Not
   Acceptable` are now retried through the proxy and the browser scraper (#394).
   Only `403` and `429` escalated as a bot challenge, so a `406` surfaced as
