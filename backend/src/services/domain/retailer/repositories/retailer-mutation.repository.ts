@@ -48,6 +48,9 @@ export const retailerMutationRepository = {
     // $57/$58 — use_proxy_browser and its presence flag.
     // $59/$60 — re_auto_map value and presence flag (issue #265).
     // $61 — presence flag for `name` (issue #337). The value is $2.
+    // $62/$63 — use_impersonated_http value and its presence flag (issue #363).
+    // $64/$65 — variant_config value and its presence flag (issue #277).
+    // $66/$67 — browser_stock_mode value and its presence flag (issue #391).
     //
     // These slots are claimed in merge order, not in any meaningful order, and
     // two branches that both append "the next two free" collide silently: the
@@ -77,9 +80,10 @@ export const retailerMutationRepository = {
          name_selectors, price_selectors, deal_price_selectors, member_price_selectors, image_selectors, stock_selectors,
          in_stock_phrases, out_of_stock_phrases, pre_order_phrases, pre_order_price_selectors, user_agent, custom_selectors, active, description,
          retailer_name_selectors, jsonld_image_key, jsonld_price_key, jsonld_name_key, original_price_selectors, ai_selectors, exclusion_selectors,
-         selector_metadata, prefer_jsonld_image, use_proxy_http, use_proxy_browser, re_auto_map
+         selector_metadata, prefer_jsonld_image, use_proxy_http, use_proxy_browser, re_auto_map, use_impersonated_http, variant_config,
+         browser_stock_mode
        )
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $53, $55, $57, $59)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $53, $55, $57, $59, $62, $64, $66)
        ON CONFLICT (domain) DO UPDATE SET
          -- The name column follows the presence convention like every other
          -- editable column: supplied means set it, absent means leave it
@@ -125,11 +129,12 @@ export const retailerMutationRepository = {
                false
              )
            )
-           ELSE COALESCE(EXCLUDED.use_proxy, retailer_configs.use_proxy)
+           ELSE retailer_configs.use_proxy
          END,
          use_proxy_http = CASE WHEN $56 = true THEN EXCLUDED.use_proxy_http ELSE retailer_configs.use_proxy_http END,
          use_proxy_browser = CASE WHEN $58 = true THEN EXCLUDED.use_proxy_browser ELSE retailer_configs.use_proxy_browser END,
          use_browser_scraper = COALESCE(EXCLUDED.use_browser_scraper, retailer_configs.use_browser_scraper),
+         use_impersonated_http = CASE WHEN $63 = true THEN EXCLUDED.use_impersonated_http ELSE retailer_configs.use_impersonated_http END,
          name_selectors = CASE WHEN $31 = true THEN EXCLUDED.name_selectors ELSE retailer_configs.name_selectors END,
          retailer_name_selectors = CASE WHEN $32 = true THEN EXCLUDED.retailer_name_selectors ELSE retailer_configs.retailer_name_selectors END,
          price_selectors = CASE WHEN $33 = true THEN EXCLUDED.price_selectors ELSE retailer_configs.price_selectors END,
@@ -154,6 +159,8 @@ export const retailerMutationRepository = {
          jsonld_name_key = CASE WHEN $52 = true THEN EXCLUDED.jsonld_name_key ELSE retailer_configs.jsonld_name_key END,
          prefer_jsonld_image = CASE WHEN $54 = true THEN EXCLUDED.prefer_jsonld_image ELSE retailer_configs.prefer_jsonld_image END,
          re_auto_map = CASE WHEN $60 = true THEN EXCLUDED.re_auto_map ELSE retailer_configs.re_auto_map END,
+         variant_config = CASE WHEN $65 = true THEN EXCLUDED.variant_config ELSE retailer_configs.variant_config END,
+         browser_stock_mode = CASE WHEN $67 = true THEN EXCLUDED.browser_stock_mode ELSE retailer_configs.browser_stock_mode END,
          active = COALESCE(EXCLUDED.active, retailer_configs.active),
          updated_at = CURRENT_TIMESTAMP
        RETURNING *`,
@@ -208,9 +215,23 @@ export const retailerMutationRepository = {
         // user-editable text column that was not presence-gated; see the note
         // on the CASE expression above for what that cost.
         config.name !== undefined,
+        // $62/$63: use_impersonated_http and its presence flag (issue #363).
+        config.use_impersonated_http ?? false,
+        config.use_impersonated_http !== undefined,
+        // $64/$65: variant_config and its presence flag (issue #277).
+        config.variant_config ? JSON.stringify(config.variant_config) : null,
+        config.variant_config !== undefined,
+        // $66/$67: browser_stock_mode and its presence flag (issue #391).
+        config.browser_stock_mode ?? null,
+        config.browser_stock_mode !== undefined,
       ]
     );
     return result.rows[0];
+  },
+
+  /** Records that an admin saved this retailer, so it is no longer the scraper's own creation. */
+  markAdminManaged: async (domain: string): Promise<void> => {
+    await pool.query(`UPDATE retailer_configs SET admin_managed = true WHERE domain = $1`, [domain.toLowerCase()]);
   },
 
   /**
@@ -223,5 +244,46 @@ export const retailerMutationRepository = {
       `UPDATE retailer_configs SET re_auto_map = false, updated_at = CURRENT_TIMESTAMP WHERE domain = $1`,
       [domain.toLowerCase()]
     );
-  }
+  },
+
+  /**
+   * Turns on browser passes for stock, unless an admin has decided about them.
+   * Creates the retailer if this is its first scrape, without a name, so that
+   * the save that follows still fills in the one on the page. False: no change.
+   */
+  learnBrowserStock: async (domain: string): Promise<boolean> => {
+    const result = await pool.query(
+      `INSERT INTO retailer_configs (domain, status, active, description, browser_stock_mode)
+       VALUES ($1, 'OK', true, 'Auto-created: extraction configuration learned', 'learned')
+       ON CONFLICT (domain) DO UPDATE
+         SET browser_stock_mode = 'learned', browser_stock_misses = 0, updated_at = CURRENT_TIMESTAMP
+         WHERE retailer_configs.browser_stock_mode IS NULL`,
+      [domain.toLowerCase()]
+    );
+    return (result.rowCount || 0) > 0;
+  },
+
+  resetBrowserStockMisses: async (domain: string): Promise<void> => {
+    await pool.query(
+      `UPDATE retailer_configs SET browser_stock_misses = 0 WHERE domain = $1 AND browser_stock_misses > 0`,
+      [domain.toLowerCase()]
+    );
+  },
+
+  /**
+   * Counts a pass that found no stock, and turns a learned mode off at the
+   * limit. True when it did. An admin's own setting is never counted or changed.
+   */
+  recordBrowserStockMiss: async (domain: string, limit: number): Promise<boolean> => {
+    const result = await pool.query(
+      `UPDATE retailer_configs SET
+         browser_stock_mode = CASE WHEN browser_stock_misses + 1 >= $2 THEN NULL ELSE browser_stock_mode END,
+         browser_stock_misses = CASE WHEN browser_stock_misses + 1 >= $2 THEN 0 ELSE browser_stock_misses + 1 END,
+         updated_at = CURRENT_TIMESTAMP
+       WHERE domain = $1 AND browser_stock_mode = 'learned'
+       RETURNING browser_stock_mode`,
+      [domain.toLowerCase(), limit]
+    );
+    return result.rows[0]?.browser_stock_mode === null;
+  },
 };

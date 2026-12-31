@@ -1,9 +1,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import express from 'express';
-import type { AddressInfo } from 'node:net';
 import type { Server } from 'node:http';
 import { sessions } from '../../../scraper/src/core/SessionManager';
 import type { BrowserSession, ScrapeResult } from '../../../scraper/src/types';
+import { startTestServer } from '../helpers/test-server';
 
 /**
  * The scrape route's session lifecycle (issues #254, #255).
@@ -77,9 +77,7 @@ beforeEach(async () => {
   app.use(express.json({ limit: '10mb' }));
   app.use('/', router);
 
-  server = app.listen(0);
-  await new Promise<void>(resolve => server.once('listening', () => resolve()));
-  baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  ({ server, baseUrl } = await startTestServer(app));
 });
 
 afterEach(async () => {

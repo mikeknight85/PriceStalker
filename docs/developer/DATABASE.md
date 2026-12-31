@@ -60,6 +60,10 @@ and every product belongs to exactly one.
  - `page_gone_streak`: Consecutive *definitive* failures (404/410/soft-404), used to de-bounce before marking a product unavailable.
  - `failure_streak` & `last_failure_at`: Consecutive *transient* failures (timeout, DNS, bot challenge). Tracked separately because a transient failure is evidence about the network, not about the product, and never pauses monitoring.
  - `checking_paused` & `auto_paused`: Whether monitoring is stopped, and whether the system stopped it rather than the user. The system only resumes what the system paused.
+ - `is_marketplace` & `is_online_only`: Fulfillment signals behind the Marketplace and Online Only badges, refreshed on each successful scrape (issue #261, migration 042).
+ - `variant_id`, `variant_options`, `variant_label`: The option of the page the user chose to track (issue #277, migration 041). All null when the page as a whole is tracked.
+ - `variant_key`: The same choice in normalised form, `''` for none. Built by `buildVariantKey` only. `UNIQUE (user_id, url, variant_key)` lets one URL be tracked once per option.
+ - `variant_changed_at`: When the tracked option or URL last changed. Prices recorded earlier belong to something else and are never compared with.
  - `preferred_extraction_method`: Stores the winning consensus extraction type.
  - `anchor_price`: Benchmark price used to detect anomalous consensus pricing drift.
  - `needs_price_review`: Boolean flag indicating manual verification required.
@@ -101,9 +105,13 @@ Houses the extraction selectors and custom routing rules. **Strictly no retailer
 * **Key Fields**:
  - `domain` (unique primary lookup key, e.g. `amazon.com.au`).
  - `use_browser_scraper`: Offloads page rendering to the `scraper` service.
+ - `use_impersonated_http`: Uses the browser-impersonating HTTP transport (`impit`) directly, skipping standard Axios (auto-learned when `impit` bypasses a TLS/HTTP2 block; migration 039).
+ - `browser_stock_mode`: Whether the browser scraper supplies a stock status HTTP does not show. `learned` was set by the system, `on` and `off` by an admin, `NULL` is off but may be learned. `browser_stock_misses` counts the passes in a row that found none (migration 043).
+ - `admin_managed`: An admin has saved this retailer. Rows that existed before migration 044 count as such, because who edited them was not recorded. A row without it and without products was left by a failed add, and adding a product ignores it (issue #306).
  - `currency_hint`: Default fallback currency for parser.
  - **JSONB Arrays**: Standardized selectors for `name_selectors`, `retailer_name_selectors`, `price_selectors`, `deal_price_selectors`, `member_price_selectors`, `pre_order_price_selectors`, `original_price_selectors`, `image_selectors`, `stock_selectors`, `exclusion_selectors`.
  - `in_stock_phrases`, `out_of_stock_phrases`, `pre_order_phrases`, `member_only_phrases`: Evaluated availability phrases.
+ - `variant_config`: How to read a page's options when Schema.org data does not list them. See [selectors.md](../admin/selectors.md).
  - `prefer_jsonld_image`: Tri-state override for JSON-LD images (`true`, `false`, `null` to inherit global).
  - `user_agent` & `referrer`: Request header overrides.
 
@@ -132,6 +140,7 @@ Global instance configuration managed via Admin.
 * **Key Fields**:
  - `key` (primary key, e.g. `ai_provider`, `remote_scraper_url`, `generic_*` selectors and `generic_challenge_phrases`).
  - `value`: Stored setting or JSON string.
+ - `browser_scraper_enabled`: Master switch for the browser scraper. Only `false` is off (issue #306, migration 044). Code asks `settingsCache.getRemoteScraperUrl()`, which returns nothing while it is off, never the URL key itself.
  - `generic_challenge_phrases`: JSON array of fallback string patterns used to identify anti-bot walls / challenges (issue #234, migration 021).
  - `default_refresh_interval`: Seconds between checks for newly added products,
    for every account that has not set its own (issue #239). Seeded with 43200 by

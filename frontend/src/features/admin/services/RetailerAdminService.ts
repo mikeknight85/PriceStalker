@@ -1,5 +1,5 @@
 import { api, type RequestOptions } from '../../../api/client';
-import { RetailerConfig, TestRetailerConfigResult } from '../../../types/api';
+import { DiscoveredVariant, RetailerConfig, RetailerVariantConfig, TestRetailerConfigResult } from '../../../types/api';
 
 export const RetailerAdminService = {
   getRetailers: (options?: RequestOptions) => api.get<RetailerConfig[]>('/admin/retailers', options),
@@ -19,4 +19,9 @@ export const RetailerAdminService = {
     api.post<import('../../../types/api').SingleSelectorEvalResult>('/admin/debug/evaluate', payload),
   remapRetailer: (url: string) =>
     api.post<{ success: boolean; retailer: RetailerConfig; trace: string[] }>('/admin/retailers/remap', { url }),
+  detectVariantStrategy: (url: string, config?: Partial<RetailerConfig>) =>
+    api.post<{ found: boolean; variant_config?: RetailerVariantConfig; variants: DiscoveredVariant[]; error?: string }>(
+      '/admin/retailers/detect-variant-strategy',
+      { url, config }
+    ),
 };

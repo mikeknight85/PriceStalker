@@ -5,6 +5,9 @@ import { productDiscoveryService } from './discovery';
 import { productConfirmationService } from './confirmation';
 import { productRescanService } from './rescan';
 import { defaultCheckIntervalService } from '../DefaultCheckIntervalService';
+import { scrapeProductWithVoting } from '../../../scraper';
+import { assertUrlIsSafe } from '../../../../utils/system/url-safety';
+import { buildVariantKey, readVariantTarget } from '../../../../types/variants';
 
 export class ProductAddService {
   /**
@@ -14,8 +17,11 @@ export class ProductAddService {
     const canonicalRules = await settingsCache.getUrlCanonicalRules();
     const cleanedUrl = cleanUrl(url, canonicalRules);
     
+    const variantTarget = readVariantTarget(options);
+    const variantKey = buildVariantKey(variantTarget);
+
     // Check for duplicate
-    const existingId = await productRepository.findDuplicateUrl(cleanedUrl, userId);
+    const existingId = await productRepository.findDuplicateUrl(cleanedUrl, userId, variantKey);
     if (existingId) {
       const err = new Error('Duplicate product');
       (err as any).statusCode = 409;
@@ -39,7 +45,26 @@ export class ProductAddService {
       });
     } 
     
-    return productDiscoveryService.initiateProductDiscovery(userId, cleanedUrl, category, refreshInterval, options.itemId ? Number(options.itemId) : undefined);
+    return productDiscoveryService.initiateProductDiscovery(
+      userId,
+      cleanedUrl,
+      category,
+      refreshInterval,
+      options.itemId ? Number(options.itemId) : undefined,
+      variantTarget
+    );
+  }
+
+  async discoverVariants(userId: number, url: string) {
+    await assertUrlIsSafe(url, { policy: 'allow-private-lan' });
+    const canonicalRules = await settingsCache.getUrlCanonicalRules();
+    const cleanedUrl = cleanUrl(url, canonicalRules);
+    const scrapedData = await scrapeProductWithVoting(cleanedUrl, userId, undefined, undefined, true, true);
+    return {
+      url: cleanedUrl,
+      strategy: scrapedData.variantStrategy ?? null,
+      variants: scrapedData.discoveredVariants || [],
+    };
   }
 
   async scanProduct(userId: number, productId: number): Promise<any> {

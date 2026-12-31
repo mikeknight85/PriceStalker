@@ -13,6 +13,8 @@ import { syncUserCategories } from './utils';
 import { groupIntoItems } from './utils/group-into-items';
 import { hostOf } from './repositories/store-context';
 import { logger } from '../../../utils/system/logger';
+import { productVariantService } from './ProductVariantService';
+import { formatVariantDisplayLabel } from '../../../types/variants';
 
 export class ProductHistoryService {
   async getUserProducts(userId: number): Promise<ProductWithSparkline[]> {
@@ -46,9 +48,16 @@ export class ProductHistoryService {
     const series = await Promise.all(
       item.listings.map(async (listing) => {
         const prices = await priceHistoryRepository.findByProductId(listing.id, days);
+        const baseName = listing.retailer_name || hostOf(listing.url) || 'Store';
+        const variantLabel = formatVariantDisplayLabel({
+          variantId: listing.variant_id,
+          variantOptions: listing.variant_options,
+          variantLabel: listing.variant_label,
+        });
         return {
           productId: listing.id,
-          retailerName: listing.retailer_name || hostOf(listing.url) || 'Store',
+          retailerName: variantLabel ? `${baseName} (${variantLabel})` : baseName,
+          ...(variantLabel ? { variantLabel } : {}),
           url: listing.url,
           currency: listing.currency || 'USD',
           prices,
@@ -96,9 +105,17 @@ export class ProductHistoryService {
           };
         }
 
+        const baseName = listing.retailer_name || hostOf(listing.url) || 'Store';
+        const variantLabel = formatVariantDisplayLabel({
+          variantId: listing.variant_id,
+          variantOptions: listing.variant_options,
+          variantLabel: listing.variant_label,
+        });
+
         return {
           productId: listing.id,
-          retailerName: listing.retailer_name || hostOf(listing.url) || 'Store',
+          retailerName: variantLabel ? `${baseName} (${variantLabel})` : baseName,
+          ...(variantLabel ? { variantLabel } : {}),
           url: listing.url,
           stockStatus: listing.stock_status,
           history,
@@ -150,7 +167,18 @@ export class ProductHistoryService {
     if (data.category !== undefined) {
       data.category = data.category?.trim() || null;
     }
-    const updated = await productRepository.update(productId, userId, data, undefined, { asAdmin });
+
+    // What the listing tracks is changed on its own path: it re-reads the page,
+    // and the key that keeps listings apart is never taken from a request.
+    const { url, variant_id, variant_options, variant_label, variant_key: _ignored, ...rest } = data;
+    const change = { url, variant_id, variant_options, variant_label };
+    if (Object.values(change).some(value => value !== undefined)) {
+      const existing = await productRepository.findById(productId, userId, { asAdmin });
+      if (!existing) return null;
+      await productVariantService.change(existing, change);
+    }
+
+    const updated = await productRepository.update(productId, userId, rest, undefined, { asAdmin });
 
     // Categories belong to the owner of the product, not to whoever edited it.
     // Syncing them to the admin's own list would pollute their category filter

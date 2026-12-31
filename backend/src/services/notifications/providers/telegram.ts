@@ -1,5 +1,5 @@
 import axios from 'axios';
-import { NotificationProvider, NotificationPayload } from '../types';
+import { NotificationProvider, NotificationPayload, NOTIFICATION_TIMEOUT_MS } from '../types';
 import { logger } from '../../../utils/system/logger';
 import { interpolateTemplate, formatDefaultMessage } from '../utils';
 
@@ -28,7 +28,7 @@ export class TelegramProvider implements NotificationProvider {
         // alerts silently never arrived.
         ...(this.template ? { parse_mode: 'HTML' as const } : {}),
         disable_web_page_preview: false,
-      });
+      }, { timeout: NOTIFICATION_TIMEOUT_MS });
 
       logger.info(`Notify | Telegram | Sent to chat ${this.chatId}`, 'Notifications');
       return true;

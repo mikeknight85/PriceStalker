@@ -5,6 +5,7 @@ import { useAuth } from '../../../auth';
 import { formatPrice, formatDate, formatDateTime, formatRelativeDate, truncateUrl } from '../../../../utils/format';
 import Sparkline from '../Sparkline';
 import ProductBadges from '../ProductBadges';
+import StockUnknownNotice from '../StockUnknownNotice';
 import './ProductCard.css';
 import Icon from '../../../../components/Icon';
 
@@ -202,6 +203,14 @@ const ProductCard: React.FC<ProductCardProps> = ({
 
               <div className="pb-card-badges">
                 <ProductBadges product={product} showPriceTypes={false} />
+                {(product.variant_label || (Array.isArray(product.variant_options) && product.variant_options.length > 0) || product.variant_id) && (
+                  <span
+                    className="pb-card-tag"
+                    title={`Variant: ${product.variant_label || product.variant_options?.join(' / ') || product.variant_id}`}
+                  >
+                    {product.variant_label || product.variant_options?.join(' / ') || product.variant_id}
+                  </span>
+                )}
                 {tags.map(tag => (
                   <span key={tag} className="pb-card-tag" title={tag}>{tag}</span>
                 ))}
@@ -223,6 +232,8 @@ const ProductCard: React.FC<ProductCardProps> = ({
             </div>
           </div>
         </Link>
+
+        <StockUnknownNotice product={product} />
 
         {!isPaused && (
           <div className={`pb-progress-bar ${isComplete ? 'pb-complete' : ''}`} style={{ width: `${progress}%` }} />

@@ -11,10 +11,14 @@ Before searching the codebase or running discovery commands, check `CLAUDE.md`,
 entire codebase for answers that are already documented wastes time and misses
 context.
 
-PriceStalker is a self-hosted price tracker: a TypeScript/Express backend, a
-React/Vite frontend, an optional stealth Puppeteer remote scraper (for JS-heavy
-sites or retailers behind CDN/bot protection), and PostgreSQL.
-It is a pnpm workspace (`backend`, `frontend`, `scraper`).
+PriceStalker is a self-hosted personal price tracker. It checks the public
+retail product pages its users add, on a schedule they choose, and records price
+and stock. It is a TypeScript/Express backend, a React/Vite frontend, PostgreSQL,
+and an optional remote browser scraper (Chromium driven by Patchright) for
+JS-rendered storefronts and for pages that answer plain HTTP with a bot
+challenge. What the fetcher does and does not do is set out in
+[Fetching scope](#fetching-scope).
+It is a pnpm workspace (`backend`, `frontend`, `scraper`, `mcp`).
 
 ---
 
@@ -70,7 +74,10 @@ Migrations live in `backend/src/migrations/NNN_name.ts` and are applied
 automatically at startup by `backend/src/app/migrateOnBoot.ts`. There is no
 manual "run the migrations" step in production.
 
-- Number the next migration in sequence. Give it `up` and `down`.
+- Number the next migration in sequence. Give it `up` and `down`. `main` ends at
+  `044`, so the next free number is `045`. `036` is a gap; `040` is
+  reserved by an open pull request (#364). Check the directory and the open PRs,
+  which may already claim a number.
 - **Make it idempotent.** It may run against a fresh database, a database
   restored from `init.sql`, or one already partly migrated. Use
   `IF NOT EXISTS`, `ON CONFLICT DO NOTHING`, and existence guards.
@@ -78,6 +85,12 @@ manual "run the migrations" step in production.
 - Cast parameters when a placeholder is used both as an inserted value and in a
   `WHERE` — Postgres cannot always deduce the type, and it fails at runtime, not
   compile time (`inconsistent types deduced for parameter $N`).
+- A new `retailer_configs` column that `retailerMutationRepository.upsert` writes
+  also needs slots there, and those parameters are numbered by hand. `$1`–`$67`
+  are taken, so the next free one is `$68`. Two branches that take the same slot
+  collide without a type error;
+  `backend/tests/integration/retailer-upsert-parameter-binding.test.ts` catches
+  it, but skips unless `TEST_DATABASE_URL` is set.
 - **Destructive data updates must snapshot for rollback.** If an `up` migration
   modifies existing user or learned configurations (such as repairing
   `retailer_configs.price_selectors`), snapshot the affected rows in a dedicated
@@ -131,10 +144,11 @@ Other rules that hold across all three:
   `services/notifications/registry.ts`. Adding a new provider means creating a
   new file in the relevant `providers/` folder and adding one entry to the
   registry — not modifying existing providers.
-- **`SettingsCache` has a 30-minute TTL.** Changes to `system_settings` in the
-  database are not immediately visible to running code. If a settings change
-  appears not to have taken effect, the cache has not expired yet — restart the
-  backend or wait before concluding something is broken.
+- **`SettingsCache` has a 30-minute TTL, normally cut short by a listener.** A
+  trigger on `system_settings` and `retailer_configs` notifies
+  `SettingsListenerService`, which clears the caches about 250 ms later. If its
+  database connection is down, a change can stay invisible until the TTL
+  expires — restart the backend or wait before concluding something is broken.
 - **Default system settings require a migration to reach existing installs.**
   `SettingsCache.DEFAULT_CONFIG` is only a cold fallback for when a database key
   is completely absent or unparseable. Because initial migrations seed keys like
@@ -184,12 +198,88 @@ Before changing anything in `backend/src/services/scraper/`, read
 consensus weighting, out-of-stock price nullification, and AI auto-mapping all
 interact. Guessing at it is how extraction bugs get introduced.
 
+### Fetching scope
+
+**What is fetched.** Product URLs that users submit, plus what loading one
+involves: redirects, page assets in the browser, and sometimes a `HEAD` request
+to check an image or a visit to the retailer's home page (see below).
+Administrators can also fetch a URL that is not tracked, one at a time, through
+the retailer test and re-map, the AI extraction test and the debug extractor,
+which the MCP `debug_extract` tool calls too. The optional product search sends
+the user's query to the configured SearXNG instance and lists the results; no
+result page or image is fetched until the user submits one. The scraper does not
+follow links to discover products. It reads price, currency, stock, name, image
+and related offer details. When AI features are enabled, a pruned copy of the
+page may be sent to the configured AI provider.
+
+**How often.** Each listing has its own interval: 12 hours by default, 1 to 24
+hours in the UI. Stored defaults are held to at least 1 hour, but an explicit
+per-listing value sent through the API has no such floor. Within a scheduled
+sweep, listings at one retailer are checked one at a time with a 30–45 second
+gap (`PriceCheckTask.ts`). Manual rescans skip that pacing, and one check can
+send several requests when it retries or escalates. Check times are jittered,
+partly so they do not form a pattern that bot detection recognises.
+
+**How it gets the page.** Contributors need to know that acquisition is built to
+get past bot detection, not only to render JavaScript:
+
+- **Browser impersonation.** Axios sends browser-like headers. `impit`
+  reproduces a Chrome or Firefox TLS/HTTP2 fingerprint, and is used when Axios is
+  challenged or when `use_impersonated_http` is set or learned.
+- **Stealth browser.** The `scraper` workspace runs Chromium through
+  `patchright-core`, headful under Xvfb by default because headless mode is
+  flagged more often, and makes synthetic mouse movements and scrolls.
+- **Proxy routing.** Requests can go through proxies the administrator
+  configures. A challenged direct request may be retried through one.
+- **Stock only.** Where HTTP shows a price but no stock, one extra browser run may
+  read the stock and nothing else (`browser_stock_mode`), at most every 6 hours
+  per listing unless the user refreshes.
+- **JavaScript pages.** When a product is added from a retailer without a
+  configuration, and HTTP returns a page with no price that looks
+  client-rendered, the browser opens it once. It saves `use_browser_scraper`
+  only if it found a price on that product's page.
+- **Master switch.** `browser_scraper_enabled` turns all browser use off. Get the
+  scraper's address from `settingsCache.getRemoteScraperUrl()`, which respects
+  it, never from the `remote_scraper_url` key.
+- **Challenge pages.** They are detected and can trigger the escalation above. The
+  browser waits for a challenge to clear by itself, with more synthetic input
+  between waits; may visit the retailer's home page first to obtain session
+  cookies; and caches Cloudflare `cf_clearance` cookies in memory for reuse. If
+  the challenge stays and no price can be read, the scrape fails as blocked.
+
+The code does not read `robots.txt`.
+
+**What is out of scope.** There is no CAPTCHA solver or solving service, no
+sign-in to retailer accounts and no place to store retailer credentials, no cart
+or checkout automation, and no site crawling. Keep it that way: changes here
+should serve reading price and stock from the pages users track, at intervals
+suited to personal use.
+
+### Changing the pipeline
+
 The AI auto-mapping flow (Phase 4) and the Voting Modal are how PriceStalker
 *learns* retailer configurations from real scrape results. Do not short-circuit,
 skip, or cache-bust these flows when debugging extraction issues. If a scrape
 looks wrong, check the `retailer_configs` table in the database for the
 domain's selector config and `system_logs` for recent scrape trace history first.
 
+- **Do not treat adding `retailer_configs` selectors as the default fix.** When a
+  scrape fails or extracts the wrong price, diagnose which stage of the
+  seven-stage pipeline failed and why before recommending or adding
+  site-specific `price_selectors`. Check acquisition (bot wall, `impit` or proxy
+  escalation, JS rendering, remote Patchright browser), denoiser pruning
+  (`generic_exclusion_selectors` vs preserved ancestors), structured data /
+  generic heuristic extraction, candidate arbitration / consensus weighting,
+  out-of-stock nullification, currency/number parsing, and Phase 4 AI
+  auto-mapping. Adding a selector to `retailer_configs` papers over pipeline
+  bugs and should only be recommended when the pipeline is working as designed
+  and the retailer uses non-standard DOM markup with no structured data (or
+  needs site-specific `exclusion_selectors`).
+- **Back every scraper fix with a minimal fixture test.** When fixing a
+  pipeline bug (denoiser pruning, structured-data precedence, OOS phrase false
+  positives, arbitration, or parsing), add a regression test in
+  `backend/tests/unit/` using a stripped-down HTML or JSON-LD snippet rather
+  than relying only on live URL checks.
 - **Global exclusions run unconditionally before DOM preservation.** Step 0 of
   the denoiser prunes `generic_exclusion_selectors` before
   `getPreservedElements()` compiles custom selector ancestors. Never put generic
@@ -199,11 +289,13 @@ domain's selector config and `system_logs` for recent scrape trace history first
   in `retailer_configs.exclusion_selectors` or targeted by unique, non-colliding
   IDs.
 - **Generic out-of-stock phrases must never describe in-stock pages.** The
-  generic OOS phrase scanner searches the full document body and returns *before*
-  the "Add to Cart" in-stock check. Phrases like `"buying options"` or `"other sellers on"`
-  routinely appear on marketplace pages with an active buy-box; matching them
-  marks in-stock items as out-of-stock and nullifies their prices. Keep generic
-  phrases strictly unambiguous (`"see all buying options"`, `"available from these sellers"`).
+  generic OOS phrase scanner searches the main content area, or the whole body if
+  it finds none. An active buy button is checked first and wins, but it is not
+  always recognised, and the phrases then decide. Phrases like `"buying options"`
+  or `"other sellers on"` routinely appear on marketplace pages with an active
+  buy-box; matching them can mark in-stock items as out-of-stock and nullify
+  their prices. Keep generic phrases strictly unambiguous
+  (`"see all buying options"`, `"available from these sellers"`).
 - **Candidate comparators must define a single total order.** Sorting candidate
   groups must never switch criteria conditionally per pair (e.g. comparing drift
   only when count difference <= 3). This causes intransitive cycles and makes

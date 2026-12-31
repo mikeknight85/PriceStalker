@@ -42,6 +42,7 @@ import { Route as AuthenticatedAdminInspectRouteImport } from './routes/_authent
 import { Route as AuthenticatedAdminDebugRouteImport } from './routes/_authenticated/admin/debug'
 import { Route as AuthenticatedAdminAuthRouteImport } from './routes/_authenticated/admin/auth'
 import { Route as AuthenticatedAdminAiRouteImport } from './routes/_authenticated/admin/ai'
+import { Route as AuthenticatedAdminAboutRouteImport } from './routes/_authenticated/admin/about'
 import { Route as AuthenticatedProductsProductIdRouteRouteImport } from './routes/_authenticated/products/$productId/route'
 import { Route as AuthenticatedItemsItemIdRouteRouteImport } from './routes/_authenticated/items/$itemId/route'
 import { Route as AuthenticatedProductsProductIdIndexRouteImport } from './routes/_authenticated/products/$productId/index'
@@ -234,6 +235,11 @@ const AuthenticatedAdminAiRoute = AuthenticatedAdminAiRouteImport.update({
   path: '/ai',
   getParentRoute: () => AuthenticatedAdminRouteRoute,
 } as any)
+const AuthenticatedAdminAboutRoute = AuthenticatedAdminAboutRouteImport.update({
+  id: '/about',
+  path: '/about',
+  getParentRoute: () => AuthenticatedAdminRouteRoute,
+} as any)
 const AuthenticatedProductsProductIdRouteRoute =
   AuthenticatedProductsProductIdRouteRouteImport.update({
     id: '/$productId',
@@ -315,6 +321,7 @@ export interface FileRoutesByFullPath {
   '/auth/sso-complete': typeof AuthSsoCompleteRoute
   '/items/$itemId': typeof AuthenticatedItemsItemIdRouteRouteWithChildren
   '/products/$productId': typeof AuthenticatedProductsProductIdRouteRouteWithChildren
+  '/admin/about': typeof AuthenticatedAdminAboutRoute
   '/admin/ai': typeof AuthenticatedAdminAiRoute
   '/admin/auth': typeof AuthenticatedAdminAuthRoute
   '/admin/debug': typeof AuthenticatedAdminDebugRoute
@@ -354,6 +361,7 @@ export interface FileRoutesByTo {
   '/register': typeof PublicRegisterRoute
   '/reset-password': typeof PublicResetPasswordRoute
   '/auth/sso-complete': typeof AuthSsoCompleteRoute
+  '/admin/about': typeof AuthenticatedAdminAboutRoute
   '/admin/ai': typeof AuthenticatedAdminAiRoute
   '/admin/auth': typeof AuthenticatedAdminAuthRoute
   '/admin/debug': typeof AuthenticatedAdminDebugRoute
@@ -401,6 +409,7 @@ export interface FileRoutesById {
   '/auth/sso-complete': typeof AuthSsoCompleteRoute
   '/_authenticated/items/$itemId': typeof AuthenticatedItemsItemIdRouteRouteWithChildren
   '/_authenticated/products/$productId': typeof AuthenticatedProductsProductIdRouteRouteWithChildren
+  '/_authenticated/admin/about': typeof AuthenticatedAdminAboutRoute
   '/_authenticated/admin/ai': typeof AuthenticatedAdminAiRoute
   '/_authenticated/admin/auth': typeof AuthenticatedAdminAuthRoute
   '/_authenticated/admin/debug': typeof AuthenticatedAdminDebugRoute
@@ -447,6 +456,7 @@ export interface FileRouteTypes {
     | '/auth/sso-complete'
     | '/items/$itemId'
     | '/products/$productId'
+    | '/admin/about'
     | '/admin/ai'
     | '/admin/auth'
     | '/admin/debug'
@@ -486,6 +496,7 @@ export interface FileRouteTypes {
     | '/register'
     | '/reset-password'
     | '/auth/sso-complete'
+    | '/admin/about'
     | '/admin/ai'
     | '/admin/auth'
     | '/admin/debug'
@@ -532,6 +543,7 @@ export interface FileRouteTypes {
     | '/auth/sso-complete'
     | '/_authenticated/items/$itemId'
     | '/_authenticated/products/$productId'
+    | '/_authenticated/admin/about'
     | '/_authenticated/admin/ai'
     | '/_authenticated/admin/auth'
     | '/_authenticated/admin/debug'
@@ -803,6 +815,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAdminAiRouteImport
       parentRoute: typeof AuthenticatedAdminRouteRoute
     }
+    '/_authenticated/admin/about': {
+      id: '/_authenticated/admin/about'
+      path: '/about'
+      fullPath: '/admin/about'
+      preLoaderRoute: typeof AuthenticatedAdminAboutRouteImport
+      parentRoute: typeof AuthenticatedAdminRouteRoute
+    }
     '/_authenticated/products/$productId': {
       id: '/_authenticated/products/$productId'
       path: '/$productId'
@@ -884,6 +903,7 @@ declare module '@tanstack/react-router' {
 }
 
 interface AuthenticatedAdminRouteRouteChildren {
+  AuthenticatedAdminAboutRoute: typeof AuthenticatedAdminAboutRoute
   AuthenticatedAdminAiRoute: typeof AuthenticatedAdminAiRoute
   AuthenticatedAdminAuthRoute: typeof AuthenticatedAdminAuthRoute
   AuthenticatedAdminDebugRoute: typeof AuthenticatedAdminDebugRoute
@@ -899,6 +919,7 @@ interface AuthenticatedAdminRouteRouteChildren {
 
 const AuthenticatedAdminRouteRouteChildren: AuthenticatedAdminRouteRouteChildren =
   {
+    AuthenticatedAdminAboutRoute: AuthenticatedAdminAboutRoute,
     AuthenticatedAdminAiRoute: AuthenticatedAdminAiRoute,
     AuthenticatedAdminAuthRoute: AuthenticatedAdminAuthRoute,
     AuthenticatedAdminDebugRoute: AuthenticatedAdminDebugRoute,

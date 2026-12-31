@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import express from 'express';
 import type { Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import { startTestServer } from '../helpers/test-server';
 
 const historyService = {
   getPriceHistory: vi.fn(),
@@ -48,9 +48,7 @@ describe('Prices Routes', () => {
     app.use(express.json());
     app.use('/api/prices', router);
 
-    server = app.listen(0);
-    await new Promise<void>((resolve) => server.once('listening', () => resolve()));
-    baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    ({ server, baseUrl } = await startTestServer(app));
   });
 
   afterEach(async () => {
@@ -110,7 +108,7 @@ describe('Prices Routes', () => {
       const data = await res.json();
       expect(data.message).toBe('Price refreshed successfully');
       expect(data.currentPrice).toBe(49.99);
-      expect(refreshService.refreshProduct).toHaveBeenCalledWith(mockProduct);
+      expect(refreshService.refreshProduct).toHaveBeenCalledWith(mockProduct, { manual: true });
     });
 
     it('reports out-of-stock message when refreshed product is out of stock', async () => {

@@ -76,7 +76,7 @@ describe('Query tracing', () => {
     expect(debug.mock.calls[0][0]).toContain('SELECT * FROM products WHERE id = $1');
   });
 
-  it('warns instead of debugging when a query is slow', async () => {
+  it('warns instead of debugging when a query is slow and puts full SQL in details', async () => {
     process.env.SLOW_QUERY_MS = '20';
     const pool = fakePool({
       query: vi.fn().mockImplementation(
@@ -85,10 +85,21 @@ describe('Query tracing', () => {
     });
     enableQueryTracing(pool);
 
-    await pool.query('SELECT pg_sleep(1)');
+    await pool.query('SELECT id FROM products WHERE id = $1', ['secret-param']);
 
     expect(warn).toHaveBeenCalledTimes(1);
-    expect(warn.mock.calls[0][0]).toContain('Slow query');
+    const [message, context, details] = warn.mock.calls[0];
+    expect(context).toBe('Database');
+    expect(message).toContain('Slow query');
+    expect(message).toContain('SELECT products');
+    expect(message).not.toContain('secret-param');
+    expect(details).toMatchObject({
+      params: 1,
+      sql: 'SELECT id FROM products WHERE id = $1',
+      source: 'Pool',
+    });
+    expect(typeof details.latency_ms).toBe('number');
+    expect(JSON.stringify(details)).not.toContain('secret-param');
     expect(debug).not.toHaveBeenCalled();
   });
 

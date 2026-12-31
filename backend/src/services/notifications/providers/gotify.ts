@@ -1,5 +1,5 @@
 import axios from 'axios';
-import { NotificationProvider, NotificationPayload } from '../types';
+import { NotificationProvider, NotificationPayload, NOTIFICATION_TIMEOUT_MS } from '../types';
 import { getNotificationContent, executeProviderRequest } from '../utils';
 
 export class GotifyProvider implements NotificationProvider {
@@ -25,6 +25,7 @@ export class GotifyProvider implements NotificationProvider {
         headers: {
           'X-Gotify-Key': this.appToken,
         },
+        timeout: NOTIFICATION_TIMEOUT_MS,
       });
     });
   }

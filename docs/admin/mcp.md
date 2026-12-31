@@ -81,6 +81,12 @@ In your workspace, create or edit `.cursor/mcp.json`:
 }
 ```
 
+### Instances Behind Cloudflare Access or Reverse Proxies
+If your PriceStalker instance sits behind an access proxy, you can also set these in `env`:
+- **Cloudflare Access (Service Tokens):** Set both `PRICESTALKER_CF_ACCESS_CLIENT_ID` and `PRICESTALKER_CF_ACCESS_CLIENT_SECRET` to send `CF-Access-Client-Id` and `CF-Access-Client-Secret` on every request.
+- **Custom Proxy Headers:** Set `PRICESTALKER_HEADERS` to a JSON object string (e.g. `'{"X-Proxy-Secret":"your-secret"}'`). `Content-Type` and `Authorization` are always preserved.
+- **Private / Self-Signed CAs:** Set `NODE_EXTRA_CA_CERTS=/path/to/ca.crt`.
+
 ---
 
 ## 4. Available Tools Reference

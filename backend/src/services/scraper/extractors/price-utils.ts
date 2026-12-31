@@ -21,22 +21,35 @@ export function evaluatePriceSelectors(
   for (const selector of selectors) {
     try {
       const results = evaluateSelector($, html || '', selector);
-      
+      const selectorCandidates: Array<{ candidate: PriceCandidate; domContext?: string }> = [];
+
       for (const res of results) {
-        if (limit > 0 && candidates.length >= limit) break;
+        if (limit > 0 && candidates.length + selectorCandidates.length >= limit) break;
         if (!res.value) continue;
 
         const p = parsePrice(res.value, currencyHint, localeHint);
         if (p && (!requirePositive || p.price > 0)) {
-          candidates.push({ 
-            price: p.price, 
-            currency: p.currency, 
-            method: methodName, 
-            selector, 
-            context: res.value.substring(0, 50), 
-            confidence 
+          selectorCandidates.push({
+            candidate: {
+              price: p.price,
+              currency: p.currency,
+              method: methodName,
+              selector,
+              context: res.value.substring(0, 50),
+              confidence
+            },
+            domContext: res.domContext
           });
         }
+      }
+
+      const distinctPrices = new Set(selectorCandidates.map(s => s.candidate.price));
+      const useDomContext = distinctPrices.size > 1;
+      for (const entry of selectorCandidates) {
+        if (useDomContext && entry.domContext) {
+          entry.candidate.context = entry.domContext;
+        }
+        candidates.push(entry.candidate);
       }
     } catch (e) {
       logger.debug(`${methodName} selector failed: ` + selector, 'Scraper');

@@ -6,6 +6,9 @@ import { extractAllPriceCandidates } from '../prices';
 import { extractMetadata } from '../metadata';
 import { denoiseDomForExtraction } from '../extractors/dom-denoiser';
 import { settingsCache } from '../../../utils/cache';
+import { extractVariants } from '../extractors/variants';
+import { chooseVariant } from '../arbitrators/variant-choice';
+import type { VariantTarget } from '../../../types/variants';
 
 export interface ExtractionOptions {
   url: string;
@@ -15,6 +18,8 @@ export interface ExtractionOptions {
   domainConfig: RetailerConfig | null;
   currencyHint: string | null;
   localeHint: string;
+  /** The variant the user picked for this product, if any. */
+  variantTarget?: VariantTarget;
   extractionSteps: string[];
 }
 
@@ -22,7 +27,7 @@ export async function runExtractionPhase(
   options: ExtractionOptions,
   result: ScrapedProductWithVoting
 ): Promise<{ currencyHint: string | null; localeHint: string }> {
-  const { url, userId, html, $, domainConfig, extractionSteps } = options;
+  const { url, userId, html, $, domainConfig, variantTarget, extractionSteps } = options;
   let { currencyHint, localeHint } = options;
 
   // Re-resolve locale and currency with HTML content
@@ -66,7 +71,8 @@ export async function runExtractionPhase(
     domainConfig || undefined, 
     currencyHint || undefined, 
     localeHint, 
-    extractionSteps
+    extractionSteps,
+    url
   );
   // Merged, not replaced (issue #166).
   //
@@ -80,6 +86,40 @@ export async function runExtractionPhase(
   // the same figure found twice by the same selector and method is one piece of
   // evidence, and counting it twice would skew the consensus weighting.
   result.priceCandidates = mergeCandidates(result.priceCandidates, allCandidates);
+
+  // 3. The options this page sells, and which of them this product is
+  let found: ReturnType<typeof extractVariants> = { strategy: domainConfig?.variant_config?.mode ?? 'schema', variants: [] };
+  try {
+    const [pre, oos, is] = await Promise.all([
+      settingsCache.getGenericPreOrderPhrases(),
+      settingsCache.getGenericOutOfStockPhrases(),
+      settingsCache.getGenericInStockPhrases(),
+    ]);
+    found = extractVariants($, html, domainConfig || undefined, {
+      currencyHint: currencyHint || undefined,
+      localeHint,
+      phrases: { pre, oos, is },
+      pageUrl: url,
+    });
+  } catch (err: any) {
+    // With a variant picked, this counts as "not found" below. It must never
+    // fall through to the page's own price, which may be another variant's.
+    extractionSteps.push(`Extract | Variants | Error: ${err?.message || err}`);
+  }
+  result.discoveredVariants = found.variants;
+  result.variantStrategy = found.strategy;
+  result.variantChoice = chooseVariant({
+    ...found,
+    target: variantTarget,
+    url,
+    candidates: result.priceCandidates,
+    currencyHint,
+  });
+  if (found.variants.length > 0 || result.variantChoice.by !== 'none') {
+    extractionSteps.push(
+      `Extract | Variants | ${found.variants.length} via ${found.strategy} | Choice: ${result.variantChoice.by}`
+    );
+  }
 
   return { currencyHint, localeHint };
 }

@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import express from 'express';
 import type { Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import { startTestServer } from '../helpers/test-server';
 
 const systemServiceMock = {
   getLogs: vi.fn(),
@@ -43,9 +43,7 @@ describe('Admin Logs and Commands Routes', () => {
     app.use('/api/admin/logs', logsRouter);
     app.use('/api/admin/commands', commandsRouter);
 
-    server = app.listen(0);
-    await new Promise<void>((resolve) => server.once('listening', () => resolve()));
-    baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    ({ server, baseUrl } = await startTestServer(app));
   });
 
   afterEach(async () => {
@@ -154,6 +152,19 @@ describe('Admin Logs and Commands Routes', () => {
       expect(res.status).toBe(400);
       const data = await res.json();
       expect(data.error).toBe('SearXNG URL is required');
+    });
+
+    it('requires a URL to test the browser scraper, and reports one that does not answer', async () => {
+      const run = (params: object) => fetch(`${baseUrl}/api/admin/commands`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ command: 'test-browser-scraper', params }),
+      });
+      expect((await run({})).status).toBe(400);
+      // This server is up, but it has no /health.
+      expect(await (await run({ url: `${baseUrl}/scrape` })).json()).toEqual({
+        success: false, error: 'The Browser Scraper did not answer (HTTP 404).',
+      });
     });
 
     it('returns 400 for unknown command', async () => {

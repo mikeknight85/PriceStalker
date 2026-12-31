@@ -7,11 +7,13 @@ import {
 import { ScrapedProductWithVoting } from '../../../types/scraper';
 import { logger } from '../../../utils/system/logger';
 import { syncUserCategories, runAutoRetailerConfig, sanitizeProductName, sanitizeProductImage } from './utils';
+import { isSameListing, StaleScrapeError } from './utils/listing-identity';
 import pool from '../../../config/database';
 import { PoolClient } from 'pg';
 import { configCache, regionalMappingCache } from '../../../utils/cache';
 import { Product } from '../../../models/types';
 import { StockStatus } from '../../../models/types/base';
+import { isStockUnknownReason } from '../../../types/availability';
 
 /** A stock change that was actually written, as observed under the lock. */
 export interface StockTransition {
@@ -36,7 +38,9 @@ export class ProductPersistenceService {
     userId: number, 
     scrapedData: ScrapedProductWithVoting,
     source: 'manual-add' | 'refresh' | 'manual-confirm' | 'auto-track',
-    manualSelector?: string
+    manualSelector?: string,
+    /** What was scraped. Nothing is saved if the product tracks something else by now. */
+    scraped?: Pick<Product, 'url' | 'variant_key'>
   ): Promise<StockTransition | null> {
     const client = await pool.connect();
     
@@ -53,6 +57,7 @@ export class ProductPersistenceService {
         await client.query('ROLLBACK');
         return null;
       }
+      if (scraped && !isSameListing(scraped, product)) throw new StaleScrapeError(productId);
 
       // Resolve domain early — needed for cache invalidation post-commit
       const configDomain = await regionalMappingCache.getLookupDomain(product.url);
@@ -99,6 +104,7 @@ export class ProductPersistenceService {
       return transition;
     } catch (error) {
       await client.query('ROLLBACK');
+      if (error instanceof StaleScrapeError) throw error;
       logger.error(`Product ${productId} | Persistence | Failed: ${error}`, 'Products', { product_id: productId, error });
       throw error;
     } finally {
@@ -131,6 +137,13 @@ export class ProductPersistenceService {
       metadataUpdates.image_url = sanitizedImage;
     }
 
+    if (typeof scrapedData.isMarketplace === 'boolean' && scrapedData.isMarketplace !== Boolean(product.is_marketplace)) {
+      metadataUpdates.is_marketplace = scrapedData.isMarketplace;
+    }
+    if (typeof scrapedData.isOnlineOnly === 'boolean' && scrapedData.isOnlineOnly !== Boolean(product.is_online_only)) {
+      metadataUpdates.is_online_only = scrapedData.isOnlineOnly;
+    }
+
     if (Object.keys(metadataUpdates).length > 0) {
       await productRepository.update(productId, userId, metadataUpdates, client);
       logger.debug(`Product ${productId} | Metadata Updated | ${source}`, 'Products');
@@ -152,13 +165,24 @@ export class ProductPersistenceService {
     product: Product,
     scrapedData: ScrapedProductWithVoting
   ): Promise<StockTransition | null> {
+    const browserStock = scrapedData.browserStock;
+    // The exception to the rule below. A status only the browser could see is
+    // not kept up any more once the retailer stops using it, so it would stay
+    // the same whatever happens in the shop.
+    const isAbandoned = product.stock_from_browser === true
+      && browserStock?.active === false
+      && !scrapedData.unavailableReason;
+    await this.updateBrowserStock(client, productId, product, scrapedData, isAbandoned);
+
     // 'unknown' means the scrape could not determine anything (blocked page,
     // failed extraction) — it is not an observation, so never let it
     // overwrite a real previously-known status.
-    if (scrapedData.stockStatus === 'unknown' && product.stock_status && product.stock_status !== 'unknown') {
+    if (scrapedData.stockStatus === 'unknown' && product.stock_status && product.stock_status !== 'unknown' && !isAbandoned) {
       logger.debug(`Product ${productId} | Stock | Scrape returned unknown; keeping '${product.stock_status}'`, 'Products', { product_id: productId });
       return null;
     }
+
+    await this.updateStockUnknownReason(client, productId, product, scrapedData);
 
     if (scrapedData.stockStatus !== product.stock_status) {
       await productRepository.updateStockStatus(productId, scrapedData.stockStatus, scrapedData.aiStatus, client);
@@ -168,6 +192,52 @@ export class ProductPersistenceService {
     }
 
     return null;
+  }
+
+  /** Records that a browser pass for stock ran, and whether the status about to be stored is from one. */
+  private async updateBrowserStock(
+    client: PoolClient,
+    productId: number,
+    product: Product,
+    scrapedData: ScrapedProductWithVoting,
+    isAbandoned: boolean
+  ): Promise<void> {
+    const browserStock = scrapedData.browserStock;
+    if (!browserStock) {
+      // A confirmed price dialog: the scrape behind it was not saved itself.
+      const { stockFromBrowser } = scrapedData;
+      if (typeof stockFromBrowser === 'boolean' && scrapedData.stockStatus && scrapedData.stockStatus !== 'unknown') {
+        await productRepository.setBrowserStock(productId, { fromBrowser: stockFromBrowser }, client);
+      }
+      return;
+    }
+    const isObserved = scrapedData.stockStatus !== 'unknown';
+    const fromBrowser = isObserved ? browserStock.found : isAbandoned ? false : Boolean(product.stock_from_browser);
+    if (!browserStock.passedAt && fromBrowser === Boolean(product.stock_from_browser)) return;
+    await productRepository.setBrowserStock(productId, { checkedAt: browserStock.passedAt, fromBrowser }, client);
+  }
+
+  /**
+   * Records why the status is unknown, or drops that reason once it is known.
+   *
+   * Only ever touches the stock reasons: a scrape that failed to read the page
+   * has already recorded its own, and that one must survive. A confirmation
+   * carries no reason of its own, so it leaves the column as it found it.
+   */
+  private async updateStockUnknownReason(
+    client: PoolClient,
+    productId: number,
+    product: Product,
+    scrapedData: ScrapedProductWithVoting
+  ): Promise<void> {
+    if (scrapedData.stockStatus === 'unknown') {
+      const reason = scrapedData.stockUnknownReason;
+      if (reason && !scrapedData.unavailableReason && reason !== product.unavailable_reason) {
+        await productRepository.setUnavailableReason(productId, reason, client);
+      }
+    } else if (isStockUnknownReason(product.unavailable_reason)) {
+      await productRepository.setUnavailableReason(productId, null, client);
+    }
   }
 
   /**

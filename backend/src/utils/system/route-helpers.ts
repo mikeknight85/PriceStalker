@@ -15,6 +15,9 @@ export function asyncHandler(
     } catch (error: any) {
       if (res.headersSent) return;
 
+      const errMessage = error instanceof Error ? error.message : String(error);
+      res.locals.errorMessage = errMessage;
+
       // Unify specific error mappings from controllers
       if (error instanceof TypeError && error.message === 'Invalid URL') {
         return res.status(400).json({ error: 'Invalid URL format' });
@@ -41,10 +44,11 @@ export function asyncHandler(
       }
 
       if (error.statusCode && error.statusCode < 500) {
-        return res.status(error.statusCode).json({ error: error.message });
+        return res.status(error.statusCode).json({ error: error.message, adminLink: error.adminLink });
       }
 
       // Default error handling
+      res.locals.errorStack = error instanceof Error ? error.stack : undefined;
       logger.error(`${contextPrefix} | Failed | ${error.message}`, category, error);
       res.status(error.statusCode || 500).json({ error: defaultErrorMsg });
     }

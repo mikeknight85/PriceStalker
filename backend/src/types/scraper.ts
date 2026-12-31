@@ -1,5 +1,7 @@
 import { ParsedPrice } from '../utils/scraping/priceParser';
-import type { UnavailableReason } from './availability';
+import type { StockUnknownReason, UnavailableReason } from './availability';
+import type { BrowserStockResult } from './browser-stock';
+import type { ExtractedVariant, VariantChoice, VariantExtractionMode, VariantIdentity } from './variants';
 
 export type StockStatus = 'in_stock' | 'out_of_stock' | 'pre_order' | 'not_available' | 'member_only' | 'unknown';
 export type AIStatus = 'verified' | 'corrected' | 'confirmed' | null;
@@ -15,6 +17,8 @@ export interface ExtractionCandidate {
 export interface PriceCandidate extends ExtractionCandidate {
   price: number;
   currency: string;
+  /** Set when the price belongs to one option of the page; stored if the user picks it. */
+  variant?: VariantIdentity & { stock_status: StockStatus | null };
 }
 
 export interface ScrapedProduct {
@@ -27,6 +31,8 @@ export interface ScrapedProduct {
   url: string;
   stockStatus: StockStatus;
   aiStatus: AIStatus;
+  isMarketplace?: boolean;
+  isOnlineOnly?: boolean;
   html?: string;
 }
 
@@ -39,11 +45,36 @@ export interface ScrapedProduct {
 export type ScrapeFailureReason =
   | 'bot_challenge'
   | 'page_unavailable'
+  | 'site_maintenance'
   | 'auto_map_rejected'
   | 'browser_scraper_failed'
+  | 'browser_scraper_disabled'
+  | 'no_variants_found'
+  | 'variant_not_found'
+  | 'variant_choice_needed'
   | 'no_price_found';
 
-export type ReviewReason = 'no_consensus' | 'ai_correction' | 'oos_guardrail' | 'manual_rescan' | 'first_scan' | 'missing_currency';
+/**
+ * What came of asking the browser for a page that HTTP returned without a price
+ * and that looks like it needs JavaScript (issue #306). Only set while adding.
+ */
+export type BrowserRenderOutcome =
+  /** It showed the price. */
+  | 'found'
+  /** Not asked, because the master switch is off, there is no URL, ... */
+  | 'switched_off'
+  | 'no_url'
+  /** ... an admin stopped retailers from being updated automatically, ... */
+  | 'updates_disabled'
+  /** ... or the retailer is set up already, and the flag is for all its products. */
+  | 'configured_retailer'
+  /** Asked, without success. */
+  | 'failed'
+  | 'blocked'
+  | 'no_price'
+  | 'other_page';
+
+export type ReviewReason = 'no_consensus' | 'ai_correction' | 'oos_guardrail' | 'manual_rescan' | 'first_scan' | 'missing_currency' | 'multiple_options';
 
 export interface ScrapedProductWithVoting extends ScrapedProduct {
   priceCandidates: PriceCandidate[];
@@ -60,9 +91,11 @@ export interface ScrapedProductWithVoting extends ScrapedProduct {
   // retailer config on save.
   learnedFlags?: {
     use_browser_scraper?: boolean;
+    use_impersonated_http?: boolean;
     use_proxy_http?: boolean;
     use_proxy_browser?: boolean;
   };
+  browserRender?: BrowserRenderOutcome;
   /** Set only when the scrape produced no usable price. */
   failureReason?: ScrapeFailureReason;
   /** Free-text detail for the reason, e.g. which challenge was detected. */
@@ -73,9 +106,19 @@ export interface ScrapedProductWithVoting extends ScrapedProduct {
    * opposite treatment during a refresh.
    */
   unavailableReason?: UnavailableReason;
+  /** Set by stock extraction when it leaves `stockStatus` unknown. */
+  stockUnknownReason?: StockUnknownReason;
+  /** Undefined when the scrape did not get as far as deciding about a browser pass for stock. */
+  browserStock?: BrowserStockResult;
+  /** The price dialog's word for whether its `stockStatus` was read by a browser pass. */
+  stockFromBrowser?: boolean;
+  discoveredVariants?: ExtractedVariant[];
+  variantStrategy?: VariantExtractionMode;
+  /** Which variant this scrape is about, and who decided it. */
+  variantChoice?: VariantChoice;
 }
 
-export type ExtractionMethod = 'json-ld' | 'site-specific' | 'generic-css' | 'custom-css' | 'custom-regex' | 'ai' | 'generic' | 'deal-price' | 'member-price' | 'pre-order-price' | 'original-price';
+export type ExtractionMethod = 'json-ld' | 'schema-microdata' | 'site-specific' | 'generic-css' | 'custom-css' | 'custom-regex' | 'ai' | 'generic' | 'deal-price' | 'member-price' | 'pre-order-price' | 'original-price' | 'variant';
 
 export type SelectorDiagnosticCategory =
   | 'price'

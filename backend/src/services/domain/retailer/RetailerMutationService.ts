@@ -1,6 +1,8 @@
 import { retailerRepository, RetailerConfig } from '../../../models';
 import { configCache } from '../../../utils/cache';
 import { logger } from '../../../utils/system/logger';
+import { BROWSER_STOCK_MODES } from '../../../types/browser-stock';
+import { assertValidVariantConfig } from './variant-config-validation';
 import { RetailerQueryService } from './RetailerQueryService';
 
 export class RetailerMutationService {
@@ -14,8 +16,14 @@ export class RetailerMutationService {
     if (!domain) {
       throw new Error('Domain is required');
     }
+    assertValidVariantConfig(config.variant_config);
+    const stockMode = config.browser_stock_mode;
+    if (stockMode !== undefined && stockMode !== null && !BROWSER_STOCK_MODES.includes(stockMode)) {
+      throw Object.assign(new Error('Stock from Browser must be automatic, on or off.'), { statusCode: 400 });
+    }
 
     const updated = await retailerRepository.upsert({ ...config, forceNameRemoval });
+    await retailerRepository.markAdminManaged(updated.domain);
 
     // Invalidate cache
     configCache.invalidate(domain);
@@ -24,7 +32,7 @@ export class RetailerMutationService {
       `Name: ${updated.name || 'Unknown'}`,
       `Domain: ${updated.domain}`,
       `Active: ${updated.active ? 'Yes' : 'No'}`,
-      `Engine: ${updated.use_browser_scraper ? 'Browser Scraper' : 'Standard (HTTP)'}`
+      `Engine: ${updated.use_browser_scraper ? 'Browser Scraper' : (updated.use_impersonated_http ? 'Impersonated HTTP (Impit)' : 'Standard (HTTP)')}`
     ];
     if (updated.name_selectors?.length > 0) manualTrace.push(`Name Selectors: ${JSON.stringify(updated.name_selectors)}`);
     if (updated.price_selectors?.length > 0) manualTrace.push(`Price Selectors: ${JSON.stringify(updated.price_selectors)}`);
@@ -42,6 +50,8 @@ export class RetailerMutationService {
     if (jsonldKeys.length > 0) {
       manualTrace.push(`JSON-LD Keys: { ${jsonldKeys.join(', ')} }`);
     }
+
+    if (updated.browser_stock_mode) manualTrace.push(`Stock from Browser: ${updated.browser_stock_mode}`);
 
     const settingsList = [];
     if (updated.use_proxy_http && updated.use_proxy_browser) {

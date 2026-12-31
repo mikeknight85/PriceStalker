@@ -139,6 +139,9 @@ describe.skipIf(!connectionString)('retailer_configs upsert parameter binding', 
       { column: 're_auto_map', store: true },
       { column: 'use_proxy_http', store: true },
       { column: 'use_proxy_browser', store: true },
+      { column: 'use_impersonated_http', store: true },
+      { column: 'browser_stock_mode', store: 'off' },
+      { column: 'variant_config', store: { mode: 'dom', dom: { elementSelector: '.size', outOfStockRule: '[disabled]' } } },
     ];
 
     // One unrelated field to poke with, chosen so it is never the field under
@@ -185,6 +188,74 @@ describe.skipIf(!connectionString)('retailer_configs upsert parameter binding', 
       // supplied" and overwrite the name with the payload's absent one.
       expect(row.name).toBe('Param Binding');
       expect(row.re_auto_map).toBe(true);
+    });
+
+    it('stores, replaces and clears variant_config ($64/$65) without touching $62/$63', async () => {
+      const config = { mode: 'json', json: { sourceType: 'raw', optionPaths: ['size'], availabilityPath: 'stock' } };
+      await upsert({ domain: DOMAIN, name: 'Param Binding', use_impersonated_http: true });
+      await upsert({ domain: DOMAIN, variant_config: config });
+      expect(await read()).toMatchObject({ variant_config: config, use_impersonated_http: true, name: 'Param Binding' });
+
+      await upsert({ domain: DOMAIN, use_impersonated_http: false });
+      expect(await read()).toMatchObject({ variant_config: config, use_impersonated_http: false });
+
+      await upsert({ domain: DOMAIN, variant_config: null });
+      expect(await read()).toMatchObject({ variant_config: null, use_impersonated_http: false });
+    });
+
+    it('stores, replaces and clears browser_stock_mode ($66/$67) without touching $64/$65', async () => {
+      const config = { mode: 'schema' };
+      await upsert({ domain: DOMAIN, variant_config: config, browser_stock_mode: 'on' });
+      await upsert({ domain: DOMAIN, browser_stock_mode: 'off' });
+      expect(await read()).toMatchObject({ browser_stock_mode: 'off', variant_config: config });
+      await upsert({ domain: DOMAIN, variant_config: null });
+      expect(await read()).toMatchObject({ browser_stock_mode: 'off', variant_config: null });
+      await upsert({ domain: DOMAIN, browser_stock_mode: null });
+      expect((await read()).browser_stock_mode).toBeNull();
+    });
+
+    it('keeps use_impersonated_http ($62/$63) independent from name ($61)', async () => {
+      await upsert({ domain: DOMAIN, name: 'Param Binding', use_impersonated_http: false });
+      await upsert({ domain: DOMAIN, use_impersonated_http: true });
+
+      const row = await read();
+      expect(row.name).toBe('Param Binding');
+      expect(row.use_impersonated_http).toBe(true);
+
+      await upsert({ domain: DOMAIN, name: 'Renamed Again' });
+      const rowAfterRename = await read();
+      expect(rowAfterRename.name).toBe('Renamed Again');
+      expect(rowAfterRename.use_impersonated_http).toBe(true);
+    });
+
+    it('preserves use_proxy when a partial upsert only updates use_impersonated_http', async () => {
+      await upsert({ domain: DOMAIN, name: 'Param Binding', use_proxy: true });
+      await upsert({ domain: DOMAIN, use_impersonated_http: true });
+
+      const row = await read();
+      expect(row.use_proxy).toBe(true);
+      expect(row.use_impersonated_http).toBe(true);
+    });
+  });
+
+  describe('variant_config holds its own parameter slot ($62/$63)', () => {
+    it('stores, preserves, and clears variant_config independently', async () => {
+      const cfg = {
+        mode: 'dom',
+        dom: {
+          elementSelector: '.size-btn',
+          outOfStockRule: '[disabled]',
+        },
+      };
+
+      await upsert({ domain: DOMAIN, name: 'Param Binding', variant_config: cfg });
+      expect((await read()).variant_config).toEqual(cfg);
+
+      await upsert({ domain: DOMAIN, user_agent: 'PokeAgent/1.0' });
+      expect((await read()).variant_config).toEqual(cfg);
+
+      await upsert({ domain: DOMAIN, variant_config: null });
+      expect((await read()).variant_config).toBeNull();
     });
   });
 });

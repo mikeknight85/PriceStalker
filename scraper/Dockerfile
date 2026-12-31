@@ -51,6 +51,8 @@ FROM node:24.18.0-slim AS runtime
 RUN apt-get update \
     && apt-get install -y \
       chromium \
+      xvfb \
+      xauth \
       tini \
       fonts-ipafont-gothic \
       fonts-wqy-zenhei \
@@ -75,20 +77,31 @@ RUN --mount=type=cache,id=pnpm-store-${TARGETPLATFORM},target=/pnpm/store \
     corepack enable && pnpm install --store-dir=/pnpm/store --prod --frozen-lockfile --filter stealth-scraper...
 
 COPY --chown=node:node --from=builder /app/scraper/dist ./scraper/dist
+COPY --chmod=755 scraper/docker-entrypoint.sh /usr/local/bin/scraper-entrypoint.sh
 
 USER node
 WORKDIR /app/scraper
 
+ARG APP_VERSION=
+ARG CHANNEL=
+ARG GIT_SHA=
+ARG BUILD_DATE=
 ENV PUPPETEER_EXECUTABLE_PATH=/usr/bin/chromium \
     NODE_ENV=production \
     PORT=5100 \
-    TINI_SUBREAPER=1
+    TINI_SUBREAPER=1 \
+    APP_VERSION=${APP_VERSION} \
+    APP_CHANNEL=${CHANNEL} \
+    GIT_SHA=${GIT_SHA} \
+    BUILD_DATE=${BUILD_DATE}
 
 EXPOSE 5100
 
-# tini is PID 1 so orphaned Chromium helpers get reaped; node stays the child
-# and still receives SIGTERM/SIGINT for the graceful shutdown in scraper.ts.
-# Compose/Swarm `init: true` is belt-and-braces on top of this, not a substitute
-# -- `docker run` with no flags gets the fix from the image alone.
-ENTRYPOINT ["/usr/bin/tini", "--"]
+# tini is PID 1 so orphaned Chromium helpers get reaped; the entrypoint starts
+# Xvfb in the background only when BROWSER_HEADLESS=false and then execs node,
+# so node stays tini's direct child and still receives SIGTERM/SIGINT for the
+# graceful shutdown in scraper.ts. Compose/Swarm `init: true` is
+# belt-and-braces on top of this, not a substitute -- `docker run` with no
+# flags gets the fix from the image alone.
+ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/scraper-entrypoint.sh"]
 CMD ["node", "dist/scraper.js"]

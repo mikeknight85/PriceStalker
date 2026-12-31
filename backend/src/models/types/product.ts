@@ -11,7 +11,7 @@ export interface Product {
   next_check_at: Date | null;
   stock_status: StockStatus;
   page_gone_streak?: number;
-  /** Why the product is unavailable, when it is. See types/availability. */
+  /** Why the page could not be read, or why its stock is unknown. See types/availability. */
   unavailable_reason?: string | null;
   /** True when the system paused monitoring, false when a user did. */
   auto_paused?: boolean;
@@ -26,8 +26,20 @@ export interface Product {
   ai_extraction_disabled: boolean;
   category: string | null;
   checking_paused: boolean;
+  is_marketplace?: boolean;
+  is_online_only?: boolean;
+  /** When the browser scraper was last asked for this listing's stock (issue #391). */
+  browser_stock_checked_at?: Date | null;
+  /** True when `stock_status` came from such a pass rather than from the page HTTP read. */
+  stock_from_browser?: boolean;
   item_id?: number | null;
   is_primary?: boolean;
+  variant_options?: string[] | null;
+  variant_id?: string | null;
+  variant_label?: string | null;
+  variant_key?: string;
+  /** When the tracked variant or URL last changed. Earlier prices are another variant's. */
+  variant_changed_at?: Date | null;
   created_at: Date;
 }
 

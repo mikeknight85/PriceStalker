@@ -7,6 +7,7 @@ import { scrapeProductWithVoting } from '../../src/services/scraper';
 import { assertUrlIsSafe } from '../../src/utils/system/url-safety';
 
 vi.mock('../../src/models', () => ({
+  userRepository: { findById: vi.fn(async () => ({ is_admin: true })) },
   productRepository: {
     create: vi.fn(),
     findById: vi.fn(),
@@ -23,6 +24,11 @@ vi.mock('../../src/services/domain/product/ProductPersistenceService', () => ({
 
 vi.mock('../../src/services/scraper', () => ({
   scrapeProductWithVoting: vi.fn(),
+}));
+
+vi.mock('../../src/utils/cache', () => ({
+  settingsCache: { isBrowserScraperOff: vi.fn(async () => false) },
+  regionalMappingCache: { getLookupDomain: vi.fn(async () => 'example.com') },
 }));
 
 vi.mock('../../src/utils/system/url-safety', () => ({

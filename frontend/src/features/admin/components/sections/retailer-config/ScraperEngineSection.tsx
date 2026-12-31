@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
 import { RetailerConfig } from '../../../../../types/api';
 import ToggleSwitch from '../../../../../components/ToggleSwitch';
-import Icon from '../../../../../components/Icon';
-import { GROUPED_PRESET_USER_AGENTS, diagnoseRetailerUserAgent } from '../../index';
+import { UserAgentPresetSelect } from '../../index';
+import { browserScraperState, describeUnusableBrowser } from '../../../browserScraperState';
 import { adminSystemSettingsQuery } from '../../../../../api/queries';
 
 interface ScraperEngineSectionProps {
@@ -23,6 +24,10 @@ export default function ScraperEngineSection({ draftConfig, onUpdateConfig }: Sc
   const isSplit = (isHttpTrue !== isBrowserTrue) || (isHttpFalse !== isBrowserFalse);
   const [showAdvancedProxy, setShowAdvancedProxy] = useState(isSplit);
 
+  const usesBrowserForAll = Boolean(draftConfig.use_browser_scraper);
+  // Only the system can turn this on, so it is offered back but never from scratch.
+  const [wasLearned] = useState(draftConfig.browser_stock_mode === 'learned');
+
   let currentMode: 'system' | 'always' | 'direct' | 'custom' = 'system';
   if (isSplit) {
     currentMode = 'custom';
@@ -34,20 +39,77 @@ export default function ScraperEngineSection({ draftConfig, onUpdateConfig }: Sc
     currentMode = 'system';
   }
 
+  const browserWarning = describeUnusableBrowser(browserScraperState(systemSettings), draftConfig);
+
   return (
     <div className="scraper-engine-section">
+      {browserWarning && (
+        <div className="alert alert-warning" role="note">
+          {browserWarning}{' '}
+          <Link to="/admin/system" style={{ color: 'inherit', textDecoration: 'underline' }}>Open System settings</Link>
+        </div>
+      )}
       <div className="form-grid" style={{ background: 'var(--surface)', padding: '1rem', borderRadius: '0.5rem', border: '1px solid var(--border)', marginBottom: '1.5rem' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', gap: '1rem', alignItems: 'center' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', gap: '1rem', alignItems: 'center', flexWrap: 'wrap' }}>
           <div>
-            <span style={{ fontWeight: 600, fontSize: '0.875rem' }}>Use Browser Scraper</span>
+            <span style={{ fontWeight: 600, fontSize: '0.875rem' }}>Scrape Engine</span>
             <small style={{ display: 'block', color: 'var(--text-muted)', fontSize: '0.75rem', marginTop: '0.125rem' }}>
-              Render pages via remote Chromium container when JavaScript execution is required.
+              Standard HTTP starts with Axios and automatically escalates to browser-impersonating HTTP (Impit) on bot challenges; Impersonated HTTP skips Axios; Browser Scraper opens every page of this retailer in a real browser, for shops that need JavaScript or block simple requests.
             </small>
           </div>
-          <ToggleSwitch 
-            active={!!draftConfig.use_browser_scraper} 
-            onToggle={() => onUpdateConfig({ use_browser_scraper: !draftConfig.use_browser_scraper })} 
-          />
+          <select
+            aria-label="Scrape Engine"
+            className="form-control"
+            style={{ width: 'auto', minWidth: '240px' }}
+            value={
+              draftConfig.use_browser_scraper
+                ? 'browser'
+                : (draftConfig.use_impersonated_http ? 'impersonated' : 'standard')
+            }
+            onChange={e => {
+              const val = e.target.value;
+              if (val === 'browser') {
+                onUpdateConfig({ use_browser_scraper: true, use_impersonated_http: false });
+              } else if (val === 'impersonated') {
+                onUpdateConfig({ use_browser_scraper: false, use_impersonated_http: true });
+              } else {
+                onUpdateConfig({ use_browser_scraper: false, use_impersonated_http: false });
+              }
+            }}
+          >
+            <option value="standard">Standard HTTP (Auto)</option>
+            <option value="impersonated">Impersonated HTTP (Impit)</option>
+            <option value="browser">Browser Scraper (Chromium)</option>
+          </select>
+        </div>
+        <div style={{ display: 'flex', justifyContent: 'space-between', gap: '1rem', alignItems: 'center', flexWrap: 'wrap' }}>
+          <div>
+            <span style={{ fontWeight: 600, fontSize: '0.875rem' }}>Stock from Browser</span>
+            <small id="browser-stock-help" style={{ display: 'block', color: 'var(--text-muted)', fontSize: '0.75rem', marginTop: '0.125rem' }}>
+              {usesBrowserForAll
+                ? 'Not needed: the Browser Scraper already reads the whole page.'
+                : 'For shops that show the price without JavaScript but not the stock. The Browser Scraper then reads only the stock, at most every 6 hours per store. Automatic turns this on when a new or re-mapped retailer needs it.'}
+            </small>
+          </div>
+          <select
+            aria-label="Stock from Browser"
+            aria-describedby="browser-stock-help"
+            className="form-control"
+            style={{ width: 'auto', minWidth: '240px' }}
+            disabled={usesBrowserForAll}
+            value={draftConfig.browser_stock_mode ?? 'auto'}
+            onChange={e => {
+              const val = e.target.value;
+              onUpdateConfig({
+                browser_stock_mode: val === 'learned' || val === 'on' || val === 'off' ? val : null
+              });
+            }}
+          >
+            {wasLearned && <option value="learned">Automatic (turned on)</option>}
+            <option value="auto">{wasLearned ? 'Automatic (turn off for now)' : 'Automatic (off)'}</option>
+            <option value="on">Always on</option>
+            <option value="off">Never</option>
+          </select>
         </div>
         <div style={{ display: 'flex', justifyContent: 'space-between', gap: '1rem', alignItems: 'center' }}>
           <div>
@@ -111,7 +173,7 @@ export default function ScraperEngineSection({ draftConfig, onUpdateConfig }: Sc
         {showAdvancedProxy && (
           <div style={{ marginTop: '0.75rem', paddingTop: '0.75rem', borderTop: '1px solid var(--border)', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1rem' }}>
             <div>
-              <label style={{ fontSize: '0.8125rem', fontWeight: 500, marginBottom: '0.25rem', display: 'block' }}>HTTP Proxy (Axios)</label>
+              <label style={{ fontSize: '0.8125rem', fontWeight: 500, marginBottom: '0.25rem', display: 'block' }}>HTTP Proxy (Axios / Impit)</label>
               <select
                 className="form-control"
                 value={draftConfig.use_proxy_http === true ? 'always' : (draftConfig.use_proxy_http === false ? 'direct' : 'system')}
@@ -165,65 +227,24 @@ export default function ScraperEngineSection({ draftConfig, onUpdateConfig }: Sc
       </div>
 
       <div className="form-group">
-        <label>User Agent Profile</label>
-        <select
+        <UserAgentPresetSelect
+          label="User Agent Profile"
+          inheritLabel="Use System Default (Inherit)"
           className="form-control mb-2"
-          value={draftConfig.user_agent || ''}
-          onChange={e => { onUpdateConfig({ user_agent: e.target.value || null }); }}
+          config={draftConfig}
+          onChange={value => onUpdateConfig({ user_agent: value || null })}
         >
-          <option value="">Use System Default (Inherit)</option>
-          {Boolean(
-            draftConfig.user_agent &&
-            !GROUPED_PRESET_USER_AGENTS.some(grp => grp.options.some(p => p.value === draftConfig.user_agent))
-          ) && (
-            <option value={draftConfig.user_agent || ''}>
-              Custom User-Agent
-            </option>
-          )}
-          {GROUPED_PRESET_USER_AGENTS.map(grp => (
-            <optgroup key={grp.group} label={grp.group}>
-              {grp.options.map(p => (
-                <option key={p.value} value={p.value}>
-                  {p.label}
-                </option>
-              ))}
-            </optgroup>
-          ))}
-        </select>
-        <input
-          type="text"
-          className="form-control"
-          value={draftConfig.user_agent || ''}
-          onChange={e => onUpdateConfig({ user_agent: e.target.value || null })}
-          placeholder="System default (leave empty to inherit)..."
-        />
-        {(() => {
-          const diag = diagnoseRetailerUserAgent(draftConfig.user_agent, !!draftConfig.use_browser_scraper);
-          if (diag.message) {
-            return (
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '0.5rem',
-                  marginTop: '0.5rem',
-                  padding: '0.5rem 0.75rem',
-                  borderRadius: '0.375rem',
-                  background: 'rgba(var(--warning-rgb, 217, 119, 6), 0.1)',
-                  border: '1px solid rgba(var(--warning-rgb, 217, 119, 6), 0.3)',
-                  color: 'var(--warning)',
-                  fontSize: '0.8rem'
-                }}
-              >
-                <Icon name="alertTriangle" size="16px" />
-                <span>{diag.message}</span>
-              </div>
-            );
-          }
-          return null;
-        })()}
+          <input
+            type="text"
+            className="form-control"
+            aria-label="Custom User-Agent"
+            value={draftConfig.user_agent || ''}
+            onChange={e => onUpdateConfig({ user_agent: e.target.value || null })}
+            placeholder="System default (leave empty to inherit)..."
+          />
+        </UserAgentPresetSelect>
       </div>
-      
+
       <div className="form-group mt-2">
         <label>HTTP Referrer</label>
         <input 

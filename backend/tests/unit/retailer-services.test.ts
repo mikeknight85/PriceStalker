@@ -5,6 +5,7 @@ const retailerRepo = {
   getByDomain: vi.fn(),
   getConfigForUrl: vi.fn(),
   upsert: vi.fn(),
+  markAdminManaged: vi.fn(),
   delete: vi.fn(),
 };
 

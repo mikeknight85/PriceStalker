@@ -5,6 +5,7 @@ import { formatPrice, formatDateTime, formatRelativeDate } from '../../../../uti
 import Icon from '../../../../components/Icon';
 import Sparkline from '../../components/Sparkline';
 import ProductBadges from '../../components/ProductBadges';
+import StockUnknownNotice from '../../components/StockUnknownNotice';
 import { ProductService } from '../../services/ProductService';
 import { useCheckProgress } from '../../hooks/useCheckProgress';
 import '../../components/ProductCard/ProductCard.css';
@@ -183,6 +184,14 @@ export const ItemStoreCard: React.FC<ItemStoreCardProps> = ({
 
               <div className="pb-card-badges">
                 <ProductBadges product={listing} showPriceTypes={false} />
+                {(listing.variant_label || (Array.isArray(listing.variant_options) && listing.variant_options.length > 0) || listing.variant_id) && (
+                  <span
+                    className="pb-card-tag"
+                    title={`Variant: ${listing.variant_label || listing.variant_options?.join(' / ') || listing.variant_id}`}
+                  >
+                    {listing.variant_label || listing.variant_options?.join(' / ') || listing.variant_id}
+                  </span>
+                )}
                 {onDetach && item.store_count > 1 && (
                   <button
                     type="button"
@@ -213,6 +222,8 @@ export const ItemStoreCard: React.FC<ItemStoreCardProps> = ({
             </div>
           </div>
         </Link>
+
+        <StockUnknownNotice product={listing} />
 
         {!isPaused && (
           <div

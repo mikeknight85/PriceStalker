@@ -2,8 +2,7 @@ import { logger } from '../../../utils/system/logger';
 import { settingsCache } from '../../../utils/cache';
 import {
   fetchRemoteHtml,
-  PageNotAvailableError,
-  resolveUserAgent
+  PageNotAvailableError
 } from '../transport';
 import { parseUserAgent } from '../transport/user-agent';
 import { RetailerConfig } from '../../../models';
@@ -19,7 +18,7 @@ export interface RemoteScraperOptions {
   productId?: number;
   isDiscovery: boolean;
   requestId?: string;
-  userAgent: string;
+  userAgent?: string;
   useProxy?: boolean;
   proxyUrl?: string;
   referrer?: string;
@@ -51,7 +50,7 @@ export interface RemoteAcquisitionOptions {
  * Asks the browser-scraper service for the page.
  *
  * Returns `null` — and only `null` — when the remote scraper is **not
- * configured on this install**. The remote scraper is optional (see
+ * configured on this install** or its master switch is off. The remote scraper is optional (see
  * `CLAUDE.md` and `docs/developer/SCRAPER_LIFECYCLE.md`), so a missing
  * `remote_scraper_url` is a configuration gap, not a scrape failure: the
  * caller degrades to plain HTTP rather than failing every scrape for the
@@ -64,8 +63,13 @@ export async function acquireRemoteHtml(options: RemoteAcquisitionOptions): Prom
   
   const rsUrl = await settingsCache.getRemoteScraperUrl();
   if (!rsUrl) {
-    extractionSteps.push(`Scraper | Remote | URL not configured, falling back to HTTP`);
-    logger.warn(`Scraper | Remote | Enabled for ${domain} but remote_scraper_url is not configured. Falling back to HTTP.`, 'Scraper');
+    const why = await settingsCache.isBrowserScraperOff() ? 'Browser Scraper is switched off for the whole system' : 'URL not configured';
+    extractionSteps.push(`Scraper | Remote | ${why}, falling back to HTTP`);
+    logger.warn(`Scraper | Remote | Enabled for ${domain}, but: ${why}. Falling back to HTTP.`, 'Scraper', {
+      retailer_domain: domain,
+      product_id: productId,
+      requestId,
+    });
     return null;
   }
 
@@ -76,7 +80,11 @@ export async function acquireRemoteHtml(options: RemoteAcquisitionOptions): Prom
       ? domainConfig.use_proxy_browser
       : (domainConfig?.use_proxy ? true : (systemProxyEnabled && Boolean(remoteProxySetting)));
 
-    logger.info(`Scraper | Remote | Requesting ${domain} (Browser: true)`, 'Scraper');
+    logger.debug(`Scraper | Remote | Requesting ${domain} (Browser: true)`, 'Scraper', {
+      retailer_domain: domain,
+      product_id: productId,
+      requestId,
+    });
     extractionSteps.push(`Scraper | Remote | Requesting via ${rsUrl}`);
     
     const isDiscovery = !productId;
@@ -102,11 +110,14 @@ export async function acquireRemoteHtml(options: RemoteAcquisitionOptions): Prom
       productId,
       isDiscovery,
       requestId,
-      userAgent: await resolveUserAgent(domainConfig?.user_agent),
       challengePatterns: await settingsCache.getGenericChallengePhrases(),
       delay: await settingsCache.getBrowserDelay(),
       timeout: await settingsCache.getBrowserTimeout(),
     };
+
+    if (domainConfig?.user_agent) {
+      remoteOptions.userAgent = domainConfig.user_agent;
+    }
 
     if (currentProxy) {
       remoteOptions.useProxy = true;
@@ -124,17 +135,22 @@ export async function acquireRemoteHtml(options: RemoteAcquisitionOptions): Prom
     
     // "Custom" now means the retailer's own override; the resolved system
     // default is no longer indistinguishable from sending nothing at all.
-    logger.debug(`Scraper | Remote | Details | UA: ${remoteOptions.userAgent}, Proxy: ${remoteOptions.proxyUrl || 'None'}, Ref: ${remoteOptions.referrer || 'None'}`, 'Scraper');
+    logger.debug(`Scraper | Remote | Details | UA: ${remoteOptions.userAgent || 'Native'}, Proxy: ${remoteOptions.proxyUrl || 'None'}, Ref: ${remoteOptions.referrer || 'None'}`, 'Scraper');
     extractionSteps.push(`Scraper | Remote | UA: ${domainConfig?.user_agent ? 'Custom' : 'Default'} | Proxy: ${remoteOptions.proxyUrl ? 'Yes' : 'No'}`);
 
-    if (domainConfig?.user_agent) {
+    if (domainConfig?.user_agent && remoteOptions.userAgent) {
       const identity = parseUserAgent(remoteOptions.userAgent);
       const isChromium = ['chrome', 'edge', 'opera'].includes(identity.family);
       const chromiumMajor = identity.chromiumVersion ? parseInt(identity.chromiumVersion, 10) : 0;
       if (!isChromium) {
-        const warnMsg = `Scraper | Remote | Warning: Retailer User-Agent specifies ${identity.family}, but browser scraper runs Chromium. Engine mismatch may trigger anti-bot detection.`;
+        const warnMsg = `Scraper | Remote | Warning (${domain}): Retailer User-Agent specifies ${identity.family}, but browser scraper runs Chromium. Engine mismatch may trigger anti-bot detection.`;
         extractionSteps.push(warnMsg);
-        logger.warn(warnMsg, 'Scraper');
+        logger.warn(warnMsg, 'Scraper', {
+          retailer_domain: domain,
+          product_id: productId,
+          requestId,
+          ua_family: identity.family,
+        });
       } else if (chromiumMajor > 0 && chromiumMajor < 140) {
         const warnMsg = `Scraper | Remote | Warning: Retailer User-Agent uses older Chrome v${chromiumMajor}. Consider updating to current Chrome.`;
         extractionSteps.push(warnMsg);
@@ -152,7 +168,13 @@ export async function acquireRemoteHtml(options: RemoteAcquisitionOptions): Prom
     // `use_browser_scraper`, so there is no HTTP path to fall back to: a
     // configured-but-failing browser scraper is a hard failure, never a quiet
     // downgrade. (`null` is reserved for "not configured at all", above.)
-    logger.warn(`Scraper | Remote | Failed for ${domain} (Browser required): ${message}`, 'Scraper');
+    logger.warn(`Scraper | Remote | Failed for ${domain} (Browser required): ${message}`, 'Scraper', {
+      retailer_domain: domain,
+      product_id: productId,
+      product_url: url,
+      requestId,
+      error: message,
+    });
     throw e;
   }
 }

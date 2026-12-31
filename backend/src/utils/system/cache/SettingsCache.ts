@@ -232,6 +232,33 @@ export const CANONICAL_SELECTOR_ARRAYS: Record<string, string[]> = {
     'pre-order', 'preorder', 'available starting', 'expected to ship',
     'pre-ordering', 'coming soon', 'vorbestellen'
   ],
+  generic_fulfillment_negation_phrases: [
+    'not available in store',
+    'not available in stores',
+    'not available in-store',
+    'not available at your store',
+    'not available for pickup',
+    'not available for pick up',
+    'not available for pick-up',
+    'not available for store pickup',
+    'not available for collection',
+    'not available for click & collect',
+    'not available for click and collect',
+    'unavailable in store',
+    'unavailable in stores',
+    'unavailable in-store',
+    'unavailable for pickup',
+    'unavailable for store pickup',
+    'unavailable for collection',
+    'unavailable for click & collect',
+    'unavailable for click and collect',
+    'out of stock in store',
+    'out of stock in stores',
+    'out of stock in-store',
+    'out of stock at your store',
+    'out of stock for pickup',
+    'out of stock for collection',
+  ],
   generic_challenge_phrases: [
     'are you a robot',
     'just a moment',
@@ -244,7 +271,8 @@ export const CANONICAL_SELECTOR_ARRAYS: Record<string, string[]> = {
     'unusual activity',
     'access to this page has been denied',
     'press & hold',
-    'press and hold'
+    'press and hold',
+    "sorry, we couldn't load this page right now"
   ]
 };
 
@@ -320,6 +348,7 @@ const DEFAULT_CONFIG = {
   genericInStockPhrases: CANONICAL_SELECTOR_ARRAYS.generic_in_stock_phrases,
   genericOutOfStockPhrases: CANONICAL_SELECTOR_ARRAYS.generic_out_of_stock_phrases,
   genericPreOrderPhrases: CANONICAL_SELECTOR_ARRAYS.generic_pre_order_phrases,
+  genericFulfillmentNegationPhrases: CANONICAL_SELECTOR_ARRAYS.generic_fulfillment_negation_phrases,
   genericChallengePhrases: CANONICAL_SELECTOR_ARRAYS.generic_challenge_phrases,
   genericAIPriceSelectors: CANONICAL_SELECTOR_ARRAYS.generic_ai_price_selectors,
   genericAIImageSelectors: CANONICAL_SELECTOR_ARRAYS.generic_ai_image_selectors,
@@ -398,6 +427,7 @@ export class SystemSettingsCache {
   async getGenericInStockPhrases(): Promise<string[]> { return this.getArray('generic_in_stock_phrases', 'genericInStockPhrases'); }
   async getGenericOutOfStockPhrases(): Promise<string[]> { return this.getArray('generic_out_of_stock_phrases', 'genericOutOfStockPhrases'); }
   async getGenericPreOrderPhrases(): Promise<string[]> { return this.getArray('generic_pre_order_phrases', 'genericPreOrderPhrases'); }
+  async getGenericFulfillmentNegationPhrases(): Promise<string[]> { return this.getArray('generic_fulfillment_negation_phrases', 'genericFulfillmentNegationPhrases'); }
   async getGenericChallengePhrases(): Promise<string[]> { return this.getArray('generic_challenge_phrases', 'genericChallengePhrases'); }
   async getUrlCanonicalRules(): Promise<UrlCanonicalRule[]> {
     await this.refresh();
@@ -421,7 +451,17 @@ export class SystemSettingsCache {
   async getBrowserTimeout(): Promise<number> { return this.getInt('browser_timeout', DEFAULT_CONFIG.browserTimeout); }
   async getBrowserDelay(): Promise<number> { return this.getInt('browser_delay', DEFAULT_CONFIG.browserDelay); }
   
-  async getRemoteScraperUrl(): Promise<string | null> { await this.refresh(); return this.settings.remote_scraper_url || null; }
+  /**
+   * Where to reach the browser scraper, or null when it must not be called: no
+   * URL is set, or the master switch is off (issue #306). Everything that calls
+   * the scraper gets its address here, so this is where the switch takes effect.
+   */
+  async getRemoteScraperUrl(): Promise<string | null> {
+    if (await this.isBrowserScraperOff()) return null;
+    return this.settings.remote_scraper_url || null;
+  }
+  /** Only a stored 'false' is off: a missing key must not disable a configured scraper. */
+  async isBrowserScraperOff(): Promise<boolean> { await this.refresh(); return this.settings.browser_scraper_enabled === 'false'; }
   async getSearXNGUrl(): Promise<string | null> { await this.refresh(); return this.settings.searxng_url || null; }
   async isSearXNGEnabled(): Promise<boolean> { await this.refresh(); return this.settings.searxng_enabled === 'true'; }
   async getSearXNGEngines(): Promise<string | null> { await this.refresh(); return this.settings.searxng_engines || null; }

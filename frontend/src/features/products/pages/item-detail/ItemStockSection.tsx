@@ -10,6 +10,7 @@ import {
   FlatStockEvent,
   TimelineSegment,
   isAvailableStatus,
+  currentStatusLabel,
   computeStoreSegments,
   computeCombinedSegments,
 } from './stock/stockTimelineUtils';
@@ -56,6 +57,7 @@ export const ItemStockSection: React.FC<ItemStockSectionProps> = ({ itemId, user
       retailerName: string;
       url: string;
       currentStatus: string;
+      statusLabel: string;
       segments: TimelineSegment[];
     }> = [];
 
@@ -66,6 +68,10 @@ export const ItemStockSection: React.FC<ItemStockSectionProps> = ({ itemId, user
         retailerName: store.retailerName,
         url: store.url,
         currentStatus: store.stockStatus || 'unknown',
+        statusLabel: currentStatusLabel(
+          store.stockStatus || 'unknown',
+          item?.listings?.find(l => l.id === store.productId)
+        ),
         segments: segs,
       });
     });
@@ -87,7 +93,7 @@ export const ItemStockSection: React.FC<ItemStockSectionProps> = ({ itemId, user
       combinedSegments: combined,
       overallAvailabilityPercent: availabilityPercent,
     };
-  }, [series]);
+  }, [series, item]);
 
   if (stockQuery.isLoading) {
     return (
@@ -116,6 +122,7 @@ export const ItemStockSection: React.FC<ItemStockSectionProps> = ({ itemId, user
       <ItemStockSwimlane
         overallAvailabilityPercent={overallAvailabilityPercent}
         anyInStock={anyInStock}
+        anyUnknown={storeTimelines.some(s => s.currentStatus === 'unknown')}
         inStockStoreCount={inStockStores.length}
         totalStoreCount={series.length}
         combinedSegments={combinedSegments}

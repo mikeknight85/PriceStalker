@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import express from 'express';
 import type { Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import { startTestServer } from '../helpers/test-server';
 
 const systemServiceMock = {
   getSettings: vi.fn(),
@@ -63,9 +63,7 @@ describe('Admin Debug Routes (/api/admin/debug)', () => {
     app.use(express.json());
     app.use('/api/admin/debug', router);
 
-    server = app.listen(0);
-    await new Promise<void>((resolve) => server.once('listening', () => resolve()));
-    baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    ({ server, baseUrl } = await startTestServer(app));
   });
 
   afterEach(async () => {

@@ -2,7 +2,9 @@ import React from 'react';
 import { Link } from '@tanstack/react-router';
 import { ItemWithListings } from '../../../../types/api';
 import { formatPrice } from '../../../../utils/format';
+import { stockUnknownReason } from '../../../../utils/availability';
 import Icon from '../../../../components/Icon';
+import StockUnknownNotice from '../StockUnknownNotice';
 import './ItemCard.css';
 
 interface ItemCardProps {
@@ -19,6 +21,9 @@ interface ItemCardProps {
  * not be compared.
  */
 const ItemCard: React.FC<ItemCardProps> = ({ item, userLocale }) => {
+  // "Not in stock" would claim more than is known when a store could not say.
+  const anyUnknown = item.listings.some(listing => stockUnknownReason(listing) !== null);
+
   return (
     <div className="item-card">
       <Link
@@ -37,7 +42,7 @@ const ItemCard: React.FC<ItemCardProps> = ({ item, userLocale }) => {
           <div className="item-card-name" title={item.name}>{item.name}</div>
           <div className="item-card-meta">
             <span className={`item-card-stock ${item.any_in_stock ? 'in' : 'out'}`}>
-              {item.any_in_stock ? 'In stock' : 'Not in stock'}
+              {item.any_in_stock ? 'In stock' : anyUnknown ? 'Stock unknown' : 'Not in stock'}
             </span>
             <span className="item-card-separator">&middot;</span>
             <span className="item-card-stores">
@@ -95,45 +100,47 @@ const ItemCard: React.FC<ItemCardProps> = ({ item, userLocale }) => {
 
       <div className="item-card-listings">
         {item.listings.map(listing => (
-          <Link
-            key={listing.id}
-            to="/products/$productId"
-            params={{ productId: String(listing.id) }}
-            /*
-              Every listing at the best price is marked, including when they all
-              tie (issue #161).
+          <div key={listing.id} className="item-listing-row">
+            <Link
+              to="/products/$productId"
+              params={{ productId: String(listing.id) }}
+              /*
+                Every listing at the best price is marked, including when they all
+                tie (issue #161).
 
-              This first suppressed the highlight on an all-tied item, reasoning
-              that marking everything says nothing. That was wrong: green means
-              "this store has the lowest price", and when two stores tie both
-              genuinely do. Suppressing it makes the user learn a special case,
-              and asks them to notice an absence rather than read a mark.
-            */
-            className={`item-listing ${
-              item.best_price_listing_ids.includes(listing.id) &&
-              listing.stock_status !== 'out_of_stock' &&
-              listing.stock_status !== 'not_available'
-                ? 'is-best'
-                : ''
-            }`}
-          >
-            <span className="item-listing-store">
-              {listing.retailer_name || hostOf(listing.url)}
-            </span>
-            <span className="item-listing-price">
-              {listing.stock_status === 'out_of_stock' || listing.stock_status === 'not_available' ? (
-                <span className="item-listing-oos">
-                  {listing.converted_price !== null && listing.converted_price !== undefined
-                    ? `${formatPrice(listing.converted_price, item.best_price_currency ?? listing.currency, userLocale)} (OOS)`
-                    : 'Out of stock'}
-                </span>
-              ) : listing.converted_price !== null && listing.converted_price !== undefined ? (
-                formatPrice(listing.converted_price, item.best_price_currency ?? listing.currency, userLocale)
-              ) : (
-                <span className="item-listing-absent">not compared</span>
-              )}
-            </span>
-          </Link>
+                This first suppressed the highlight on an all-tied item, reasoning
+                that marking everything says nothing. That was wrong: green means
+                "this store has the lowest price", and when two stores tie both
+                genuinely do. Suppressing it makes the user learn a special case,
+                and asks them to notice an absence rather than read a mark.
+              */
+              className={`item-listing ${
+                item.best_price_listing_ids.includes(listing.id) &&
+                listing.stock_status !== 'out_of_stock' &&
+                listing.stock_status !== 'not_available'
+                  ? 'is-best'
+                  : ''
+              }`}
+            >
+              <span className="item-listing-store">
+                {listing.retailer_name || hostOf(listing.url)}
+              </span>
+              <span className="item-listing-price">
+                {listing.stock_status === 'out_of_stock' || listing.stock_status === 'not_available' ? (
+                  <span className="item-listing-oos">
+                    {listing.converted_price !== null && listing.converted_price !== undefined
+                      ? `${formatPrice(listing.converted_price, item.best_price_currency ?? listing.currency, userLocale)} (OOS)`
+                      : 'Out of stock'}
+                  </span>
+                ) : listing.converted_price !== null && listing.converted_price !== undefined ? (
+                  formatPrice(listing.converted_price, item.best_price_currency ?? listing.currency, userLocale)
+                ) : (
+                  <span className="item-listing-absent">not compared</span>
+                )}
+              </span>
+            </Link>
+            <StockUnknownNotice product={listing} />
+          </div>
         ))}
       </div>
     </div>

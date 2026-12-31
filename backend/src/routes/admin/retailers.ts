@@ -1,5 +1,6 @@
 import { Router, Response } from 'express';
 import { AuthRequest } from '../../middleware/auth';
+import { retailerRepository } from '../../models';
 import { retailerService } from '../../services/domain/retailer';
 import { asyncHandler, parseIdParam } from '../../utils/system/route-helpers';
 import { assertUrlIsSafe } from '../../utils/system/url-safety';
@@ -47,6 +48,16 @@ router.post('/test', asyncHandler(async (req: AuthRequest, res: Response) => {
   res.json(result);
 }, 'System | Debug', 'Debug', 'Failed to run extraction test'));
 
+router.post('/detect-variant-strategy', asyncHandler(async (req: AuthRequest, res: Response) => {
+  const { url, config } = req.body ?? {};
+  if (!url || typeof url !== 'string') {
+    res.status(400).json({ error: 'A sample product URL is required' });
+    return;
+  }
+  const result = await retailerService.detectVariantStrategy(url, config);
+  res.json(result);
+}, 'Admin | Detect Variant Strategy', 'Admin', 'Failed to detect variant strategy'));
+
 router.post('/', asyncHandler(async (req: AuthRequest, res: Response) => {
   const config = req.body;
   const updated = await retailerService.upsertRetailer(config);
@@ -80,12 +91,20 @@ router.post('/remap', asyncHandler(async (req: AuthRequest, res: Response) => {
   // (issue #165).
   await assertUrlIsSafe(url, { policy: 'block-all-private' });
 
-  const { regionalMappingCache, configCache } = await import('../../utils/cache');
+  const { regionalMappingCache, configCache, settingsCache } = await import('../../utils/cache');
   const domain = await regionalMappingCache.getLookupDomain(url);
 
   const existing = await retailerService.getRetailerByDomain(domain);
   if (!existing) {
     res.status(404).json({ error: `No retailer is configured for ${domain}.` });
+    return;
+  }
+
+  // Re-mapping from a page fetched the wrong way would replace good selectors.
+  if (existing.use_browser_scraper && await settingsCache.isBrowserScraperOff()) {
+    res.status(409).json({
+      error: 'This retailer uses the Browser Scraper, which is switched off for the whole system. Switch it on under Admin -> System, then re-run Auto-Map.',
+    });
     return;
   }
 
@@ -141,6 +160,19 @@ router.post('/remap', asyncHandler(async (req: AuthRequest, res: Response) => {
     });
     return;
   }
+
+  await retailerRepository.markAdminManaged(config.domain);
+
+  const { learnBrowserStockFromPage } = await import('../../services/scraper/orchestration/browser-stock');
+  await learnBrowserStockFromPage({
+    url,
+    html: acquired.html,
+    config,
+    readByBrowser: acquired.usedRemoteFallback,
+    localeHint: 'en-US',
+    extractionSteps,
+  });
+  config = await retailerService.getRetailerByDomain(domain) ?? config;
 
   // The running scraper caches configs; without this the next scrape would keep
   // using the previous one for up to 30 minutes.

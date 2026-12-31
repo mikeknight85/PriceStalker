@@ -1,8 +1,14 @@
 import React, { useState } from 'react';
+import { useNavigate } from '@tanstack/react-router';
+import { apiErrorAdminLink } from '../../../../api/adminLink';
+import { apiErrorMessage } from '../../../../api/error';
 import { ProductService } from '../../services/ProductService';
 import PriceSelectionModal from '../../components/PriceSelectionModal';
 import { PriceReviewResponse } from '../../../../types/api';
+import { reviewedStock, type CandidateVariant } from '../../components/PriceSelectionModal/utils';
 import { useToast } from '../../../../context/ToastContext';
+import { VariantSelector, type VariantSelectionValue } from '../../components/VariantSelector';
+import { useAuth } from '../../../auth';
 import './ItemDetail.css';
 
 interface AddStoreUrlModalProps {
@@ -21,7 +27,14 @@ export const AddStoreUrlModal: React.FC<AddStoreUrlModalProps> = ({
   onSuccess,
 }) => {
   const { showToast } = useToast();
+  const navigate = useNavigate();
+  const { user } = useAuth();
   const [url, setUrl] = useState('');
+  const [variantSelection, setVariantSelection] = useState<VariantSelectionValue>({
+    variant_options: null,
+    variant_id: null,
+    variant_label: null,
+  });
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [priceReviewData, setPriceReviewData] = useState<PriceReviewResponse | null>(null);
 
@@ -36,6 +49,9 @@ export const AddStoreUrlModal: React.FC<AddStoreUrlModalProps> = ({
       const res = await ProductService.create({
         url: url.trim(),
         itemId,
+        variant_options: variantSelection.variant_options,
+        variant_id: variantSelection.variant_id,
+        variant_label: variantSelection.variant_label,
       });
 
       if ('needsReview' in res && res.needsReview) {
@@ -45,10 +61,17 @@ export const AddStoreUrlModal: React.FC<AddStoreUrlModalProps> = ({
 
       showToast('Store added to product successfully!', 'success');
       setUrl('');
+      setVariantSelection({ variant_options: null, variant_id: null, variant_label: null });
       onSuccess();
       onClose();
-    } catch (err: any) {
-      showToast(err?.response?.data?.error || err?.message || 'Failed to add store URL', 'error');
+    } catch (err) {
+      const adminLink = apiErrorAdminLink(err);
+      showToast(
+        apiErrorMessage(err, 'Failed to add store URL'),
+        'error',
+        undefined,
+        adminLink ? { label: adminLink.label, onClick: () => void navigate({ to: adminLink.to, search: adminLink.search }) } : undefined
+      );
     } finally {
       setIsSubmitting(false);
     }
@@ -59,7 +82,8 @@ export const AddStoreUrlModal: React.FC<AddStoreUrlModalProps> = ({
     selectedMethod: string,
     selectedCurrency: string,
     category: string | null,
-    selector?: string
+    selector?: string,
+    variant?: CandidateVariant
   ) => {
     if (!priceReviewData) return;
     try {
@@ -71,12 +95,19 @@ export const AddStoreUrlModal: React.FC<AddStoreUrlModalProps> = ({
         selectedCurrency,
         name: priceReviewData.name,
         imageUrl: priceReviewData.imageUrl,
+        ...reviewedStock(priceReviewData, variant),
+        isMarketplace: priceReviewData.isMarketplace,
+        isOnlineOnly: priceReviewData.isOnlineOnly,
         category,
         selector,
+        variant_options: (variant ?? priceReviewData).variant_options ?? null,
+        variant_id: (variant ?? priceReviewData).variant_id ?? null,
+        variant_label: (variant ?? priceReviewData).variant_label ?? null,
       });
       showToast('Store added to product successfully!', 'success');
       setPriceReviewData(null);
       setUrl('');
+      setVariantSelection({ variant_options: null, variant_id: null, variant_label: null });
       onSuccess();
       onClose();
     } catch (err: any) {
@@ -108,6 +139,16 @@ export const AddStoreUrlModal: React.FC<AddStoreUrlModalProps> = ({
                 required
                 autoFocus
                 style={{ width: '100%' }}
+              />
+            </div>
+
+            <div className="form-group">
+              <VariantSelector
+                url={url}
+                value={variantSelection}
+                onChange={setVariantSelection}
+                userLocale={user?.locale}
+                compact
               />
             </div>
 

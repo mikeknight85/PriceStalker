@@ -53,6 +53,7 @@ export type IconName =
   | 'refresh'
   | 'barChart'
   | 'shoppingBag'
+  | 'truck'
   | 'chevronLeft'
   | 'chevronRight'
   | 'clipboard'
@@ -67,7 +68,8 @@ export type IconName =
   | 'megaphone'
   | 'mail'
   | 'inbox'
-  | 'plus';
+  | 'plus'
+  | 'info';
 
 const PATHS: Record<IconName, React.ReactNode> = {
   settings: (
@@ -321,6 +323,14 @@ const PATHS: Record<IconName, React.ReactNode> = {
       <path d="M16 10a4 4 0 0 1-8 0" />
     </>
   ),
+  truck: (
+    <>
+      <rect x="1" y="3" width="15" height="13" />
+      <polygon points="16 8 20 8 23 11 23 16 16 16 16 8" />
+      <circle cx="5.5" cy="18.5" r="2.5" />
+      <circle cx="18.5" cy="18.5" r="2.5" />
+    </>
+  ),
   chevronLeft: <polyline points="15 18 9 12 15 6" />,
   chevronRight: <polyline points="9 18 15 12 9 6" />,
   clipboard: (
@@ -406,6 +416,13 @@ const PATHS: Record<IconName, React.ReactNode> = {
     <>
       <line x1="12" y1="5" x2="12" y2="19" />
       <line x1="5" y1="12" x2="19" y2="12" />
+    </>
+  ),
+  info: (
+    <>
+      <circle cx="12" cy="12" r="10" />
+      <line x1="12" y1="16" x2="12" y2="12" />
+      <line x1="12" y1="8" x2="12.01" y2="8" />
     </>
   ),
 };

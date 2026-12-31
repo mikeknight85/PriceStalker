@@ -1,3 +1,6 @@
+import type { BrowserStockMode } from '../../types/browser-stock';
+import type { RetailerVariantConfig } from '../../types/variants';
+
 export interface RetailerConfig {
   id: number;
   domain: string;
@@ -8,6 +11,11 @@ export interface RetailerConfig {
   use_proxy_http: boolean | null;
   use_proxy_browser: boolean | null;
   use_browser_scraper: boolean;
+  use_impersonated_http?: boolean;
+  /** Whether the browser scraper supplies the stock status HTTP does not show (issue #391). */
+  browser_stock_mode?: BrowserStockMode | null;
+  /** Browser passes in a row that found no stock status. */
+  browser_stock_misses?: number;
   currency_hint: string | null;
   name_selectors: string[];
   retailer_name_selectors: string[];
@@ -33,9 +41,12 @@ export interface RetailerConfig {
   prefer_jsonld_image: boolean | null;
   /** When true, the next scrape will regenerate retailer selectors (issue #265) */
   re_auto_map?: boolean;
+  /** False: the scraper created this retailer and no admin has saved it (issue #306). */
+  admin_managed?: boolean;
   user_agent: string | null;
   referrer: string | null;
   custom_selectors: any;
+  variant_config?: RetailerVariantConfig | null;
   description: string | null;
   skip_denoising?: boolean;
   ai_selectors?: { price?: string[]; image?: string[] } | null;

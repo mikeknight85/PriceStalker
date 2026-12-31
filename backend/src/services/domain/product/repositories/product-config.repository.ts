@@ -38,8 +38,8 @@ export const productConfigRepository = {
   },
 
   /** Records why a product is unavailable, without touching failure counters. */
-  setUnavailableReason: async (id: number, reason: string | null): Promise<void> => {
-    await pool.query('UPDATE products SET unavailable_reason = $2 WHERE id = $1', [id, reason]);
+  setUnavailableReason: async (id: number, reason: string | null, executor?: Executor): Promise<void> => {
+    await asExecutor(executor).query('UPDATE products SET unavailable_reason = $2 WHERE id = $1', [id, reason]);
   },
 
   /**
@@ -89,6 +89,21 @@ export const productConfigRepository = {
         [stockStatus, id]
       );
     }
+  },
+
+  /** Leaves out what is undefined: when a pass ran, and whose status is stored, change separately. */
+  setBrowserStock: async (
+    id: number,
+    state: { checkedAt?: Date; fromBrowser?: boolean },
+    executor?: Executor
+  ): Promise<void> => {
+    await asExecutor(executor).query(
+      `UPDATE products SET
+         browser_stock_checked_at = COALESCE($2::timestamptz, browser_stock_checked_at),
+         stock_from_browser = COALESCE($3::boolean, stock_from_browser)
+       WHERE id = $1`,
+      [id, state.checkedAt ?? null, state.fromBrowser ?? null]
+    );
   },
 
   updateExtractionMethod: async (id: number, method: string, executor?: Executor): Promise<void> => {
