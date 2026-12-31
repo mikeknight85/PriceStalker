@@ -3,7 +3,7 @@ import { Pool, type PoolClient } from 'pg';
 import { acquireSchemaLock, releaseSchemaLock } from './helpers/schema-lock';
 
 /**
- * Migration 034 round-trip test against a real Postgres instance (issue #261).
+ * Migration 042 round-trip test against a real Postgres instance (issue #261).
  *
  * Verifies:
  * - `up` adds `is_marketplace` and `is_online_only` columns with DEFAULT false
@@ -14,7 +14,7 @@ import { acquireSchemaLock, releaseSchemaLock } from './helpers/schema-lock';
  */
 const connectionString = process.env.TEST_DATABASE_URL;
 
-describe.skipIf(!connectionString)('migration 034 fulfillment disambiguation and badges round trip', () => {
+describe.skipIf(!connectionString)('migration 042 fulfillment disambiguation and badges round trip', () => {
   let pool: Pool;
   let lock: PoolClient | undefined;
   let up: (ctx: { context: unknown }) => Promise<void>;
@@ -26,7 +26,7 @@ describe.skipIf(!connectionString)('migration 034 fulfillment disambiguation and
   beforeAll(async () => {
     pool = new Pool({ connectionString });
     lock = await acquireSchemaLock(pool);
-    ({ up, down } = (await import('../../src/migrations/038_fulfillment_disambiguation_and_badges')) as any);
+    ({ up, down } = (await import('../../src/migrations/042_fulfillment_disambiguation_and_badges')) as any);
     ({ CANONICAL_SELECTOR_ARRAYS } = (await import('../../src/utils/system/cache/SettingsCache')) as any);
   });
 

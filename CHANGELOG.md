@@ -261,7 +261,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Admin -> Extraction Rules -> Status phrases, plus `'Online Only'` and
   `'Marketplace'` badges on product cards, item store cards, and product detail
   pages when marketplace seller or online-only fulfillment signals are detected
-  (#261). Adds migration 034.
+  (#261). Adds migration 042.
 
 - Browser-impersonating HTTP transport (`impit`) as an automatic middle tier in Phase 1 acquisition between standard Axios and the remote Chromium browser scraper (#363). Standard HTTP requests that hit a TLS/HTTP2 fingerprint block or HTTP 403/406/429 automatically retry via `impit` (and `impit` + HTTP proxy if configured) before escalating to Chromium, persisting `use_impersonated_http` on `retailer_configs` (migration 039) and exposing a 3-tier **Scrape Engine** selector (`Standard HTTP (Auto)`, `Impersonated HTTP (Impit)`, `Browser Scraper (Chromium)`) in Admin -> Retailers and Debug Workstation. A retailer that later starts refusing `impit` falls back to standard HTTP on each scrape. For a retailer without a config, an `impit` page with no structured price still goes on to the browser scraper, so shops that need JavaScript are not mistaken for a success.
 - Scraper-wide headful Chromium under Xvfb, controlled via `BROWSER_HEADLESS` (`SCRAPER_BROWSER_HEADLESS` in Compose/Swarm; defaults to `true`, set to `false` to run genuine headful Chromium against an internal `Xvfb` virtual display to bypass headless-detecting bot walls) (#313).

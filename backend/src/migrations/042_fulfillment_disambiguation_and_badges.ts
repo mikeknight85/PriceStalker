@@ -2,7 +2,7 @@ import { MigrationContext } from '../config/migrate';
 import { CANONICAL_SELECTOR_ARRAYS } from '../utils/system/cache/SettingsCache';
 
 /**
- * Migration 034: Fulfillment-channel disambiguation & badges (issue #261).
+ * Migration 042: Fulfillment-channel disambiguation & badges (issue #261).
  *
  * 1. Adds `is_marketplace` and `is_online_only` boolean flags to `products`
  *    so the UI can surface 'Marketplace' and 'Online Only' badges.
