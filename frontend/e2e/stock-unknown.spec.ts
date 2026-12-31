@@ -155,14 +155,21 @@ test.describe('on a phone', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
   test('opens by touch and does not widen the page', async ({ page }) => {
+    // Compared with the page before opening rather than with zero: the header
+    // alone can overflow a phone by a few pixels, depending on the fonts.
+    const pageWidth = () => page.evaluate(() => document.documentElement.scrollWidth);
+
     for (const view of ['all', 'items']) {
       await open(page, `/products?view=${view}`);
+      await expect(badge(page, 1)).toBeVisible();
+      const before = await pageWidth();
+
       await badge(page, 1).tap();
-      await expect(page.getByText(NOT_FOUND)).toBeVisible();
-      const overflow = await page.evaluate(
-        () => document.documentElement.scrollWidth - document.documentElement.clientWidth
-      );
-      expect(overflow).toBeLessThanOrEqual(0);
+      const explanation = page.getByText(NOT_FOUND);
+      await expect(explanation).toBeVisible();
+      expect(await pageWidth()).toBe(before);
+      const box = await explanation.boundingBox();
+      expect(box!.x + box!.width).toBeLessThanOrEqual(390);
     }
   });
 });
