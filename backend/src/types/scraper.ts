@@ -48,10 +48,31 @@ export type ScrapeFailureReason =
   | 'site_maintenance'
   | 'auto_map_rejected'
   | 'browser_scraper_failed'
+  | 'browser_scraper_disabled'
   | 'no_variants_found'
   | 'variant_not_found'
   | 'variant_choice_needed'
   | 'no_price_found';
+
+/**
+ * What came of asking the browser for a page that HTTP returned without a price
+ * and that looks like it needs JavaScript (issue #306). Only set while adding.
+ */
+export type BrowserRenderOutcome =
+  /** It showed the price. */
+  | 'found'
+  /** Not asked, because the master switch is off, there is no URL, ... */
+  | 'switched_off'
+  | 'no_url'
+  /** ... an admin stopped retailers from being updated automatically, ... */
+  | 'updates_disabled'
+  /** ... or the retailer is set up already, and the flag is for all its products. */
+  | 'configured_retailer'
+  /** Asked, without success. */
+  | 'failed'
+  | 'blocked'
+  | 'no_price'
+  | 'other_page';
 
 export type ReviewReason = 'no_consensus' | 'ai_correction' | 'oos_guardrail' | 'manual_rescan' | 'first_scan' | 'missing_currency' | 'multiple_options';
 
@@ -74,6 +95,7 @@ export interface ScrapedProductWithVoting extends ScrapedProduct {
     use_proxy_http?: boolean;
     use_proxy_browser?: boolean;
   };
+  browserRender?: BrowserRenderOutcome;
   /** Set only when the scrape produced no usable price. */
   failureReason?: ScrapeFailureReason;
   /** Free-text detail for the reason, e.g. which challenge was detected. */
@@ -107,3 +129,59 @@ export interface ScrapedProductWithVoting extends ScrapedProduct {
 }
 
 export type ExtractionMethod = 'json-ld' | 'schema-microdata' | 'site-specific' | 'generic-css' | 'custom-css' | 'custom-regex' | 'ai' | 'generic' | 'deal-price' | 'member-price' | 'pre-order-price' | 'original-price' | 'variant' | 'price-source';
+
+export type SelectorDiagnosticCategory =
+  | 'price'
+  | 'deal-price'
+  | 'member-price'
+  | 'original-price'
+  | 'pre-order-price'
+  | 'name'
+  | 'retailer'
+  | 'image'
+  | 'stock'
+  | 'exclusion';
+
+export type SelectorDiagnosticStatus =
+  | 'winner'
+  | 'matched'
+  | 'parse_failed'
+  | 'pruned'
+  | 'no_match'
+  | 'invalid';
+
+export type SelectorTier = 'retailer' | 'default' | 'override' | 'json-ld';
+
+export interface SelectorHealthStats {
+  match_count: number;
+  consecutive_failures: number;
+  last_matched_at: string | null;
+}
+
+export interface SelectorDiagnosticEntry {
+  category: SelectorDiagnosticCategory;
+  selector: string;
+  tier: SelectorTier;
+  status: SelectorDiagnosticStatus;
+  rawMatchCount: number;
+  denoisedMatchCount: number;
+  sampleValues: string[];
+  parsedValues?: string[];
+  reason?: string;
+  health?: SelectorHealthStats;
+}
+
+export interface SingleSelectorEvalResult {
+  selector: string;
+  engine: string;
+  method: string;
+  rawMatchCount: number;
+  denoisedMatchCount: number;
+  prunedReason?: string;
+  error: string | null;
+  matches: Array<{
+    value: string | null;
+    status?: string | null;
+    parsedPrice?: { price: number; currency: string } | null;
+  }>;
+}

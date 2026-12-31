@@ -108,6 +108,7 @@ Houses the extraction selectors and custom routing rules. **Strictly no retailer
  - `use_impersonated_http`: Uses the browser-impersonating HTTP transport (`impit`) directly, skipping standard Axios (auto-learned when `impit` bypasses a TLS/HTTP2 block; migration 039).
  - `browser_stock_mode`: Whether the browser scraper supplies a stock status HTTP does not show. `learned` was set by the system, `on` and `off` by an admin, `NULL` is off but may be learned. `browser_stock_misses` counts the passes in a row that found none (migration 043).
  - `price_source`: Id of the optional price API asked on every check (`asin`), `NULL` for none (migration 040). Its key is in `system_settings`, see [Price Sources](../admin/price_sources.md).
+ - `admin_managed`: An admin has saved this retailer. Rows that existed before migration 044 count as such, because who edited them was not recorded. A row without it and without products was left by a failed add, and adding a product ignores it (issue #306).
  - `currency_hint`: Default fallback currency for parser.
  - **JSONB Arrays**: Standardized selectors for `name_selectors`, `retailer_name_selectors`, `price_selectors`, `deal_price_selectors`, `member_price_selectors`, `pre_order_price_selectors`, `original_price_selectors`, `image_selectors`, `stock_selectors`, `exclusion_selectors`.
  - `in_stock_phrases`, `out_of_stock_phrases`, `pre_order_phrases`, `member_only_phrases`: Evaluated availability phrases.
@@ -140,6 +141,7 @@ Global instance configuration managed via Admin.
 * **Key Fields**:
  - `key` (primary key, e.g. `ai_provider`, `remote_scraper_url`, `generic_*` selectors and `generic_challenge_phrases`).
  - `value`: Stored setting or JSON string.
+ - `browser_scraper_enabled`: Master switch for the browser scraper. Only `false` is off (issue #306, migration 044). Code asks `settingsCache.getRemoteScraperUrl()`, which returns nothing while it is off, never the URL key itself.
  - `generic_challenge_phrases`: JSON array of fallback string patterns used to identify anti-bot walls / challenges (issue #234, migration 021).
  - `default_refresh_interval`: Seconds between checks for newly added products,
    for every account that has not set its own (issue #239). Seeded with 43200 by
@@ -214,4 +216,5 @@ docker exec $(docker ps -q -f name=pricestalker_postgres) \
  pg_dump -U postgres --no-owner --no-privileges priceghost | gzip > backup.sql.gz
 ```
 
-See `deploy/swarm-stack.yml` for the production stack.
+This assumes the stack name `pricestalker`. See the
+[Docker Swarm guide](../admin/swarm.md) for the deploy steps.

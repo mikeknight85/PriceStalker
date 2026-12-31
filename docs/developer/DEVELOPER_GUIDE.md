@@ -33,7 +33,7 @@ PriceStalker V2 utilizes a monorepo workspace managed with pnpm, separating comp
 │                           #   to be configured in Admin > System.
 ├── mcp/                    # Model Context Protocol (MCP) server & operator CLI (@pricestalker/mcp)
 │                           #   over stdio for Claude Desktop, Cursor, and AI assistant tools.
-├── deploy/                 # Docker Swarm configuration stack templates
+├── deploy/                 # Docker Swarm stack and its .env.example (see docs/admin/swarm.md)
 ├── Makefile                # Unified project runner commands (make dev, make up, make verify)
 ├── .env.example            # Baseline environment configurations
 └── docker-compose.yaml     # Multi-container local orchestration
@@ -198,7 +198,9 @@ To run these integration scripts, you must configure target variables in your te
 
 ## 5. Live Scraper Debugging & Tracing
 
-You can trigger live scraper trace runs without committing database changes using the debug endpoint.
+The [Scrape Inspector](../admin/scrape_inspector.md) at `/admin/debug` shows what was read from a page and why each selector matched or failed. The code is in `frontend/src/features/debug/`, `backend/src/routes/admin/debug-inspect.ts` and `backend/src/services/scraper/diagnostics/`.
+
+Scripts and the MCP tools can use the debug endpoint.
 
 * **Endpoint**: `POST /api/admin/debug/extract`
 * **Payload**:

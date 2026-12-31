@@ -3,6 +3,7 @@ import { AuthRequest } from '../../middleware/auth';
 import { systemService } from '../../services/domain/system';
 import { logger } from '../../utils/system/logger';
 import { asyncHandler } from '../../utils/system/route-helpers';
+import { testBrowserScraper } from '../../services/domain/system/browser-scraper-probe';
 
 const router = Router();
 
@@ -52,6 +53,15 @@ router.post('/', asyncHandler(async (req: AuthRequest, res: Response) => {
         res.status(500).json({ success: false, error: error.message });
       }
       break;
+    case 'test-browser-scraper': {
+      const scraperUrl = req.body.params?.url;
+      if (typeof scraperUrl !== 'string' || !scraperUrl.trim()) {
+        res.status(400).json({ success: false, error: 'Browser Scraper URL is required' });
+        return;
+      }
+      res.json(await testBrowserScraper(scraperUrl));
+      break;
+    }
     default:
       res.status(400).json({ success: false, message: 'Unknown command' });
       break;

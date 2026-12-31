@@ -10,6 +10,8 @@ function getStandardCandidates(candidates: PriceCandidate[]): PriceCandidate[] {
     c =>
       c.method !== 'member-price' &&
       c.method !== 'original-price' &&
+      // A price API (issue #352) says nothing about the options of the page.
+      c.method !== 'price-source' &&
       Number.isFinite(c.price) &&
       c.price > 0
   );

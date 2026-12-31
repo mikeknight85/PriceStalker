@@ -105,7 +105,7 @@ export class TelemetryService {
         settings.gemini_api_key ||
         settings.openrouter_api_key
       ),
-      remote_scraper_enabled: Boolean(settings.remote_scraper_url?.trim()),
+      remote_scraper_enabled: Boolean(settings.remote_scraper_url?.trim()) && settings.browser_scraper_enabled !== 'false',
       searxng_enabled: settings.searxng_enabled === 'true',
       sso_enabled: process.env.ENABLE_SSO === 'true',
     };

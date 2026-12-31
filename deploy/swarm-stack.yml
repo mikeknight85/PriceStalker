@@ -1,27 +1,32 @@
-# PriceStalker — Docker Swarm production stack (mikeknight85's deployment)
+# PriceStalker — Docker Swarm production stack
 #
-# This is the actual stack running at https://pricestalker.ikessler.ch.
-# Reconstructed 2026-04-27 from `docker service inspect` because the
-# original deploy YAML was never persisted on disk.
+# This file holds no server-specific values. They come from environment
+# variables, which deploy/.env.example lists and explains. Keep yours in
+# deploy/.env (ignored by git) or in Portainer's stack environment variables.
 #
-# Apply / re-apply with:
-#   docker stack deploy -c deploy/swarm-stack.yml --with-registry-auth pricestalker
+# `docker stack deploy` does NOT read .env files, so export the values first.
+# From the repository root:
 #
-# Prerequisites that already exist on the swarm and are NOT created by this file:
-#   - Docker secrets:  pg_pricestalker_pass, pg_pricestalker_jwt
-#       Created with:  echo "<value>" | docker secret create <name> -
-#   - External network:  traefik-public  (overlay, attachable, used by Traefik)
-#   - Authentik OIDC application configured at https://auth.ikessler.ch with
-#     redirect URI https://pricestalker.ikessler.ch/api/auth/oidc/callback
+#   cp deploy/.env.example deploy/.env      # once, then edit it
+#   (
+#     set -a && . ./deploy/.env && set +a &&
+#     docker stack deploy -c deploy/swarm-stack.yml --with-registry-auth pricestalker
+#   )
+#
+# A missing required value stops the deploy with the variable's name. Full
+# steps, including Portainer: docs/admin/swarm.md
+#
+# Must already exist on the swarm; this file does not create them:
+#   - two Docker secrets, for the database password and the JWT signing key
+#   - the overlay network Traefik uses to reach the services it publishes
 #
 # Non-secret config — admin tunes these in PriceStalker UI (Admin →
 # Authentication), persisted in the auth_config table:
 #   - OIDC issuer URL, client ID, client secret
 #   - Sign-in policy, JIT toggle, "require verified email" toggle
 #
-# DB name is `priceghost` (not `pricestalker`) because the stack was originally
-# the upstream PriceGhost stack that Mike renamed in Portainer; the underlying
-# database name was preserved during that migration. Don't change it without
+# DB name is `priceghost` (not `pricestalker`) because the project started as
+# PriceGhost and existing databases kept that name. Don't change it without
 # also renaming the DB itself (or the COMMAND wrapper below would break).
 #
 # ---------------------------------------------------------------------------
@@ -53,22 +58,24 @@ services:
     image: postgres:16-alpine
     environment:
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD_FILE: /run/secrets/pg_pricestalker_pass
+      POSTGRES_PASSWORD_FILE: "/run/secrets/${POSTGRES_PASSWORD_SECRET:?set it in deploy/.env, see deploy/.env.example}"
       POSTGRES_DB: priceghost
       TZ: ${TZ:-UTC}
+    # `target` is the file name under /run/secrets.
     secrets:
-      - pg_pricestalker_pass
+      - source: postgres_password
+        target: "${POSTGRES_PASSWORD_SECRET:?set it in deploy/.env, see deploy/.env.example}"
     volumes:
       - postgres:/var/lib/postgresql/data
     networks:
       - pricestalker-internal
     deploy:
-      # The data volume is node-local and lives on the macmini. Without this
-      # pin a redeploy can reschedule the task to another node, where it
-      # silently starts a fresh empty database on a new volume.
+      # The data volume is node-local, so the task must stay on the node that
+      # holds it. Without this pin a redeploy can reschedule it to another
+      # node, where it silently starts a fresh empty database on a new volume.
       placement:
         constraints:
-          - node.hostname == macmini
+          - "node.hostname == ${POSTGRES_NODE:?set it in deploy/.env, see deploy/.env.example}"
       restart_policy:
         condition: on-failure
 
@@ -77,27 +84,30 @@ services:
     environment:
       NODE_ENV: production
       PORT: "3001"
-      # SSO config (added 2026-04-27 when prod migrated from Traefik forward-auth
-      # to in-app OIDC). ENABLE_SSO must be a string, not bool, for compose.
-      ENABLE_SSO: "true"
-      PUBLIC_URL: "https://pricestalker.ikessler.ch"
+      # Master switch for SSO, required so an update cannot turn sign-in off
+      # unnoticed. ENABLE_SSO must be a string, not bool, for compose.
+      ENABLE_SSO: "${ENABLE_SSO:?set it in deploy/.env, see deploy/.env.example}"
+      PUBLIC_URL: "https://${PRICESTALKER_DOMAIN:?set it in deploy/.env, see deploy/.env.example}"
       # Container timezone, matching docker-compose.yaml. Without it the backend
       # formats every log line in UTC: the formatter caches against
       # process.env.TZ (issue #311), so an unset TZ is not "use the host's" --
       # it is "use UTC". A setting that exists only in docker-compose.yaml is a
       # setting production does not have (issue #312).
       TZ: ${TZ:-UTC}
+    # `target` is the file name under /run/secrets.
     secrets:
-      - pg_pricestalker_pass
-      - pg_pricestalker_jwt
+      - source: postgres_password
+        target: "${POSTGRES_PASSWORD_SECRET:?set it in deploy/.env, see deploy/.env.example}"
+      - source: jwt_secret
+        target: "${JWT_SECRET_NAME:?set it in deploy/.env, see deploy/.env.example}"
     # $$ escapes Compose interpolation so the shell does the command substitution
     # at container start, reading the secret files at runtime.
     command:
       - /bin/sh
       - -c
       - |
-        export DATABASE_URL="postgresql://postgres:$$(cat /run/secrets/pg_pricestalker_pass)@postgres:5432/priceghost"
-        export JWT_SECRET="$$(cat /run/secrets/pg_pricestalker_jwt)"
+        export DATABASE_URL="postgresql://postgres:$$(cat /run/secrets/${POSTGRES_PASSWORD_SECRET:?set it in deploy/.env, see deploy/.env.example})@postgres:5432/priceghost"
+        export JWT_SECRET="$$(cat /run/secrets/${JWT_SECRET_NAME:?set it in deploy/.env, see deploy/.env.example})"
         exec docker-entrypoint.sh node dist/index.js
     networks:
       - pricestalker-internal
@@ -113,21 +123,20 @@ services:
       TZ: ${TZ:-UTC}
     networks:
       - pricestalker-internal
-      - traefik-public
+      - traefik
     depends_on:
       - backend
     deploy:
       restart_policy:
         condition: on-failure
       labels:
-        # Traefik routing — no `middlewares` label here. The Authentik
-        # forward-auth middleware was removed 2026-04-27 in favour of
-        # PriceStalker's in-app OIDC. Don't re-add it.
+        # Traefik routing — no forward-auth `middlewares` label here on purpose:
+        # PriceStalker signs users in itself, optionally through OIDC.
         traefik.enable: "true"
-        traefik.docker.network: "traefik-public"
-        traefik.http.routers.pricestalker.entrypoints: "websecure"
-        traefik.http.routers.pricestalker.rule: "Host(`pricestalker.ikessler.ch`)"
-        traefik.http.routers.pricestalker.tls.certresolver: "letsencrypt"
+        traefik.docker.network: "${TRAEFIK_NETWORK:?set it in deploy/.env, see deploy/.env.example}"
+        traefik.http.routers.pricestalker.entrypoints: "${TRAEFIK_ENTRYPOINT:?set it in deploy/.env, see deploy/.env.example}"
+        traefik.http.routers.pricestalker.rule: "Host(`${PRICESTALKER_DOMAIN:?set it in deploy/.env, see deploy/.env.example}`)"
+        traefik.http.routers.pricestalker.tls.certresolver: "${TRAEFIK_CERTRESOLVER:?set it in deploy/.env, see deploy/.env.example}"
         traefik.http.services.pricestalker.loadbalancer.server.port: "80"
 
   # Optional stealth scraper, used only by retailers configured with
@@ -184,18 +193,22 @@ services:
         condition: on-failure
 
 secrets:
-  pg_pricestalker_pass:
+  postgres_password:
     external: true
-  pg_pricestalker_jwt:
+    name: "${POSTGRES_PASSWORD_SECRET:?set it in deploy/.env, see deploy/.env.example}"
+  jwt_secret:
     external: true
+    name: "${JWT_SECRET_NAME:?set it in deploy/.env, see deploy/.env.example}"
 
 volumes:
   # Stack name `pricestalker` + this volume name `postgres` produces the
-  # live volume name `pricestalker_postgres` (the one with the production data).
+  # volume name `pricestalker_postgres`. Another stack name means another, empty
+  # volume.
   postgres:
 
 networks:
   pricestalker-internal:
     driver: overlay
-  traefik-public:
+  traefik:
     external: true
+    name: "${TRAEFIK_NETWORK:?set it in deploy/.env, see deploy/.env.example}"

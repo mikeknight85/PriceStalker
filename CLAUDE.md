@@ -75,7 +75,7 @@ automatically at startup by `backend/src/app/migrateOnBoot.ts`. There is no
 manual "run the migrations" step in production.
 
 - Number the next migration in sequence. Give it `up` and `down`. `main` ends at
-  `043`, so the next free number is `044`. `036` is a gap. Check the directory
+  `044`, so the next free number is `045`. `036` is a gap. Check the directory
   and the open PRs, which may already claim a number.
 - **Make it idempotent.** It may run against a fresh database, a database
   restored from `init.sql`, or one already partly migrated. Use
@@ -209,7 +209,12 @@ the user's query to the configured SearXNG instance and lists the results; no
 result page or image is fetched until the user submits one. The scraper does not
 follow links to discover products. It reads price, currency, stock, name, image
 and related offer details. When AI features are enabled, a pruned copy of the
-page may be sent to the configured AI provider.
+page may be sent to the configured AI provider. When an admin has chosen a price
+source for a retailer and saved its key, each check also sends the product's ID
+at that shop (for Amazon the ASIN and the store) to that service
+([price_sources.md](docs/admin/price_sources.md)). Tests and inspections pass
+`mode: 'stored'` or `'off'` to `scrapeProductWithVoting`, because the default
+spends credits.
 
 **How often.** Each listing has its own interval: 12 hours by default, 1 to 24
 hours in the UI. Stored defaults are held to at least 1 hour, but an explicit
@@ -233,6 +238,13 @@ get past bot detection, not only to render JavaScript:
 - **Stock only.** Where HTTP shows a price but no stock, one extra browser run may
   read the stock and nothing else (`browser_stock_mode`), at most every 6 hours
   per listing unless the user refreshes.
+- **JavaScript pages.** When a product is added from a retailer without a
+  configuration, and HTTP returns a page with no price that looks
+  client-rendered, the browser opens it once. It saves `use_browser_scraper`
+  only if it found a price on that product's page.
+- **Master switch.** `browser_scraper_enabled` turns all browser use off. Get the
+  scraper's address from `settingsCache.getRemoteScraperUrl()`, which respects
+  it, never from the `remote_scraper_url` key.
 - **Challenge pages.** They are detected and can trigger the escalation above. The
   browser waits for a challenge to clear by itself, with more synthetic input
   between waits; may visit the retailer's home page first to obtain session
@@ -410,6 +422,13 @@ Images build in GitHub Actions and publish to GHCR. `main` publishes the `:beta`
 tag, which production tracks. Production runs on Docker Swarm; the schema
 migrates one-way on deploy, so **a database backup precedes any production
 deploy**. See `deploy/swarm-stack.yml` and `CHANGELOG.md`.
+
+`deploy/swarm-stack.yml` holds no values of a real server. Anything specific to
+one installation (domain, node, network, secret name, Traefik setting) is a
+`${NAME:?...}` variable, documented with a neutral example in
+`deploy/.env.example`. Never put a real value in either file, in docs or in
+tests. A new required variable breaks the next deploy until it is set, so name
+it in `CHANGELOG.md`. Steps: [docs/admin/swarm.md](docs/admin/swarm.md).
 
 ## Items and products are different things
 

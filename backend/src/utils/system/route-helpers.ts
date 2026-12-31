@@ -44,7 +44,7 @@ export function asyncHandler(
       }
 
       if (error.statusCode && error.statusCode < 500) {
-        return res.status(error.statusCode).json({ error: error.message });
+        return res.status(error.statusCode).json({ error: error.message, adminLink: error.adminLink });
       }
 
       // Default error handling

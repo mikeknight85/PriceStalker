@@ -31,7 +31,8 @@ const CLIENT_RENDERED = new RegExp(
     '\\bng-version=',
     '\\bdata-reactroot\\b',
     '__(?:NUXT|INITIAL_STATE|PRELOADED_STATE|APOLLO_STATE)__\\s*=',
-    '<(?:div|main)\\b[^>]*\\sid=["\']?(?:root|app)(?=["\'\\s>])[^>]*>\\s*</',
+    '<(?:div|main)\\b[^>]*\\sid=["\']?(?:root|app|application_root)(?=["\'\\s>])[^>]*>\\s*</',
+    '<app-root\\b[^>]*>\\s*</app-root',
   ].join('|'),
   'i'
 );

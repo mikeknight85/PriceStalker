@@ -47,7 +47,7 @@ The stock status always comes from the page. If the page says out of stock, a **
 
 ### When the page could not be read
 
-After a timeout, a connection error or a bot challenge, the source's price is used alone:
+After a timeout, a connection error or a bot challenge, the source's price is used alone. The same goes for a shop that needs the Browser Scraper while that is [switched off](browser_scraper.md) and HTTP finds no price:
 
 - the price is recorded, and marked as coming from the API;
 - **no alert is sent** (price drop, target price, back in stock, price announced);
@@ -72,7 +72,7 @@ Each check of a product makes one API request (`POST /offers`). It costs one cre
 
 At the default interval of 12 hours a product makes about 60 requests a month. The free plan's 200 requests a month cover about three products. For more, use a paid plan or a longer interval on those products.
 
-**Test** in the retailer editor, **Debug** extraction and the MCP tool `debug_extract` only ask for the last known offers (`GET /offers`). That never reads Amazon or spends a credit, but it does count as one API request. **Discover Variants** does not call the source.
+**Test** in the retailer editor, the [Scrape Inspector](scrape_inspector.md) and the MCP tool `debug_extract` only ask for the last known offers (`GET /offers`). According to the service, that never reads Amazon or spends a credit, but it does count as one API request and does send the ASIN. **Plain HTTP only** in the inspector, trying selectors there, and a `/debug/extract` request that brings its own `config` do not ask at all. **Discover Variants** does not call the source.
 
 When the service refuses the key or the quota is used up (HTTP 401, 402, 403 or 429), calls to it pause until the time in its `Retry-After` header, or for one hour without one, and products are read from the page only. The last error and the end of the pause are shown next to the key. Saving a key ends the pause; so does a restart.
 

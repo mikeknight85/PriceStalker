@@ -104,6 +104,14 @@ describe('TelemetryService', () => {
   });
 
   describe('getPayload', () => {
+    it('does not report a browser scraper that is switched off', async () => {
+      vi.mocked(systemSettingsRepository.get).mockResolvedValue('12345678-1234-4234-8234-123456789abc');
+      vi.mocked(systemSettingsRepository.getAll).mockResolvedValue({
+        remote_scraper_url: 'http://localhost:3000', browser_scraper_enabled: 'false',
+      });
+      expect((await service.getPayload()).features.remote_scraper_enabled).toBe(false);
+    });
+
     it('generates privacy-preserving payload with coarse buckets and zero PII', async () => {
       vi.mocked(systemSettingsRepository.get).mockResolvedValue('12345678-1234-4234-8234-123456789abc');
       vi.mocked(systemSettingsRepository.getAll).mockResolvedValue({

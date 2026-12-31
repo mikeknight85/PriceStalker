@@ -8,8 +8,10 @@ import { logger } from '../../utils/system/logger';
 import { asyncHandler } from '../../utils/system/route-helpers';
 import { assertUrlIsSafe } from '../../utils/system/url-safety';
 import { resolveUserAgent } from '../../services/scraper/transport/headers';
+import inspectRoutes from './debug-inspect';
 
 const router = Router();
+router.use(inspectRoutes);
 
 // Publicly check if debug is enabled
 router.get('/status', asyncHandler(async (_req, res) => {
@@ -56,8 +58,11 @@ router.post('/extract', asyncHandler(async (req: AuthRequest, res: Response) => 
   } else {
     // Run the scraper with optional mock config
     // If no config provided, scrapeProductWithVoting will look it up in DB automatically
+    // The caller may only need `mcp:extract`, so a config it sends cannot switch
+    // on a price source the admin did not choose for this retailer (issue #352).
     result = await scrapeProductWithVoting(
-      url, undefined, undefined, undefined, false, true, config, productId, undefined, undefined, { mode: 'stored' }
+      url, undefined, undefined, undefined, false, true, config, productId, undefined, undefined, undefined,
+      { mode: config ? 'off' : 'stored' }
     );
   }
 

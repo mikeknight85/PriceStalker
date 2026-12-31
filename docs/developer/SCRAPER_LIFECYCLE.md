@@ -41,7 +41,7 @@ Phase 6: runVerificationPhase → Optional AI cross-verification of selected pri
 
 **Files:** `backend/src/services/scraper/acquisition/`, `backend/src/services/scraper/transport/`
 
-1. **Configured browser attempt** — If `use_browser_scraper=true`, request the remote browser/scraper service first (routing through `use_proxy_browser` if enabled). A retailer configured this way is **not** served over plain HTTP if the request fails: the browser scraper raising an error is a hard failure for that scrape, because quietly serving HTTP to a retailer flagged as needing a browser is how a challenge page gets mistaken for a product page with no price. The one exception is a missing `Browser Scraper URL` — the service is optional, so a retailer flagged for it on an install that has none falls through to step 2 rather than failing every scrape forever.
+1. **Configured browser attempt** — If `use_browser_scraper=true`, request the remote browser/scraper service first (routing through `use_proxy_browser` if enabled). A retailer configured this way is **not** served over plain HTTP if the request fails: the browser scraper raising an error is a hard failure for that scrape, because quietly serving HTTP to a retailer flagged as needing a browser is how a challenge page gets mistaken for a product page with no price. The one exception is a missing `Browser Scraper URL` — the service is optional, so a retailer flagged for it on an install that has none falls through to step 2 rather than failing every scrape forever. The master switch `browser_scraper_enabled` has the same effect: `getRemoteScraperUrl()` returns nothing while it is off. See [Browser Scraper Switched Off](#browser-scraper-switched-off).
 2. **Primary HTTP fetch (Impit or Axios)** — Run when the retailer is *not* configured for the browser scraper (or is, but no `Browser Scraper URL` is set). If `use_impersonated_http=true` and `impit` is available, fetch directly via `impit` (browser TLS/HTTP2/header-order impersonation); otherwise fetch via standard Axios using configured headers, proxy routing (`use_proxy_http` or global `http_proxy_all`), and the retry policy.
 3. **Challenge detection, Impit escalation & Smart HTTP Proxy retry** — Detect known bot/challenge pages in returned HTML and selected HTTP errors (including `403`/`406`/`429` responses, escalated as `BotChallengeError` on both transports). If standard Axios is challenged, the scraper automatically retries with `impit` (in the same direct/proxy mode); if `impit` succeeds, it learns `use_impersonated_http = true` so subsequent scrapes skip Axios. That flag is never cleared automatically, so when a learned `impit` transport is itself challenged the scraper retries with Axios in the same mode, learning nothing from it. If direct HTTP (including `impit`) is still challenged and an instance proxy is configured, the scraper retries with `impit` + HTTP Proxy (or Axios + HTTP Proxy if `impit` is unavailable) before escalating to browser rendering; if this succeeds, it learns `use_proxy_http = true` (and `use_impersonated_http = true`) and avoids spawning Chromium.
    For a retailer with no configuration, `impit` counts as a success only when its page has a structured price with a value (JSON-LD, microdata or price meta tags), because `impit` runs no JavaScript and may have been served an empty shell. Without one it learns nothing and step 4 runs. Retailers that already have a configuration are not held to this.
@@ -49,7 +49,7 @@ Phase 6: runVerificationPhase → Optional AI cross-verification of selected pri
 5. **Page-unavailable & site-maintenance detection** — HTTP 404/410, error/root redirects, soft-404 titles, no-index pages without product evidence, and known error selectors raise `PageNotAvailableError`. HTTP 200 maintenance/outage splash pages (`detectSiteMaintenance` with product-evidence and size guards), maintenance redirects (`/maintenance`, `/site-maintenance`, `/under-maintenance`, `/downtime`, `/service-unavailable`), and HTTP 502/503/504/520–526 responses (after bot-challenge precedence) surface `site_maintenance` (`SiteMaintenanceError` or `maintenanceReason`) and bypass soft-404/auto-mapping. Every path that yields HTML — Axios, `impit`, and either proxy retry — applies the same order: challenge, then maintenance, then soft-404. A maintenance page never teaches a transport flag.
 6. **Optional price source** — When the retailer has a `price_source` and the instance has its API key (issue #352), `orchestration/price-source.ts` starts the API call before step 1, alongside acquisition. Its answer never clears a detected challenge.
    - **Page read:** the price joins Phase 5 as one `price-source` candidate. Its stock status is ignored.
-   - **Page challenged, or a transport error:** Phases 2–4 learn nothing from it, and Phase 5 runs on that candidate alone, without AI. The result keeps its `unavailableReason`, so the refresh still counts the failure.
+   - **Page challenged, a transport error, or no price over HTTP while the browser this shop needs is switched off:** Phases 2–4 learn nothing from it, and Phase 5 runs on that candidate alone, without AI. The result keeps its `unavailableReason`, so the refresh still counts the failure.
    - **Page gone, or under maintenance:** the API's answer is ignored.
    - **`priceSourceOnly`** is set on the result when the API's price won and the user had not picked it (always when the page was not read). Persistence then records the price with `details.price_source`, and neither the anchor nor the preferred method changes. A refresh compares such a price only with others of its kind, and sends no alert when the page was not read.
 
@@ -60,7 +60,7 @@ Generic acquisition errors are returned to the orchestration error path. They do
 > - **Impersonated HTTP (Impit)** (`use_impersonated_http=true`): Skips Axios and fetches directly with browser TLS/HTTP2/header-order impersonation (`impit`), ideal for SSR sites that only block Node's TLS fingerprint.
 > - **Browser Scraper (Chromium)** (`use_browser_scraper=true`): Renders pages in the remote `scraper` Chromium container for React/Vue SPAs, lazy-loaded prices, or interactive JS challenges.
 >
-> The `Browser Scraper URL` system setting (Admin > System) must point to the running `scraper` container before Browser Scraper takes effect.
+> The `Browser Scraper URL` system setting (Admin > System) must point to the running `scraper` container, and **Enable Browser Scraper** must be on, before Browser Scraper takes effect.
 
 > **URL cleaning:** `cleanUrl()` in `urlHelper.ts` strips UTM/affiliate/tracking parameters before lookup and storage. 
 > **Known quirk:** The hash-stripping logic uses `.includes(k)` against KEEP_LIST, meaning single-char entries like `'v'` match fragments like `#reviews` — documented in `url-helper.test.ts`. upstream audit issue **U-1**.
@@ -266,6 +266,29 @@ If a price was resolved, HTML and a user ID are available, no prior AI status ex
 - Sends the resolved price candidate + denoised HTML to the active AI provider for cross-check.
 - If the AI disagrees → `needsReview = true`, `aiStatus = 'corrected'`.
 - If the AI agrees → `aiStatus = 'verified'`.
+
+---
+
+## Browser Try While Adding
+
+**File:** `backend/src/services/scraper/orchestration/browser-render.ts`
+
+A page built by JavaScript has no price over HTTP and causes no block, so nothing in Phase 1 asks the browser for it (issue #306). While a product is being added (`isAdding`), `renderForPrice()` does so after Phase 2, at most once.
+
+**It runs when** the retailer has no configuration, HTTP returned a page with no price candidate and no out-of-stock or pre-order status, the HTML looks client-rendered (`looksClientRendered`, shared with the stock pass), Phase 1 has not asked the browser already, a `Browser Scraper URL` is set and switched on, and `retailer_updates_disabled` is not `true`. Scheduled checks, re-scans, the Live Tester and the debug extractor never do.
+
+- **Leftover configurations:** a failed add can leave a `retailer_configs` row behind. While adding, a row without products and without `admin_managed` is ignored unless it already uses the browser (`isLeftover`).
+- **The right page:** `isRequestedPage()` compares the canonical or `og:url` address with the one asked for. If the page states no usable address, the product's name must appear in the URL, or the price must come from structured data. Consent screens, home pages and other products are rejected.
+- **What is used:** if a price is found, the browser's page replaces the HTTP page for the rest of the pipeline. Otherwise the HTTP result stays.
+- **What is learned:** `use_browser_scraper`, and only once a final price is settled or the user is asked to choose a variant.
+- **No second call:** the browser pass for stock does not run in an add that has already asked the browser.
+- **Existing configurations** are never changed. `result.browserRender` records the outcome, and `services/domain/product/add/failure-message.ts` turns it into an error for an admin or another user.
+
+---
+
+## Browser Scraper Switched Off
+
+While `browser_scraper_enabled` is `false`, a retailer with `use_browser_scraper` is read over plain HTTP. If HTTP gives a price, it is used. If not, `discardUnreadPage()` sets the result to `unknown` with the reason `browser_scraper_disabled`, whatever HTTP said (a 404, a block, "out of stock"), so the stored price and stock stay. Maintenance and auto-mapping are skipped, and a re-map is refused with `409`, so the retailer learns nothing from pages it cannot be read from.
 
 ---
 

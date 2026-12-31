@@ -24,6 +24,7 @@ export async function runAiAudit(
       productId,
       undefined,
       undefined,
+      undefined,
       { mode: 'off' }
     );
 

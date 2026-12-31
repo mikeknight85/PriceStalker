@@ -299,6 +299,11 @@ test('allows admins into every admin section and exposes guarded debug', async (
 
   await page.goto('/admin/debug');
   await expect(page.getByRole('heading', { name: 'Debug Access Restricted' })).toBeVisible();
+
+  // The address the Scrape Inspector had before it replaced the old debug page.
+  await page.goto('/admin/inspect');
+  await expect(page).toHaveURL(/\/admin\/debug$/);
+  await expect(page.getByRole('heading', { name: 'Debug Access Restricted' })).toBeVisible();
 });
 
 /**

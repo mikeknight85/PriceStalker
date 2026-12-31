@@ -85,6 +85,8 @@ export const asinProvider: PriceSourceProvider = {
     const options = {
       headers: { Authorization: `Bearer ${apiKey}` },
       timeout: TIMEOUT_MS,
+      // `timeout` only covers a silent connection; this ends a slow answer as well.
+      signal: AbortSignal.timeout(TIMEOUT_MS),
       // The host is fixed, so a redirect is never followed with the key on it.
       maxRedirects: 0,
       maxContentLength: MAX_RESPONSE_BYTES,
@@ -95,6 +97,8 @@ export const asinProvider: PriceSourceProvider = {
 
     const body = response.data;
     if (!body || typeof body !== 'object') return null;
+    // An answer about another listing is no answer about this one.
+    if (typeof body.asin === 'string' && body.asin.toUpperCase() !== target.asin) return null;
 
     const price = typeof body.amazon_price === 'number' && Number.isFinite(body.amazon_price) && body.amazon_price > 0
       ? body.amazon_price

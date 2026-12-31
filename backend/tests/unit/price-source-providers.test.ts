@@ -68,7 +68,7 @@ describe('Asin provider', () => {
     expect(axios.post).toHaveBeenCalledWith(
       'https://www.asin.dev/api/v1/offers',
       { asin: 'B09DFCB66S', marketplace: 'com' },
-      { headers: { Authorization: 'Bearer test-key' }, timeout: 20_000, maxRedirects: 0, maxContentLength: 1024 * 1024 }
+      { headers: { Authorization: 'Bearer test-key' }, timeout: 20_000, signal: expect.any(AbortSignal), maxRedirects: 0, maxContentLength: 1024 * 1024 }
     );
     // Not the cheaper marketplace or used offer.
     expect(quote).toMatchObject({ price: 79.99, currency: 'USD', stockStatus: 'in_stock', observedAt: '2026-11-03T08:00:12.441Z' });
@@ -89,6 +89,13 @@ describe('Asin provider', () => {
 
     const quote = await asinProvider.fetchQuote({ url: 'https://www.amazon.de/dp/B0B92YY65J', ...request });
     expect(quote).toMatchObject({ price: null, currency: 'EUR', stockStatus: 'unknown' });
+  });
+
+  it('ignores an answer about another ASIN', async () => {
+    vi.mocked(axios.post).mockResolvedValue({
+      status: 200, data: { asin: 'B000000000', currency: 'USD', fetched_at: '2026-12-10T08:00:00Z', amazon_price: 5 },
+    });
+    expect(await asinProvider.fetchQuote({ url: 'https://www.amazon.com/dp/B0B92YY65J', ...request })).toBeNull();
   });
 
   it('only reads the last known offers when asked to spend nothing', async () => {

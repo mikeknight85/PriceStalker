@@ -1,2 +1,2 @@
-import { Debug } from '../features/debug';
-export default Debug;
+import { ScrapeInspector } from '../features/debug';
+export default ScrapeInspector;

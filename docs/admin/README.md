@@ -18,6 +18,9 @@ This portal contains detailed guides for administrators managing retailers, cust
 * **[3. Selectors & Retailer Configuration Guide](selectors.md)**
   How to configure per-domain extraction rules, page acquisition, CSS/XPath/Regex selectors, stock phrases, and eviction mechanics.
 
+* **[Scrape Inspector](scrape_inspector.md)**
+  Seeing what was read from a product page, why a selector failed, and trying a fix before saving it.
+
 * **[4. Security & API Tokens](tokens.md)**
   Instructions on generating, viewing, and revoking machine access tokens.
 
@@ -30,9 +33,6 @@ This portal contains detailed guides for administrators managing retailers, cust
 * **[7. System Event Logging](../developer/LOGGING.md)**
   Multi-target logging, level hierarchies, and querying persistent logs in the Admin viewer.
 
-* **[9. Optional Price Sources](price_sources.md)**
-  Per-retailer price APIs (Asin for Amazon): opt-in setup, what is shared, how the answer enters the price vote, and cost.
-
 * **[Admin API Endpoints Reference](admin_api.md)**
   A complete list and reference of the secure HTTP API endpoints used to manage PriceStalker.
 
@@ -44,6 +44,12 @@ This portal contains detailed guides for administrators managing retailers, cust
 
 * **[9. Browser Scraper Guide](browser_scraper.md)**
   Deploying, sizing, and tuning the optional Patchright/Xvfb remote browser scraper for JS-heavy and bot-protected sites.
+
+* **[10. Docker Swarm Deployment](swarm.md)**
+  Settings, deploy steps and Portainer setup for `deploy/swarm-stack.yml`.
+
+* **[11. Optional Price Sources](price_sources.md)**
+  Per-retailer price APIs (Asin for Amazon): opt-in setup, what is shared, how the answer enters the price vote, and cost.
 
 
 

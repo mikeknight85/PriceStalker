@@ -140,6 +140,7 @@ pass an explicit list to narrow the token. An unknown scope is rejected with
 | `POST` | `/api/admin/retailers` | Add or update a retailer configuration |
 | `DELETE` | `/api/admin/retailers/:id` | Remove a retailer configuration |
 | `GET` | `/api/admin/retailers/domain/:domain` | Fetch config for a specific domain |
+| `POST` | `/api/admin/retailers/selectors` | Change single selector lists, only if they are still what the caller last saw |
 | `POST` | `/api/admin/retailers/test` | Test a retailer configuration live |
 | `GET` | `/api/admin/price-sources` | List the optional price sources with `has_api_key` (never the key), the data notice and the last failed call |
 | `PUT` | `/api/admin/price-sources/:id` | Set (`api_key` string) or remove (`null` / `""`) a price source API key |
@@ -187,6 +188,22 @@ pass an explicit list to narrow the token. An unknown scope is rejected with
 * **`config`**: Override scraper configs (e.g. `use_browser_scraper`, `use_impersonated_http`, `use_proxy`).
 * **`use_ai`**: Set to `true` to allow AI extraction fallback on failure.
 * **`returnHtml`**: Set to `true` to return the raw HTML string inside the response payload.
+</details>
+
+<details><summary><b>Scrape Inspector API</b></summary>
+
+Used by the [Scrape Inspector](scrape_inspector.md). An API token needs `admin:write`.
+
+| Method | Endpoint | Description |
+|----------|--------|-------------|
+| `POST` | `/api/admin/debug/inspect` | Fetch and read a page, and audit every selector that ran on it |
+| `POST` | `/api/admin/debug/evaluate` | Try a selector or a draft on the page `/inspect` fetched, without fetching again |
+| `POST` | `/api/admin/retailers/selectors` | Save the changed selector lists |
+
+* **`/inspect`** takes `url`, and optionally `productId`, `variant_id`, `variant_options`, `variant_label` and `fetch`. `fetch` replaces how the page is fetched: `engine` (`standard`, `impersonated`, `browser` or `plain`), `use_proxy_http`, `use_proxy_browser` and `user_agent`.
+* **`/evaluate`** takes the `debugSessionId` of the inspection, and a `config` with selector lists. With `selector` and `category` it tests that one selector. A page is kept in memory for 30 minutes after it was fetched.
+* **`/retailers/selectors`** takes `domain` and `changes`, for example `{"price_selectors": {"from": [".old"], "to": [".new"]}}`. If a list is no longer what `from` says, or the retailer is switched off, the answer is `409` and nothing is saved.
+
 </details>
 
 ---

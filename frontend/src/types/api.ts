@@ -373,6 +373,121 @@ export interface RetailerConfig {
   forceNameRemoval?: boolean;
   skip_denoising?: boolean;
   ai_selectors?: { price?: string[]; image?: string[] } | null;
+  selector_metadata?: { selectors?: Record<string, SelectorHealthStats> } | null;
+}
+
+export type SelectorDiagnosticCategory =
+  | 'price'
+  | 'deal-price'
+  | 'member-price'
+  | 'original-price'
+  | 'pre-order-price'
+  | 'name'
+  | 'retailer'
+  | 'image'
+  | 'stock'
+  | 'exclusion';
+
+export type SelectorDiagnosticStatus =
+  | 'winner'
+  | 'matched'
+  | 'parse_failed'
+  | 'pruned'
+  | 'no_match'
+  | 'invalid';
+
+export type SelectorTier = 'retailer' | 'default' | 'override' | 'json-ld';
+
+export interface SelectorHealthStats {
+  match_count: number;
+  consecutive_failures: number;
+  last_matched_at: string | null;
+}
+
+export interface SelectorDiagnosticEntry {
+  category: SelectorDiagnosticCategory;
+  selector: string;
+  tier: SelectorTier;
+  status: SelectorDiagnosticStatus;
+  rawMatchCount: number;
+  denoisedMatchCount: number;
+  sampleValues: string[];
+  parsedValues?: string[];
+  reason?: string;
+  health?: SelectorHealthStats;
+}
+
+export interface SingleSelectorEvalResult {
+  selector: string;
+  engine: string;
+  method: string;
+  rawMatchCount: number;
+  denoisedMatchCount: number;
+  prunedReason?: string;
+  error: string | null;
+  matches: Array<{
+    value: string | null;
+    status?: string | null;
+    parsedPrice?: { price: number; currency: string } | null;
+  }>;
+}
+
+export interface ExtractionCandidate {
+  value?: string | number | null;
+  method: string;
+  selector?: string;
+  context?: string;
+  confidence: number;
+}
+
+/** How the Scrape Inspector fetches one page, instead of the way the retailer is configured. */
+export interface InspectFetchOverride {
+  /** `plain` is one HTTP request without any fallback. */
+  engine: 'standard' | 'impersonated' | 'browser' | 'plain';
+  use_proxy_http: boolean;
+  use_proxy_browser: boolean;
+  user_agent?: string | null;
+}
+
+export interface InspectResponse {
+  name: string | null;
+  retailerName?: string | null;
+  price: { price: number; currency: string } | null;
+  memberPrice?: { price: number; currency: string } | null;
+  originalPrice?: { price: number; currency: string } | null;
+  imageUrl: string | null;
+  url: string;
+  stockStatus: StockStatus;
+  aiStatus: AIStatus;
+  html?: string;
+  priceCandidates: PriceCandidate[];
+  nameCandidates?: ExtractionCandidate[];
+  imageCandidates?: ExtractionCandidate[];
+  retailerNameCandidates?: ExtractionCandidate[];
+  stockCandidates?: ExtractionCandidate[];
+  extractionSteps?: string[];
+  needsReview: boolean;
+  selectedMethod?: string;
+  reviewReason?: ReviewReason;
+  failureReason?: string;
+  failureDetail?: string;
+  /** Codes of utils/availability. */
+  unavailableReason?: string;
+  stockUnknownReason?: 'stock_not_found' | 'stock_unrecognised';
+  isMarketplace?: boolean;
+  isOnlineOnly?: boolean;
+  /** How it was decided which option of the page the result is about. */
+  variantChoice?: {
+    by: 'user' | 'url' | 'open' | 'none';
+    options?: DiscoveredVariant[];
+    resolution?: { status: 'matched' | 'no_match' | 'no_variants_found'; matchedVariants: DiscoveredVariant[] };
+  };
+  debugFileUrl?: string | null;
+  debugSessionId?: string | null;
+  selectorDiagnostics?: SelectorDiagnosticEntry[];
+  resolvedDomain?: string;
+  storedConfig?: RetailerConfig | null;
+  fromCache?: boolean;
 }
 
 /**
@@ -399,6 +514,7 @@ export interface SystemSettings {
   remote_scraper_proxy?: string;
   http_proxy_all?: boolean | string;
   remote_scraper_url?: string;
+  browser_scraper_enabled?: boolean | string;
   default_user_agent?: string;
   default_referrer?: string;
   searxng_url?: string;
@@ -673,6 +789,7 @@ export interface AdminAboutResponse {
   };
   scraper: {
     configured: boolean;
+    enabled?: boolean;
     reachable: boolean;
     version: string | null;
     channel: string | null;

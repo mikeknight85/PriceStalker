@@ -9,6 +9,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Scrape Inspector** (#376): **Debug** in the user menu now opens a new page that
+  shows what was read from a product page and why each selector won, matched, was
+  removed or found nothing.
+  - Selectors can be tried on the fetched page without fetching it again.
+  - Saving writes only the lists you changed, and never over a change made in the
+    meantime.
+  - The ID of a tracked product also uses the option it tracks.
+
+- **Switch for the Browser Scraper** (#306): **Admin → System → Network &
+  Integration** has an **Enable Browser Scraper** switch and a **Test** button
+  that shows whether the service answers. The switch is on after the update, so
+  nothing changes until you turn it off.
+  - While it is off, nothing uses the Browser Scraper, and its URL is kept.
+    Retailers set to it are read over plain HTTP. If that finds no price, the
+    last price and stock stay, and the product says why.
+  - **Admin → Retailers** marks the retailers this affects.
+- **Adding products from shops that need JavaScript** (#306): when a page from a
+  new retailer has no price and looks like a JavaScript app, the Browser Scraper
+  now opens it once. If it finds the price on that product's page, the product is
+  added and the retailer is set to **Browser Scraper (Chromium)**. Retailers you
+  already have are not changed.
+
 - **Stock from Browser** (#391): for shops that show the price without JavaScript
   but not the stock, the Browser Scraper can now read the stock alone. HTTP is
   still used for the price, name and image.
@@ -22,6 +44,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     turns itself off and the stores show "Stock unknown" again.
 
 ### Changed
+
+- The Scrape Inspector replaces the Scraper Workstation at `/admin/debug` (#376).
+  The scrape engine and proxies are saved under **Admin → Retailers**, forced AI
+  extraction is tested under **Admin → AI**, and the review dialog opens from
+  **Troubleshoot Price** on a product. The page is now fetched exactly as pasted,
+  including tracking parameters.
+
+- **Docker Swarm: set your own values before the next deploy** (#349).
+  `deploy/swarm-stack.yml` no longer contains the settings of one particular
+  server. If you deploy this file, do this before you update it:
+  - Set these eight variables: `PRICESTALKER_DOMAIN`, `ENABLE_SSO`,
+    `POSTGRES_NODE`, `POSTGRES_PASSWORD_SECRET`, `JWT_SECRET_NAME`,
+    `TRAEFIK_NETWORK`, `TRAEFIK_ENTRYPOINT` and `TRAEFIK_CERTRESOLVER`. The
+    deploy stops with the variable's name if one is missing.
+  - Use the values your running stack has now. `POSTGRES_NODE` must be the node
+    that already holds the database, and the secret names must be the existing
+    ones. Set `ENABLE_SSO=true` if you sign in through SSO.
+  - Keep setting `PRICESTALKER_TAG` if you deploy another tag than `stable`.
+  - `docker stack deploy` does not read `.env` files. `deploy/.env.example`
+    explains every variable, and the [Docker Swarm guide](docs/admin/swarm.md)
+    has the steps for the command line and Portainer.
+
+  Docker Compose installs are not affected.
 
 - **Products on pages with several options and no chosen one** (#277): a check no
   longer moves to a different option when prices change. The price is followed
@@ -57,6 +102,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Saved debug pages could run the retailer's scripts on PriceStalker's own address,
+  where they could read the sign-in. Their scripts no longer run, and the pages are
+  kept apart from the app (#376).
+- A regex selector that can match nothing, such as `[0-9]*`, no longer makes a price
+  check hang (#376).
+
+- **Errors when adding a product** (#306): the page now shows why it failed and
+  what to change, instead of only "Failed to add product". Administrators get a
+  link to the setting, other users are told what to ask for. The message no
+  longer refers to a retailer that does not exist.
+- A failed attempt to add a product could leave a retailer behind that changed how
+  the next attempt worked. Such a retailer is now ignored while adding, unless an
+  administrator has edited it (#306).
+- **Admin → About** shows the Browser Scraper's version when its URL ends in
+  `/scrape`, as the documentation recommends (#306).
 - Marketplace and online-only products displaying store-level unavailability
   notices (such as `"Not available in store"`, `"Not available for pickup"`, or
   `"Unavailable for click & collect"`) alongside an active `"Add to cart"`
@@ -326,7 +386,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   out-of-stock guardrails. When the page cannot be read it is used alone: the
   price is recorded without alerts, the failed page is still counted, and the
   known stock status is kept. A page price is only ever compared with another
-  page price. Keys are instance-wide and write-only, and
+  page price. Tests, the Scrape Inspector and `debug_extract` spend no credits. Keys are instance-wide and write-only, and
   `GET /api/admin/price-sources` reports `has_api_key` and the last failed call.
   Adds migration 040 (`retailer_configs.price_source`).
 

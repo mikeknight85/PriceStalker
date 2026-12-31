@@ -9,7 +9,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 const upsert = vi.hoisted(() => vi.fn(async (config: Record<string, unknown>) => ({ ...config, name: 'Amazon', active: true })));
 
 vi.mock('../../src/models', () => ({
-  retailerRepository: { upsert },
+  retailerRepository: { upsert, markAdminManaged: async () => {} },
 }));
 
 vi.mock('../../src/utils/cache', () => ({

@@ -60,7 +60,7 @@ export class ProductAddService {
     const canonicalRules = await settingsCache.getUrlCanonicalRules();
     const cleanedUrl = cleanUrl(url, canonicalRules);
     const scrapedData = await scrapeProductWithVoting(
-      cleanedUrl, userId, undefined, undefined, true, true, undefined, undefined, undefined, undefined, { mode: 'off' }
+      cleanedUrl, userId, undefined, undefined, true, true, undefined, undefined, undefined, undefined, undefined, { mode: 'off' }
     );
     return {
       url: cleanedUrl,

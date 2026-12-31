@@ -82,6 +82,7 @@ export class SystemSettingsService {
       'remote_scraper_proxy',
       'http_proxy_all',
       'remote_scraper_url',
+      'browser_scraper_enabled',
       'default_user_agent',
       'default_referrer',
       'generic_price_selectors',

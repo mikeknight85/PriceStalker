@@ -50,7 +50,7 @@ export interface RemoteAcquisitionOptions {
  * Asks the browser-scraper service for the page.
  *
  * Returns `null` — and only `null` — when the remote scraper is **not
- * configured on this install**. The remote scraper is optional (see
+ * configured on this install** or its master switch is off. The remote scraper is optional (see
  * `CLAUDE.md` and `docs/developer/SCRAPER_LIFECYCLE.md`), so a missing
  * `remote_scraper_url` is a configuration gap, not a scrape failure: the
  * caller degrades to plain HTTP rather than failing every scrape for the
@@ -63,8 +63,9 @@ export async function acquireRemoteHtml(options: RemoteAcquisitionOptions): Prom
   
   const rsUrl = await settingsCache.getRemoteScraperUrl();
   if (!rsUrl) {
-    extractionSteps.push(`Scraper | Remote | URL not configured, falling back to HTTP`);
-    logger.warn(`Scraper | Remote | Enabled for ${domain} but remote_scraper_url is not configured. Falling back to HTTP.`, 'Scraper', {
+    const why = await settingsCache.isBrowserScraperOff() ? 'Browser Scraper is switched off for the whole system' : 'URL not configured';
+    extractionSteps.push(`Scraper | Remote | ${why}, falling back to HTTP`);
+    logger.warn(`Scraper | Remote | Enabled for ${domain}, but: ${why}. Falling back to HTTP.`, 'Scraper', {
       retailer_domain: domain,
       product_id: productId,
       requestId,

@@ -22,7 +22,8 @@ export async function extractMetadata(
   domainConfig: RetailerConfig | undefined,
   extractionSteps: string[],
   result: ScrapedProductWithVoting,
-  pageUrl?: string | null
+  pageUrl?: string | null,
+  offline = false
 ): Promise<void> {
   // 1. Stock Status
   await extractProductStock($, domainConfig, extractionSteps, result);
@@ -31,7 +32,7 @@ export async function extractMetadata(
   await extractProductTitle($, domainConfig, extractionSteps, result);
 
   // 3. Image
-  await extractProductImage($, domainConfig, extractionSteps, result, pageUrl);
+  await extractProductImage($, domainConfig, extractionSteps, result, pageUrl, offline);
 
   // 4. Fulfillment Signals (Marketplace / Online Only)
   await extractProductFulfillment($, domainConfig, extractionSteps, result, pageUrl);

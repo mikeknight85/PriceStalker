@@ -115,7 +115,7 @@ vi.mock('../../src/utils/system/logger', () => ({
 
 async function scrape(preferred?: 'price-source') {
   const { scrapeProductWithVoting } = await import('../../src/services/scraper/orchestration/index');
-  return scrapeProductWithVoting('https://www.amazon.com/dp/B0B92YY65J', 1, preferred, undefined, true, true, undefined, 42, undefined, undefined, { mode: 'stored' });
+  return scrapeProductWithVoting('https://www.amazon.com/dp/B0B92YY65J', 1, preferred, undefined, true, true, undefined, 42, undefined, undefined, undefined, { mode: 'stored' });
 }
 
 describe('scrape orchestration with a price source', () => {

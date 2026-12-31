@@ -8,6 +8,8 @@ import CollapsibleCard from '../../../../components/CollapsibleCard';
 import ToggleSwitch from '../../../../components/ToggleSwitch';
 import ConfirmationModal from '../../../../components/ConfirmationModal';
 import Icon from '../../../../components/Icon';
+import Badge from '../../../../components/Badge';
+import { isBrowserScraperOn } from '../../browserScraperState';
 import { GROUPED_PRESET_USER_AGENTS, diagnoseRetailerUserAgent } from '../constants';
 import { queryClient } from '../../../../api/queryClient';
 import { adminSystemSettingsQuery, queryKeys } from '../../../../api/queries';
@@ -25,6 +27,8 @@ export default function SystemSection() {
   const [isLoading, setIsLoading] = useState(true);
   const [isSavingAdmin, setIsSavingAdmin] = useState(false);
   const [isTestingSearXNG, setIsTestingSearXNG] = useState(false);
+  const [isTestingScraper, setIsTestingScraper] = useState(false);
+  const [scraperTest, setScraperTest] = useState<{ ok: boolean; text: string } | null>(null);
   const [enableProxy, setEnableProxy] = useState<boolean>(false);
   const [showBrowserProxyOverride, setShowBrowserProxyOverride] = useState<boolean>(false);
   const cachedProxyRef = useRef<string>('');
@@ -89,6 +93,21 @@ export default function SystemSection() {
       showToast(apiErrorMessage(err, 'Failed to connect to SearXNG'), 'error');
     } finally {
       setIsTestingSearXNG(false);
+    }
+  };
+
+  const handleTestBrowserScraper = async () => {
+    const url = systemSettings?.remote_scraper_url?.trim();
+    if (!url) return;
+    setIsTestingScraper(true);
+    setScraperTest(null);
+    try {
+      const res = await AdminSystemService.testBrowserScraper(url);
+      setScraperTest({ ok: res?.success === true, text: (res?.success ? res.message : res?.error) || 'No usable answer' });
+    } catch (err) {
+      setScraperTest({ ok: false, text: apiErrorMessage(err, 'The test could not be run') });
+    } finally {
+      setIsTestingScraper(false);
     }
   };
 
@@ -230,14 +249,65 @@ export default function SystemSection() {
           </div>
         )}
 
-        <div className="form-group">
-          <label>Browser Scraper URL</label>
-          <input type="text" className="form-control" value={systemSettings?.remote_scraper_url || ''} onChange={e => setSystemSettings(s => s ? { ...s, remote_scraper_url: e.target.value } : null)} placeholder="http://scraper:5100/scrape" />
-          <small style={{ color: 'var(--text-muted)' }}>
-            Where the browser scraper service is running. Retailers set to
-            &ldquo;Browser Scraper (Chromium)&rdquo; are fetched through it.
-          </small>
+        <div className="setting-toggle-row">
+          <div>
+            <div className="setting-toggle-title">Enable Browser Scraper</div>
+            <div className="setting-toggle-help">
+              Opens pages in a real browser, for shops that need JavaScript or block simple requests. Switching it off
+              keeps the URL and all retailer settings, but nothing uses the browser.
+            </div>
+          </div>
+          <ToggleSwitch
+            label="Enable Browser Scraper"
+            active={isBrowserScraperOn(systemSettings)}
+            onToggle={() => {
+              setScraperTest(null);
+              setSystemSettings(s => s ? { ...s, browser_scraper_enabled: !isBrowserScraperOn(s) } : null);
+            }}
+          />
         </div>
+
+        {isBrowserScraperOn(systemSettings) && (
+          <div className="form-group" style={{ marginTop: '1.25rem' }}>
+            <label htmlFor="browser-scraper-url">Browser Scraper URL</label>
+            <div style={{ display: 'flex', gap: '0.5rem' }}>
+              <input
+                id="browser-scraper-url"
+                type="text"
+                className="form-control"
+                value={systemSettings?.remote_scraper_url || ''}
+                onChange={e => {
+                  setScraperTest(null);
+                  setSystemSettings(s => s ? { ...s, remote_scraper_url: e.target.value } : null);
+                }}
+                placeholder="http://scraper:5100/scrape"
+                style={{ flex: 1, minWidth: 0 }}
+              />
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                aria-label="Test Browser Scraper"
+                onClick={() => void handleTestBrowserScraper()}
+                disabled={isTestingScraper || !systemSettings?.remote_scraper_url?.trim()}
+              >
+                {isTestingScraper ? '...' : 'Test'}
+              </button>
+            </div>
+            <div role="status">
+              {scraperTest && (
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap', marginTop: '0.5rem', fontSize: '0.75rem' }}>
+                  <Badge size="small" variant={scraperTest.ok ? 'success' : 'danger'}>{scraperTest.ok ? 'Connected' : 'Unreachable'}</Badge>
+                  <span>{scraperTest.text}</span>
+                </div>
+              )}
+            </div>
+            <small style={{ color: 'var(--text-muted)' }}>
+              {systemSettings?.remote_scraper_url?.trim()
+                ? <>Where the browser scraper service is running. Used for retailers set to &ldquo;Browser Scraper (Chromium)&rdquo;, and for new shops that need it.</>
+                : 'Not in use until a URL is set.'}
+            </small>
+          </div>
+        )}
       </CollapsibleCard>
 
       <CollapsibleCard title="Product Tracking" leadingIcon={<Icon name="clock" />} id="sys_tracking" isExpanded={expandedSections.sys_tracking} onToggle={toggleSection}>
@@ -513,6 +583,7 @@ export default function SystemSection() {
           className="btn btn-secondary"
           onClick={() => {
             if (!savedSettings) return;
+            setScraperTest(null);
             setSystemSettings(savedSettings);
             // Cancel has to put the derived proxy toggles back too. They are
             // local state, not fields of savedSettings, so restoring the

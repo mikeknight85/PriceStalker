@@ -107,8 +107,8 @@ describe.skipIf(!connectionString)('a product whose retailer has a price source'
   beforeEach(async () => {
     await cleanUp();
     await pool.query(
-      `INSERT INTO retailer_configs (domain, name, active, price_source, price_selectors, stock_selectors, currency_hint)
-       VALUES ($1, 'Amazon', true, 'asin', '["#pp"]', '["#stock"]', 'EUR')`, [DOMAIN]
+      `INSERT INTO retailer_configs (domain, name, active, admin_managed, price_source, price_selectors, stock_selectors, currency_hint)
+       VALUES ($1, 'Amazon', true, true, 'asin', '["#pp"]', '["#stock"]', 'EUR')`, [DOMAIN]
     );
     await pool.query(`INSERT INTO system_settings (key, value) VALUES ('price_source_asin_api_key', 'test-key')`);
     caches.settingsCache.clear();
@@ -223,6 +223,30 @@ describe.skipIf(!connectionString)('a product whose retailer has a price source'
     fake.page = '<html><body>We will be right back</body></html>';
     fake.maintenance = 'Site Down Notice';
     expect(await check(id)).toMatchObject({ prices: [31], unavailable_reason: 'site_maintenance' });
+  });
+
+  it('keeps price and stock comparable while the browser a shop needs is switched off', async () => {
+    const id = await addProduct();
+    await pool.query('UPDATE retailer_configs SET use_browser_scraper = true WHERE domain = $1', [DOMAIN]);
+    const setSwitch = async (value: string) => {
+      await pool.query(`INSERT INTO system_settings (key, value) VALUES ('browser_scraper_enabled', $1) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`, [value]);
+      caches.settingsCache.clear();
+      caches.configCache.invalidate(DOMAIN);
+    };
+    try {
+      await setSwitch('false');
+      api(25.99);
+      // What HTTP gets from such a shop is evidence of nothing, "sold out" included.
+      for (const stock of ['Out of Stock', 'In Stock']) {
+        fake.page = page(null, { stock });
+        expect(await check(id)).toMatchObject({
+          prices: [31, '25.99 asin'], stock_status: 'in_stock', unavailable_reason: 'browser_scraper_disabled',
+        });
+      }
+      expect(alerts).toEqual([]);
+    } finally {
+      await setSwitch('true');
+    }
   });
 
   it('learns nothing about the retailer from the API, even when the user picks it', async () => {

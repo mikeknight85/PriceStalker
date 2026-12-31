@@ -1,6 +1,6 @@
 /**
  * @feature Debug
- * @description Public API for Debugging & Scraper Testing features
+ * @description Public API of the Scrape Inspector, the page at /admin/debug
  */
 
-export { default as Debug } from './pages/DebugPage';
+export { default as ScrapeInspector } from './inspector/ScrapeInspectorPage';

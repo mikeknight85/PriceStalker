@@ -129,6 +129,7 @@ export class ProductRefreshService {
         manual: options.manual,
         storedStatus: product.stock_status,
       },
+      undefined,
       { expectedCurrency: latestPrice?.currency }
     );
 
