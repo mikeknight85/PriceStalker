@@ -247,30 +247,84 @@ describe('Scheduler Tasks', () => {
       expect(aiSettingsMock.refreshProviderModels).not.toHaveBeenCalled();
     });
 
-    it('refreshes only configured providers and handles provider errors gracefully', async () => {
+    it('polls only the active provider when others are also configured (#398)', async () => {
       settingsCacheMock.getAISettings.mockResolvedValue({
+        ai_provider: 'gemini',
         gemini_api_key: 'gemini-key',
-        openai_api_key: null,
+        openai_api_key: 'old-openai-key',
         ollama_base_url: 'http://localhost:11434',
       });
-      aiSettingsMock.refreshProviderModels
-        .mockResolvedValueOnce({ models: ['gemini-1.5-flash'] })
-        .mockRejectedValueOnce(new Error('Ollama offline'));
+      aiSettingsMock.refreshProviderModels.mockResolvedValue({ models: ['gemini-1.5-flash'] });
+
+      const { refreshAIModels } = await import(
+        '../../src/services/scheduler/tasks/AIModelRefreshTask'
+      );
+      await refreshAIModels();
+
+      expect(aiSettingsMock.refreshProviderModels).toHaveBeenCalledTimes(1);
+      expect(aiSettingsMock.refreshProviderModels).toHaveBeenCalledWith('gemini', {
+        apiKey: 'gemini-key',
+        baseUrl: undefined,
+      });
+      expect(loggerMock.warn).not.toHaveBeenCalled();
+    });
+
+    it('passes both the base URL and key of an active OpenAI-compatible provider', async () => {
+      settingsCacheMock.getAISettings.mockResolvedValue({
+        ai_provider: 'openai_compatible',
+        openai_compatible_base_url: 'http://localhost:1234',
+        openai_compatible_api_key: 'local-key',
+      });
+      aiSettingsMock.refreshProviderModels.mockResolvedValue({ models: [] });
+
+      const { refreshAIModels } = await import(
+        '../../src/services/scheduler/tasks/AIModelRefreshTask'
+      );
+      await refreshAIModels();
+
+      expect(aiSettingsMock.refreshProviderModels).toHaveBeenCalledWith('openai_compatible', {
+        apiKey: 'local-key',
+        baseUrl: 'http://localhost:1234',
+      });
+    });
+
+    it.each([
+      ['no provider is selected', { ai_provider: null, openai_api_key: 'saved-key' }],
+      // updateAISettings stores a cleared provider as String(null).
+      ['the stored provider is the string "null"', { ai_provider: 'null', openai_api_key: 'saved-key' }],
+      ['the active provider has no credentials', { ai_provider: 'anthropic', openai_api_key: 'saved-key' }],
+      ['the active provider is Vertex, whose list is static', { ai_provider: 'vertex', vertex_api_key: 'saved-key' }],
+    ])('exits early when %s', async (_case, settings) => {
+      settingsCacheMock.getAISettings.mockResolvedValue(settings);
+
+      const { refreshAIModels } = await import(
+        '../../src/services/scheduler/tasks/AIModelRefreshTask'
+      );
+      await refreshAIModels();
+
+      expect(aiSettingsMock.refreshProviderModels).not.toHaveBeenCalled();
+      expect(loggerMock.warn).not.toHaveBeenCalled();
+      expect(loggerMock.error).not.toHaveBeenCalled();
+    });
+
+    it('warns with the error when the active provider cannot be reached', async () => {
+      const failure = new Error('Ollama offline');
+      settingsCacheMock.getAISettings.mockResolvedValue({
+        ai_provider: 'ollama',
+        ollama_base_url: 'http://localhost:11434',
+      });
+      aiSettingsMock.refreshProviderModels.mockRejectedValue(failure);
 
       const { refreshAIModels } = await import(
         '../../src/services/scheduler/tasks/AIModelRefreshTask'
       );
       await expect(refreshAIModels()).resolves.not.toThrow();
 
-      expect(aiSettingsMock.refreshProviderModels).toHaveBeenCalledTimes(2);
-      expect(aiSettingsMock.refreshProviderModels).toHaveBeenCalledWith('gemini', {
-        apiKey: 'gemini-key',
-        baseUrl: undefined,
-      });
-      expect(aiSettingsMock.refreshProviderModels).toHaveBeenCalledWith('ollama', {
-        apiKey: undefined,
-        baseUrl: 'http://localhost:11434',
-      });
+      expect(loggerMock.warn).toHaveBeenCalledWith(
+        expect.stringContaining('ollama refresh skipped or failed'),
+        'Scheduler',
+        failure
+      );
     });
   });
 });
