@@ -8,6 +8,11 @@ import { logger } from '../../utils/system/logger';
 import { asyncHandler } from '../../utils/system/route-helpers';
 import { assertUrlIsSafe } from '../../utils/system/url-safety';
 import { resolveUserAgent } from '../../services/scraper/transport/headers';
+import {
+  formatDebugHtml,
+  probeDebugImages,
+  extractChallengeDiagnostics
+} from '../../services/scraper/debug-helpers';
 
 const router = Router();
 
@@ -21,11 +26,28 @@ router.get('/status', asyncHandler(async (_req, res) => {
 
 // Generic debug extraction - can accept optional mock config
 router.post('/extract', asyncHandler(async (req: AuthRequest, res: Response) => {
-  const { url, config, mode, returnHtml, use_ai, force_ai, productId } = req.body;
+  const {
+    url,
+    config,
+    mode,
+    returnHtml,
+    return_html,
+    stripNoise,
+    strip_noise,
+    htmlMaxChars,
+    html_max_chars,
+    use_ai,
+    force_ai,
+    productId
+  } = req.body;
   if (!url) {
     res.status(400).json({ error: 'URL is required' });
     return;
   }
+
+  const wantsHtml = Boolean(returnHtml ?? return_html);
+  const shouldStripNoise = (stripNoise ?? strip_noise) !== false;
+  const parsedMaxChars = htmlMaxChars ?? html_max_chars;
 
   // Check if enabled
   const settings = await systemService.getSettings();
@@ -40,18 +62,56 @@ router.post('/extract', asyncHandler(async (req: AuthRequest, res: Response) => 
   // lets asyncHandler answer 400 with the reason.
   await assertUrlIsSafe(url, { policy: 'block-all-private' });
 
-  let result: any = {};
+  let result: Record<string, any> = {};
+  let bypassStatus: number | null = null;
+  let bypassErrorBody = '';
+  let bypassFailed = false;
 
   if (mode === 'bypass') {
+    const userAgent = await resolveUserAgent(config?.user_agent);
     try {
       const response = await axios.get(url, {
-        headers: { 'User-Agent': await resolveUserAgent(config?.user_agent) },
+        headers: { 'User-Agent': userAgent },
         timeout: 15000
       });
+      bypassStatus = response.status;
       result = { html: response.data, name: null, price: null, imageUrl: null, url, stockStatus: 'unknown', aiStatus: null, priceCandidates: [], needsReview: false };
     } catch (e: any) {
-      res.status(500).json({ error: `Bypass fetch failed: ${e.message}` });
-      return;
+      bypassFailed = true;
+      bypassStatus = typeof e?.response?.status === 'number' ? e.response.status : null;
+      bypassErrorBody = typeof e?.response?.data === 'string' ? e.response.data : '';
+      const diag = extractChallengeDiagnostics({
+        status: bypassStatus,
+        body: bypassErrorBody
+      });
+      const failureReason = diag.challengeProvider ? 'bot_challenge' : 'bypass_fetch_failed';
+      const failureDetail = diag.challengeProvider
+        ? `${diag.challengeProvider}${bypassStatus ? ` (served as HTTP ${bypassStatus})` : ''}`
+        : (e?.message || 'Bypass fetch failed');
+      const steps = [
+        `Request | Bypass | GET ${url}`,
+        diag.challengeProvider
+          ? `Request | Challenge | ${diag.challengeProvider} served as HTTP ${bypassStatus ?? 'unknown'}`
+          : `Request | Error | ${failureDetail}`
+      ];
+      result = {
+        success: false,
+        html: bypassErrorBody,
+        name: null,
+        price: null,
+        imageUrl: null,
+        url,
+        stockStatus: 'unknown',
+        aiStatus: null,
+        priceCandidates: [],
+        needsReview: false,
+        failureReason,
+        failureDetail,
+        upstreamStatus: diag.upstreamStatus,
+        challengeProvider: diag.challengeProvider,
+        extractionSteps: steps,
+        error: `Bypass fetch failed: ${failureDetail}`
+      };
     }
   } else {
     // Run the scraper with optional mock config
@@ -59,8 +119,8 @@ router.post('/extract', asyncHandler(async (req: AuthRequest, res: Response) => 
     result = await scrapeProductWithVoting(url, undefined, undefined, undefined, false, true, config, productId);
   }
 
-  // Run AI extraction if requested (fallback or forced)
-  const shouldRunAI = force_ai || (use_ai && (!result.price || !result.price.price));
+  // Run AI extraction if requested (fallback or forced), unless bypass fetch failed
+  const shouldRunAI = !bypassFailed && (force_ai || (use_ai && (!result.price || !result.price.price)));
   if (shouldRunAI) {
     const aiResult = await tryAIExtraction(url, result.html || '', req.userId || 0, undefined, !!force_ai);
 
@@ -81,8 +141,44 @@ router.post('/extract', asyncHandler(async (req: AuthRequest, res: Response) => 
     debugFileUrl = systemService.saveDebugHtml(url, result.html);
   }
 
-  const response = { ...result };
-  if (!returnHtml) {
+  const rawHtml = typeof result.html === 'string' ? result.html : '';
+  const htmlLength = rawHtml.length;
+
+  const challengeDiag = (result.upstreamStatus !== undefined || result.challengeProvider !== undefined)
+    ? { upstreamStatus: result.upstreamStatus ?? null, challengeProvider: result.challengeProvider ?? null }
+    : extractChallengeDiagnostics({
+        failureReason: result.failureReason,
+        failureDetail: result.failureDetail,
+        extractionSteps: result.extractionSteps,
+        status: bypassStatus
+      });
+
+  const hasImageTargets = Boolean(
+    result.imageUrl || (Array.isArray(result.imageCandidates) && result.imageCandidates.length > 0)
+  );
+  const probeUserAgent = typeof config?.user_agent === 'string'
+    ? config.user_agent
+    : (typeof settings.default_user_agent === 'string' ? settings.default_user_agent : undefined);
+  const imageDiagnostics = hasImageTargets
+    ? await probeDebugImages(result.imageUrl, result.imageCandidates, { userAgent: probeUserAgent })
+    : [];
+
+  const response: Record<string, unknown> = {
+    ...result,
+    htmlLength,
+    upstreamStatus: challengeDiag.upstreamStatus,
+    challengeProvider: challengeDiag.challengeProvider,
+    imageDiagnostics
+  };
+
+  if (wantsHtml && rawHtml) {
+    const formatted = formatDebugHtml(rawHtml, {
+      stripNoise: shouldStripNoise,
+      maxChars: typeof parsedMaxChars === 'number' ? parsedMaxChars : undefined
+    });
+    response.html = formatted.html;
+    response.htmlTruncated = formatted.truncated;
+  } else {
     delete response.html;
   }
 

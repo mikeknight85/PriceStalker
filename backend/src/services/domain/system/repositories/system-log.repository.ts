@@ -18,11 +18,11 @@ export const systemLogRepository = {
     let paramIndex = 1;
 
     if (options.level) {
-      where.push(`level = $${paramIndex++}`);
+      where.push(`LOWER(level) = LOWER($${paramIndex++})`);
       values.push(options.level);
     }
     if (options.context) {
-      where.push(`context = $${paramIndex++}`);
+      where.push(`LOWER(context) = LOWER($${paramIndex++})`);
       values.push(options.context);
     }
     if (options.search) {
@@ -66,11 +66,11 @@ export const systemLogRepository = {
     let paramIndex = 1;
 
     if (options?.level) {
-      where.push(`level = $${paramIndex++}`);
+      where.push(`LOWER(level) = LOWER($${paramIndex++})`);
       values.push(options.level);
     }
     if (options?.context) {
-      where.push(`context = $${paramIndex++}`);
+      where.push(`LOWER(context) = LOWER($${paramIndex++})`);
       values.push(options.context);
     }
 

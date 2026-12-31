@@ -103,6 +103,15 @@ export interface RetailerConfig {
   updated_at?: string;
 }
 
+export interface ImageDiagnostic {
+  url: string;
+  method?: string;
+  httpStatus: number | null;
+  contentType: string | null;
+  ok: boolean;
+  error?: string;
+}
+
 export interface ExtractionResult {
   success: boolean;
   name?: string | null;
@@ -110,7 +119,27 @@ export interface ExtractionResult {
   currency?: string | null;
   imageUrl?: string | null;
   stockStatus?: string | null;
+  selectedMethod?: string;
+  reviewReason?: string;
   priceCandidates?: unknown[];
+  nameCandidates?: unknown[];
+  imageCandidates?: unknown[];
+  stockCandidates?: unknown[];
+  imageDiagnostics?: ImageDiagnostic[];
+  extractionSteps?: string[];
+  failureReason?: string;
+  failureDetail?: string;
+  unavailableReason?: string;
+  upstreamStatus?: number | null;
+  challengeProvider?: string | null;
+  appliedConfig?: Partial<RetailerConfig> | null;
+  learnedFlags?: {
+    use_browser_scraper?: boolean;
+    use_proxy_http?: boolean;
+    use_proxy_browser?: boolean;
+  };
+  htmlLength?: number;
+  htmlTruncated?: boolean;
   html?: string;
   error?: string;
   needsReview?: boolean;

@@ -201,8 +201,9 @@ export class PriceStalkerApiClient {
   // --- Retailers ---
 
   async getRetailerByDomain(domain: string): Promise<RetailerConfig | null> {
+    const normalizedDomain = domain.trim().toLowerCase().replace(/^www\./, '');
     try {
-      const response = await this.client.get<RetailerConfig>(`/api/admin/retailers/domain/${encodeURIComponent(domain)}`);
+      const response = await this.client.get<RetailerConfig>(`/api/admin/retailers/domain/${encodeURIComponent(normalizedDomain)}`);
       return response.data;
     } catch (e: unknown) {
       if (typeof e === 'object' && e !== null && 'response' in e) {
@@ -230,7 +231,11 @@ export class PriceStalkerApiClient {
     context?: string;
     search?: string;
   } = {}): Promise<SystemLogsResponse> {
-    const response = await this.client.get<SystemLogsResponse>('/api/admin/logs', { params });
+    const normalizedParams = {
+      ...params,
+      ...(params.level ? { level: params.level.toUpperCase() } : {})
+    };
+    const response = await this.client.get<SystemLogsResponse>('/api/admin/logs', { params: normalizedParams });
     return response.data;
   }
 
@@ -246,14 +251,19 @@ export class PriceStalkerApiClient {
 
   async debugExtract(options: {
     url: string;
-    config?: unknown;
+    config?: Partial<RetailerConfig>;
     mode?: 'bypass' | 'standard';
     returnHtml?: boolean;
+    stripNoise?: boolean;
+    htmlMaxChars?: number;
     use_ai?: boolean;
     force_ai?: boolean;
     productId?: number;
   }): Promise<ExtractionResult> {
-    const response = await this.client.post<ExtractionResult>('/api/admin/debug/extract', options);
+    const defaultTimeout = typeof this.client.defaults?.timeout === 'number' ? this.client.defaults.timeout : 0;
+    const response = await this.client.post<ExtractionResult>('/api/admin/debug/extract', options, {
+      timeout: Math.max(defaultTimeout, 90000)
+    });
     return response.data;
   }
 }

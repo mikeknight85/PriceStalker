@@ -88,15 +88,17 @@ In your workspace, create or edit `.cursor/mcp.json`:
 | Tool | Required Scope | Description |
 | :--- | :--- | :--- |
 | `get_system_health` | `mcp:read` | Inspect database connectivity and backend application version. |
-| `query_system_logs` | `mcp:read` | Query and filter system logs (capped at 50 records; emails redacted). |
+| `query_system_logs` | `mcp:read` | Query and filter system logs (case-insensitive `level`/`context`/`search`; capped at 50 records; emails redacted). |
 | `list_items` | `mcp:read` | List all tracked items with their best current prices and store counts. |
 | `get_item` | `mcp:read` | Fetch full details for a tracked product or store listing by its ID. |
 | `search_items` | `mcp:read` | Perform a product search via SearXNG. |
 | `get_price_history` | `mcp:read` | Retrieve recorded price and stock history time series for a product. |
-| `get_retailer_config`| `mcp:read` | Fetch scraping selector rules and configuration flags for a store domain. |
+| `get_retailer_config`| `mcp:read` | Fetch scraping selector rules and configuration flags for a store domain (case-insensitive, strips leading `www.`). |
 | `refresh_product_price` | `mcp:write` | Trigger an immediate live price re-scrape for an existing product. |
 | `flush_system_caches`| `admin:system`| Invalidate in-memory system, retailer, and regional caches. |
-| `debug_extract` | `mcp:extract` | Test live URL extraction, discovering candidate prices and selectors safely. |
+| `debug_extract` | `mcp:extract` | Test live URL extraction (90s timeout) with candidate prices/images, SSRF-safe `imageDiagnostics` HTTP probes, structured `upstreamStatus`/`challengeProvider`/`extractionSteps`, `appliedConfig`, `htmlLength`, optional in-memory `config` override, and opt-in `return_html` (noise-stripped & line-broken by default). |
+
+All 10 tools declare standard MCP `ToolAnnotations` (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`) so MCP clients can distinguish read-only diagnostics from state-changing or external-network actions.
 
 ---
 
