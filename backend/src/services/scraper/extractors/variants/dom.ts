@@ -1,6 +1,7 @@
 import { CheerioAPI } from 'cheerio';
 import type { DomVariantConfig, ExtractedVariant } from '../../../../types/variants';
 import { splitOptionTokens } from '../../../../types/variants';
+import { readPriceText } from '../price-text';
 import { parsePrice } from '../../../../utils/scraping/priceParser';
 
 function parseSelectorAndAttr(spec: string): { selector?: string; attr?: string } {
@@ -34,7 +35,7 @@ function parseSelectorAndAttr(spec: string): { selector?: string; attr?: string 
   return { selector: trimmed };
 }
 
-function readDomField($: CheerioAPI, $el: ReturnType<CheerioAPI>, spec?: string): string | undefined {
+function readDomField($: CheerioAPI, $el: ReturnType<CheerioAPI>, spec?: string, asPrice = false): string | undefined {
   if (!spec || !spec.trim()) {
     const text = $el.text().replace(/\s+/g, ' ').trim();
     return text || undefined;
@@ -49,7 +50,7 @@ function readDomField($: CheerioAPI, $el: ReturnType<CheerioAPI>, spec?: string)
     return val !== undefined ? val.trim() || undefined : undefined;
   }
 
-  const text = $target.text().replace(/\s+/g, ' ').trim();
+  const text = (asPrice ? readPriceText($, $target[0]) : $target.text()).replace(/\s+/g, ' ').trim();
   return text || undefined;
 }
 
@@ -99,7 +100,7 @@ export function extractDomVariants(
       let price: number | null = null;
       let currency: string | null = currencyHint || null;
       if (config.priceSelector) {
-        const rawPrice = readDomField($, $el, config.priceSelector);
+        const rawPrice = readDomField($, $el, config.priceSelector, true);
         if (rawPrice) {
           const parsed = parsePrice(rawPrice, currencyHint, localeHint);
           if (parsed && parsed.price > 0) {

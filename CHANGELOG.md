@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Prices whose cents have their own element were stored 10 or 100 times too
+  high.** Some shops, bonprix among them, show `20` and `95` in two elements
+  without a point between them. The scraper read that as 2095. It now puts the
+  point back, from a price the element publishes itself (such as `content`) or
+  from the way the two parts are marked up. This covers default and retailer
+  selectors, deal, member, pre-order and original prices, variant buttons, the
+  Scrape Inspector and the page sent to an AI provider.
+  - The next check stores the right price without a review if the product is in
+    stock. That looks like a large price drop, so a price-drop or target-price
+    alert can be sent once. The wrong prices already in the history stay there.
+
 ## [2.3.0-beta.1] - 2026-12-31
 
 The first beta of 2.3.0. It adds the Scrape Inspector, tracking one option of a

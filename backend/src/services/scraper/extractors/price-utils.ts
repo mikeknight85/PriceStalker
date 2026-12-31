@@ -20,7 +20,7 @@ export function evaluatePriceSelectors(
   
   for (const selector of selectors) {
     try {
-      const results = evaluateSelector($, html || '', selector);
+      const results = evaluateSelector($, html || '', selector, { asPrice: true });
       const selectorCandidates: Array<{ candidate: PriceCandidate; domContext?: string }> = [];
 
       for (const res of results) {

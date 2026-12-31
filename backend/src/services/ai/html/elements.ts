@@ -1,4 +1,5 @@
 import { CheerioAPI } from 'cheerio';
+import { readPriceText } from '../../scraper/extractors/price-text';
 
 /**
  * Specifically extracts price-related elements from the DOM.
@@ -11,8 +12,8 @@ export function extractPriceElements($: CheerioAPI, priceSelectors: string[]): s
   for (const selector of uniqueSelectors) {
     try {
       $(selector).each((_, el) => {
-        const text = $(el).text().trim();
-        const parent = $(el).parent().text().trim().slice(0, 200);
+        const text = readPriceText($, el);
+        const parent = $(el).parent().toArray().map(parent => readPriceText($, parent)).join('').slice(0, 200);
         if (text && priceRegex.test(text)) {
           priceElements.push(`Price element: "${text}" (context: "${parent.slice(0, 100)}")`);
         }

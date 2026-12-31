@@ -130,7 +130,7 @@ function readMatches(
   pageUrl: string
 ): EvaluationResult[] {
   const parsed = parseSelector(selector);
-  if (category !== 'image') return evaluateSelector($, html, parsed);
+  if (category !== 'image') return evaluateSelector($, html, parsed, { asPrice: PRICE_CATEGORIES.some(c => c === category) });
   if (parsed.method !== 'text') {
     return evaluateSelector($, html, parsed).map(r => ({ ...r, value: r.value && (resolveImageUrl(r.value, pageUrl) || r.value) }));
   }
