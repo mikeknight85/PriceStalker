@@ -8,8 +8,10 @@ import { logger } from '../../utils/system/logger';
 import { asyncHandler } from '../../utils/system/route-helpers';
 import { assertUrlIsSafe } from '../../utils/system/url-safety';
 import { resolveUserAgent } from '../../services/scraper/transport/headers';
+import inspectRoutes from './debug-inspect';
 
 const router = Router();
+router.use(inspectRoutes);
 
 // Publicly check if debug is enabled
 router.get('/status', asyncHandler(async (_req, res) => {

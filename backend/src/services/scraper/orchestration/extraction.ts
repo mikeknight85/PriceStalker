@@ -21,6 +21,8 @@ export interface ExtractionOptions {
   /** The variant the user picked for this product, if any. */
   variantTarget?: VariantTarget;
   extractionSteps: string[];
+  /** Work from the page alone: image addresses are not checked with a request. */
+  offline?: boolean;
 }
 
 export async function runExtractionPhase(
@@ -61,7 +63,7 @@ export async function runExtractionPhase(
   }
 
   // 1. Metadata (Name, Image, Stock) first
-  await extractMetadata($, domainConfig || undefined, extractionSteps, result, url);
+  await extractMetadata($, domainConfig || undefined, extractionSteps, result, url, options.offline);
 
   // 2. Extract Price Candidates
   extractionSteps.push(`HTML | Metadata | Length: ${html.length} chars`);

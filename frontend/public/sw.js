@@ -37,6 +37,9 @@ self.addEventListener('fetch', (event) => {
   // Skip API requests - always go to network
   if (event.request.url.includes('/api/')) return;
 
+  // Nor saved retailer pages, which must keep the headers they are served with
+  if (event.request.url.includes('/debug_files/')) return;
+
   // Only intercept and cache same-origin requests to prevent opaque response padding bloat
   if (!event.request.url.startsWith(self.location.origin)) return;
 

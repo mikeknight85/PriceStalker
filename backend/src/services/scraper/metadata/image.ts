@@ -204,7 +204,8 @@ export async function extractProductImage(
   domainConfig: RetailerConfig | undefined,
   extractionSteps: string[],
   result: ScrapedProductWithVoting,
-  pageUrl?: string | null
+  pageUrl?: string | null,
+  offline = false
 ): Promise<void> {
   const siteSelectors = domainConfig?.image_selectors || [];
   const genericSelectors = await settingsCache.getImageSelectors() || [];
@@ -308,7 +309,9 @@ export async function extractProductImage(
   }
 
   if (!result.imageUrl) {
-    result.imageUrl = await pickVerifiedImage(result.imageCandidates ?? [], extractionSteps);
+    result.imageUrl = offline
+      ? String(result.imageCandidates?.[0]?.value || '').trim() || null
+      : await pickVerifiedImage(result.imageCandidates ?? [], extractionSteps);
   }
 }
 
