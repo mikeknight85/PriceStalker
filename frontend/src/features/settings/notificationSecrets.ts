@@ -39,6 +39,7 @@ export const NOTIFICATION_SECRET_FIELDS = [
   'apprise_urls',
   'webhook_url',
   'webhook_headers',
+  'smtp_pass',
 ] as const;
 
 export type NotificationSecretField = typeof NOTIFICATION_SECRET_FIELDS[number];

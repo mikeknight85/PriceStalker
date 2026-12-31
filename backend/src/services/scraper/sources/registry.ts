@@ -1,6 +1,5 @@
 import type { PriceSourceProvider } from './types';
 import { asinProvider } from './providers/asin';
-import { waltrackProvider } from './providers/waltrack';
 
 /**
  * Registry of optional price sources (issue #352).
@@ -12,7 +11,6 @@ import { waltrackProvider } from './providers/waltrack';
  */
 export const PRICE_SOURCE_REGISTRY: Record<string, PriceSourceProvider> = {
   [asinProvider.id]: asinProvider,
-  [waltrackProvider.id]: waltrackProvider,
 };
 
 export function getPriceSourceProvider(id: string | null | undefined): PriceSourceProvider | null {

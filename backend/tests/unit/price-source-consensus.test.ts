@@ -13,7 +13,6 @@ const sourced = (price: number): PriceCandidate => ({
   price,
   currency: 'USD',
   method: 'price-source',
-  selector: 'asin',
   confidence: 0.9,
 });
 
@@ -106,6 +105,17 @@ describe('price-source candidates and the out-of-stock guardrails', () => {
     expect(res.needsReview).toBe(true);
     expect(res.reviewReason).toBe('oos_guardrail');
     expect(steps.join('\n')).toContain('low confidence method (price-source)');
+  });
+
+  it('does not count as a second source for an out-of-stock page', async () => {
+    const steps: string[] = [];
+    const res = result({
+      stockStatus: 'out_of_stock',
+      priceCandidates: [{ price: 25.99, currency: 'USD', method: 'json-ld', confidence: 0.95 }, sourced(25.99)],
+    });
+    await runConsensusPhase(options(steps), res);
+    expect(res.price).toBeNull();
+    expect(steps.join('\n')).toContain('uncorroborated json-ld');
   });
 
   it('is honoured when the user picked it in the Voting Modal', async () => {

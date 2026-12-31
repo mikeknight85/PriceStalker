@@ -1,6 +1,15 @@
 import { productRepository } from '../../../../models';
 import { scrapeProductWithVoting } from '../../../scraper';
+import type { ScrapedProductWithVoting } from '../../../../types/scraper';
+import { trackedVariant } from '../ProductVariantService';
+import { buildReviewCandidates } from './review-candidates';
 import { assertUrlIsSafe } from '../../../../utils/system/url-safety';
+
+/** The page sells several options and we do not know which one to show. */
+function needsVariantChoice({ variantChoice }: ScrapedProductWithVoting): boolean {
+  if (variantChoice?.by === 'open') return true;
+  return variantChoice?.by === 'user' && variantChoice.resolution.status === 'no_match';
+}
 
 export class ProductRescanService {
   /**
@@ -20,47 +29,19 @@ export class ProductRescanService {
       product.url, 
       userId, 
       undefined, undefined, undefined, undefined, undefined, 
-      productId
+      productId,
+      trackedVariant(product)
     );
-
-    const candidates: any[] = scrapedData.priceCandidates.map(c => ({
-      price: c.price,
-      currency: c.currency,
-      method: c.method,
-      context: c.context,
-      confidence: c.confidence,
-      selector: c.selector,
-    }));
-
-    if (scrapedData.memberPrice?.price) {
-      candidates.push({
-        price: scrapedData.memberPrice.price,
-        currency: scrapedData.memberPrice.currency,
-        method: 'member-price',
-        context: 'Member / loyalty price',
-        confidence: 0.90,
-        selector: undefined
-      });
-    }
-
-    if (scrapedData.originalPrice?.price) {
-      candidates.push({
-        price: scrapedData.originalPrice.price,
-        currency: scrapedData.originalPrice.currency,
-        method: 'original-price',
-        context: 'Original / RRP price',
-        confidence: 0.85,
-        selector: undefined
-      });
-    }
 
     return {
       needsReview: true,
       name: scrapedData.name ? scrapedData.name.substring(0, 255) : null,
       imageUrl: scrapedData.imageUrl,
       stockStatus: scrapedData.stockStatus,
-      priceCandidates: candidates,
-      reviewReason: 'manual_rescan',
+      isMarketplace: scrapedData.isMarketplace,
+      isOnlineOnly: scrapedData.isOnlineOnly,
+      priceCandidates: buildReviewCandidates(scrapedData),
+      reviewReason: needsVariantChoice(scrapedData) ? 'multiple_options' : 'manual_rescan',
       url: product.url,
       id: productId,
       html: scrapedData.html ? scrapedData.html.substring(0, 100_000) : null

@@ -1,4 +1,5 @@
 import type { StockStatus } from '../../../types/scraper';
+import type { PriceSourceError } from './health';
 
 /**
  * Optional price sources (issue #352).
@@ -8,10 +9,9 @@ import type { StockStatus } from '../../../types/scraper';
  * retailer (`retailer_configs.price_source`) and needs an instance-wide API key
  * (`system_settings`, write-only over the API). Without both, nothing runs.
  *
- * Its answer never decides the price on its own. The orchestration turns it
- * into one more `PriceCandidate` (method `price-source`) that goes through
- * `findPriceConsensus`, the saved preference and the out-of-stock guardrails
- * like any candidate read from the page.
+ * The orchestration turns its answer into one more `PriceCandidate` (method
+ * `price-source`) that goes through `findPriceConsensus`, the saved preference
+ * and the out-of-stock guardrails like any candidate read from the page.
  */
 export interface PriceSourceQuote {
   /** The price to offer as a candidate, or null when the source has no offer. */
@@ -20,10 +20,10 @@ export interface PriceSourceQuote {
   currency: string | null;
   name?: string | null;
   imageUrl?: string | null;
-  /** `unknown` when the source cannot tell; the page then decides alone. */
+  /** Used only when the page was not read. `unknown` when the source cannot tell. */
   stockStatus: StockStatus;
-  /** When the source last read the retailer, if it says. */
-  observedAt?: string | null;
+  /** When the source last read the retailer. Without a valid date the quote is not used. */
+  observedAt: string | null;
   /** One line for the scrape trace: which figure was chosen and why. */
   detail: string;
 }
@@ -31,7 +31,11 @@ export interface PriceSourceQuote {
 export interface PriceSourceRequest {
   url: string;
   apiKey: string;
-  timeoutMs: number;
+  /**
+   * Only return what the service already knows, without making it read the
+   * retailer or spend a credit. Used by the admin test and debug tools.
+   */
+  storedOnly: boolean;
 }
 
 export interface PriceSourceProvider {
@@ -43,10 +47,12 @@ export interface PriceSourceProvider {
   readonly retailer: string;
   /** Where an admin gets a key. */
   readonly website: string;
+  /** What each check sends to the service, shown to the admin next to the picker. */
+  readonly dataNotice: string;
 
   /**
    * Whether this provider can identify the listing behind a URL (an ASIN in an
-   * Amazon link, an item ID in a Walmart link). Pure: no network.
+   * Amazon link). Pure: no network.
    */
   supportsUrl(url: string): boolean;
 
@@ -64,5 +70,8 @@ export interface PriceSourceAdminView {
   label: string;
   retailer: string;
   website: string;
+  data_notice: string;
   has_api_key: boolean;
+  /** The last failed call, until one succeeds or the key changes. */
+  last_error: PriceSourceError | null;
 }

@@ -6,7 +6,10 @@ export interface PriceSourceAdminView {
   label: string;
   retailer: string;
   website: string;
+  /** What each check sends to the service. */
+  data_notice: string;
   has_api_key: boolean;
+  last_error: { message: string; at: string; paused_until: string | null } | null;
 }
 
 export const PriceSourceAdminService = {

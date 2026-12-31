@@ -1,16 +1,5 @@
 import { expect, test } from '@playwright/test';
-
-const authenticatedUser = {
-  id: 1,
-  email: 'acceptance@example.test',
-  name: 'Acceptance User',
-  currency: 'USD',
-  locale: 'en-US',
-  is_admin: false,
-  categories: [],
-};
-
-const adminUser = { ...authenticatedUser, is_admin: true };
+import { adminUser, authenticatedUser, seedAuth } from './helpers';
 
 const product = {
   id: 1,
@@ -52,6 +41,22 @@ test.beforeEach(async ({ page }) => {
       '/api/admin/logs': { logs: [], total: 0, page: 1, pages: 1 },
       '/api/admin/settings/ai': {},
       '/api/admin/settings/ai/gemini/models': { models: [], refreshed_at: '' },
+      '/api/admin/about': {
+        backend: {
+          version: '2.2.0',
+          channel: 'stable',
+          commitSha: null,
+          buildDate: null,
+          nodeVersion: 'v24.18.0',
+          platform: 'linux',
+          arch: 'x64',
+          timezone: 'UTC',
+          uptimeSeconds: 120,
+        },
+        database: { version: 'PostgreSQL 16', latestMigration: '033_coming_soon_is_not_out_of_stock' },
+        scraper: { configured: false, reachable: false, version: null, channel: null, commitSha: null, buildDate: null, nodeVersion: null, chromiumVersion: null, pool: null, error: null },
+        integrations: { ssoEnabled: false, aiConfigured: false, aiProvider: null, aiModel: null, fallbackSmtpConfigured: false, proxyConfigured: false, searxngEnabled: false },
+      },
       '/api/admin/auth': {
         policy: 'local', oidc_enabled: false, oidc_provider_name: null,
         oidc_issuer_url: null, oidc_client_id: null, has_client_secret: false,
@@ -87,6 +92,7 @@ test('clears an expired session and redirects a protected API request to login',
     sessionStorage.setItem('expired-session-seeded', 'true');
     localStorage.setItem('token', 'expired-token');
     localStorage.setItem('user', JSON.stringify(user));
+    localStorage.setItem('background-particles', 'disabled');
   }, authenticatedUser);
   await page.route('**/api/products', async (route) => {
     await route.fulfill({ status: 401, json: { error: 'Expired token' } });
@@ -102,10 +108,7 @@ test('clears an expired session and redirects a protected API request to login',
 
 test('shows a retryable dashboard error instead of the empty state', async ({ page }) => {
   let failRequests = true;
-  await page.addInitScript((user) => {
-    localStorage.setItem('token', 'acceptance-token');
-    localStorage.setItem('user', JSON.stringify(user));
-  }, authenticatedUser);
+  await seedAuth(page);
   await page.route('**/api/products', async (route) => {
     if (failRequests) {
       await route.fulfill({ status: 500, json: { error: 'Temporary failure' } });
@@ -119,7 +122,7 @@ test('shows a retryable dashboard error instead of the empty state', async ({ pa
   await expect(page.getByText('No products found')).not.toBeVisible();
 
   failRequests = false;
-  await page.getByRole('button', { name: 'Retry' }).click({ force: true });
+  await page.getByRole('button', { name: 'Retry' }).click();
   await expect(page.getByText('Acceptance Product')).toBeVisible();
 });
 
@@ -130,10 +133,7 @@ test('falls back from an unknown route to the protected products flow', async ({
 });
 
 test('uses canonical defaults when retired tab state is supplied', async ({ page }) => {
-  await page.addInitScript((user) => {
-    localStorage.setItem('token', 'acceptance-token');
-    localStorage.setItem('user', JSON.stringify(user));
-  }, adminUser);
+  await seedAuth(page, adminUser);
 
   await page.goto('/?tab=stats');
   await expect(page).toHaveURL(/\/products$/);
@@ -147,10 +147,7 @@ test('uses canonical defaults when retired tab state is supplied', async ({ page
 
 test('uses the preloaded detail cache while preserving state across nested sections', async ({ page }) => {
   let productRequests = 0;
-  await page.addInitScript((user) => {
-    localStorage.setItem('token', 'acceptance-token');
-    localStorage.setItem('user', JSON.stringify(user));
-  }, authenticatedUser);
+  await seedAuth(page);
   await page.route('**/api/products/1', async (route) => {
     productRequests += 1;
     await route.fulfill({ json: product });
@@ -166,22 +163,19 @@ test('uses the preloaded detail cache while preserving state across nested secti
   const pauseTracking = page.getByLabel('Pause Tracking (Disable scheduled checks)');
   await expect(pauseTracking).toBeVisible();
   await expect(page.locator('.detail-section-tabs')).toHaveCSS('display', 'flex');
-  await pauseTracking.check({ force: true });
+  await pauseTracking.check();
 
-  await page.getByRole('button', { name: 'Price History' }).click({ force: true });
+  await page.getByRole('button', { name: 'Price History' }).click();
   await expect(page).toHaveURL(/\/products\/1\/history$/);
   await expect.poll(() => productRequests).toBe(1);
 
-  await page.getByRole('button', { name: 'Advanced Settings' }).click({ force: true });
+  await page.getByRole('button', { name: 'Advanced Settings' }).click();
   await expect(page).toHaveURL(/\/products\/1\/settings$/);
   await expect(pauseTracking).toBeChecked();
 });
 
 test('renders each canonical application destination for an authenticated user', async ({ page }) => {
-  await page.addInitScript((user) => {
-    localStorage.setItem('token', 'acceptance-token');
-    localStorage.setItem('user', JSON.stringify(user));
-  }, authenticatedUser);
+  await seedAuth(page);
 
   await page.goto('/products');
   await expect(page.getByText('Acceptance Product')).toBeVisible();
@@ -197,10 +191,7 @@ test('renders each canonical application destination for an authenticated user',
 });
 
 test('exposes product creation from the products dashboard', async ({ page }) => {
-  await page.addInitScript((user) => {
-    localStorage.setItem('token', 'acceptance-token');
-    localStorage.setItem('user', JSON.stringify(user));
-  }, authenticatedUser);
+  await seedAuth(page);
 
   await page.goto('/products');
   const addProductLinks = page.getByRole('link', { name: 'Add Product' });
@@ -209,10 +200,7 @@ test('exposes product creation from the products dashboard', async ({ page }) =>
 });
 
 test('renders every settings section at its canonical path', async ({ page }) => {
-  await page.addInitScript((user) => {
-    localStorage.setItem('token', 'acceptance-token');
-    localStorage.setItem('user', JSON.stringify(user));
-  }, authenticatedUser);
+  await seedAuth(page);
 
   for (const [path, heading] of [
     ['/settings/profile', 'User Profile'],
@@ -228,10 +216,7 @@ test('renders every settings section at its canonical path', async ({ page }) =>
 });
 
 test('renders combined product view and sub-routes', async ({ page }) => {
-  await page.addInitScript((user) => {
-    localStorage.setItem('token', 'acceptance-token');
-    localStorage.setItem('user', JSON.stringify(user));
-  }, authenticatedUser);
+  await seedAuth(page);
 
   const mockItem = {
     id: 42,
@@ -290,29 +275,27 @@ test('renders combined product view and sub-routes', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Acceptance Canonical Item' })).toBeVisible();
   await expect(page.getByText('Current Lowest Price')).toBeVisible();
 
-  await page.getByRole('button', { name: 'Combined Price History' }).click({ force: true });
+  await page.getByRole('button', { name: 'Combined Price History' }).click();
   await expect(page).toHaveURL(/\/items\/42\/history$/);
   await expect(page.getByText('Price Movement by Store')).toBeVisible();
 
-  await page.getByRole('button', { name: 'Stock Availability' }).click({ force: true });
+  await page.getByRole('button', { name: 'Stock Availability' }).click();
   await expect(page).toHaveURL(/\/items\/42\/stock$/);
   await expect(page.getByText('Synchronized Availability Timeline')).toBeVisible();
 
-  await page.getByRole('button', { name: 'Alerts & Notifications' }).click({ force: true });
+  await page.getByRole('button', { name: 'Alerts & Notifications' }).click();
   await expect(page).toHaveURL(/\/items\/42\/notifications$/);
   await expect(page.getByText('Product Alerts & Notifications')).toBeVisible();
 });
 
 test('allows admins into every admin section and exposes guarded debug', async ({ page }) => {
-  await page.addInitScript((user) => {
-    localStorage.setItem('token', 'acceptance-token');
-    localStorage.setItem('user', JSON.stringify(user));
-  }, adminUser);
+  await seedAuth(page, adminUser);
 
-  for (const path of ['system', 'selectors', 'retailers', 'users', 'tokens', 'auth', 'ai', 'logs']) {
+  for (const path of ['system', 'selectors', 'retailers', 'users', 'tokens', 'auth', 'ai', 'logs', 'about']) {
     await page.goto(`/admin/${path}`);
     await expect(page.getByRole('heading', { name: 'System Administration' })).toBeVisible();
   }
+  await expect(page.getByRole('heading', { name: 'Service Versions' })).toBeVisible();
 
   await page.goto('/admin/debug');
   await expect(page.getByRole('heading', { name: 'Debug Access Restricted' })).toBeVisible();
@@ -327,10 +310,7 @@ test('allows admins into every admin section and exposes guarded debug', async (
  * draft-to-request mapping is the part that only exists at runtime.
  */
 test('keeps notification channel credentials write-only', async ({ page }) => {
-  await page.addInitScript((user) => {
-    localStorage.setItem('token', 'acceptance-token');
-    localStorage.setItem('user', JSON.stringify(user));
-  }, authenticatedUser);
+  await seedAuth(page);
 
   const stored = {
     telegram_bot_token: null,
@@ -395,10 +375,7 @@ test('keeps notification channel credentials write-only', async ({ page }) => {
  * channel. The server sends the format instead.
  */
 test('keeps a plain-text webhook template valid when its headers are withheld', async ({ page }) => {
-  await page.addInitScript((user) => {
-    localStorage.setItem('token', 'acceptance-token');
-    localStorage.setItem('user', JSON.stringify(user));
-  }, authenticatedUser);
+  await seedAuth(page);
 
   const stored = {
     telegram_enabled: true,
@@ -461,10 +438,7 @@ test('keeps a plain-text webhook template valid when its headers are withheld', 
  * has not touched must not lock the rest of it (issue #272).
  */
 test('does not let an untouched webhook block saving another channel', async ({ page }) => {
-  await page.addInitScript((user) => {
-    localStorage.setItem('token', 'acceptance-token');
-    localStorage.setItem('user', JSON.stringify(user));
-  }, authenticatedUser);
+  await seedAuth(page);
 
   const stored = {
     telegram_enabled: true,
@@ -503,10 +477,7 @@ test('does not let an untouched webhook block saving another channel', async ({ 
 });
 
 test('lists notification history and marks every alert as read', async ({ page }) => {
-  await page.addInitScript((user) => {
-    localStorage.setItem('token', 'acceptance-token');
-    localStorage.setItem('user', JSON.stringify(user));
-  }, authenticatedUser);
+  await seedAuth(page);
   let readAllRequests = 0;
   const alert = { id: 9, user_id: 1, type: 'price_drop', title: 'Price dropped', message: 'Now $20', is_read: false, data: {}, created_at: '2026-01-01T00:00:00.000Z' };
   await page.route('**/api/notifications/**', async (route) => {
@@ -521,17 +492,14 @@ test('lists notification history and marks every alert as read', async ({ page }
   });
 
   await page.goto('/notifications');
-  await page.getByRole('button', { name: 'Alert History' }).click({ force: true });
+  await page.getByRole('button', { name: 'Alert History' }).click();
   await expect(page.getByText('Price dropped')).toBeVisible();
-  await page.getByRole('button', { name: 'Mark all read' }).click({ force: true });
+  await page.getByRole('button', { name: 'Mark all read' }).click();
   await expect.poll(() => readAllRequests).toBe(1);
 });
 
 test('removes a deleted detail product from the dashboard cache', async ({ page }) => {
-  await page.addInitScript((user) => {
-    localStorage.setItem('token', 'acceptance-token');
-    localStorage.setItem('user', JSON.stringify(user));
-  }, authenticatedUser);
+  await seedAuth(page);
   let deleted = false;
   await page.route('**/api/products/1', async (route) => {
     if (route.request().method() === 'DELETE') {
@@ -542,8 +510,8 @@ test('removes a deleted detail product from the dashboard cache', async ({ page 
   });
   await page.route('**/api/products', async (route) => route.fulfill({ json: deleted ? [] : [product] }));
   await page.goto('/products/1');
-  await page.getByRole('button', { name: 'Stop Tracking' }).first().click({ force: true });
-  await page.getByRole('button', { name: 'Stop Tracking' }).last().click({ force: true });
+  await page.getByRole('button', { name: 'Stop Tracking' }).first().click();
+  await page.getByRole('button', { name: 'Stop Tracking' }).last().click();
   await expect(page).toHaveURL(/\/products$/);
   await expect(page.getByText('No tracked products yet')).toBeVisible();
 });
@@ -553,10 +521,7 @@ test('renders currency and dates without throwing when user locale is null', asy
   const pageErrors: Error[] = [];
   page.on('pageerror', (err) => pageErrors.push(err));
 
-  await page.addInitScript((user) => {
-    localStorage.setItem('token', 'acceptance-token');
-    localStorage.setItem('user', JSON.stringify(user));
-  }, nullLocaleUser);
+  await seedAuth(page, nullLocaleUser);
 
   await page.route('**/api/profile', async (route) => {
     await route.fulfill({ json: { ...nullLocaleUser, categories: ['Games'] } });
@@ -579,10 +544,7 @@ test('renders currency and dates without throwing when user locale is null', asy
 });
 
 test('toggles background particle animations and persists preference', async ({ page }) => {
-  await page.addInitScript((user) => {
-    localStorage.setItem('token', 'acceptance-token');
-    localStorage.setItem('user', JSON.stringify(user));
-  }, authenticatedUser);
+  await seedAuth(page, authenticatedUser, { disableParticles: false });
 
   await page.goto('/settings/appearance');
   await expect(page.getByRole('heading', { name: 'Background Animations' })).toBeVisible();

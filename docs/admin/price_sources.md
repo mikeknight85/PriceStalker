@@ -2,12 +2,17 @@
 
 A price source is a third-party API that answers "what does this listing cost now" without PriceStalker reading the retailer's page. It is **off by default**, set **per retailer**, and needs an API key. A retailer without a source, or a source without a key, scrapes exactly as before.
 
-Two sources are available (issue #352):
+One source is available (issue #352):
 
-| Source | Retailer | What it reads | Key from |
+| Source | Retailer | What is used | Key from |
 | :--- | :--- | :--- | :--- |
-| **Asin** | Amazon (`.com`, `.co.uk`, `.de`, `.fr`, `.it`, `.es`, `.ca`, `.co.jp`, `.com.br`, `.com.mx`, `.in`) | The offers on an ASIN: Amazon's own price, kept apart from marketplace sellers | [asin.dev](https://www.asin.dev) |
-| **Waltrack** | Walmart (`walmart.com`) | The item's price, stock, title and image from its latest check | [waltrack.dev](https://www.waltrack.dev) |
+| **Asin** | Amazon (`.com`, `.co.uk`, `.de`, `.fr`, `.it`, `.es`, `.ca`, `.co.jp`, `.com.br`, `.com.mx`, `.in`) | The price of Amazon's own offer | [asin.dev](https://www.asin.dev) |
+
+---
+
+## What is shared
+
+On every check, the ASIN and the Amazon store of each tracked product of that retailer are sent to asin.dev, under the account the API key belongs to. The service can therefore tell which products that account follows. Nothing else is sent: no user name, price, target or page content. The same notice is shown next to the picker.
 
 ---
 
@@ -22,33 +27,54 @@ Each Amazon store is its own retailer in PriceStalker, so `amazon.com` and `amaz
 
 ---
 
-## How the answer is used
+## Which price is used
 
-The source never decides the price on its own. On each scrape of a retailer with a source:
+Only the offer sold by **Amazon itself**. When Amazon does not sell the item, the source gives no price and the page decides alone.
 
-1. The API call runs **alongside** the page fetch.
-2. Its price joins the page's candidates as one more candidate, method `price-source` (shown as **Price API** in the Voting Modal), with a consensus weight of **2.0**: level with JSON-LD, above generic selectors, below the retailer's own rules (`custom-css` 2.5, `custom-regex` 2.6). When it agrees with the page it corroborates it; when it disagrees with a retailer rule the rule wins; a tie with JSON-LD goes to arbitration as any tie does.
-3. Deal and pre-order prices keep their strict priority, a saved Voting Modal choice is honoured as usual (including choosing the Price API candidate), and the **out-of-stock guardrails still apply**: `price-source` is not a high-confidence method, so a page that says out of stock nullifies it and asks for review.
-4. Its stock status is used only when the page did not determine one; its title and image fill only what the page did not provide.
-5. **Fallback:** when the page cannot be fetched at all (timeout, connection refused, browser scraper failure), the scrape continues with the source's candidate alone, through the same consensus phase. A page that is gone (404/410, soft 404) stays `not_available` whatever the source says. A bot challenge is still recorded against the retailer, even when the source supplies the price.
+The API also returns the cheapest offer of all sellers. It is not used, because it can be a different kind of price from the one on the page: it is not always the featured offer, its delivery cost is separate, and the API recognises used offers only from Amazon's own outlet.
 
-Quotes older than 48 hours are dropped. Every step appears in the scrape trace under `Price Source | ...`.
+An answer is also dropped when it is older than 30 hours, has no date, or is in another currency than the product's last price or the prices on the page. It is not asked for when the product tracks a chosen option (size, colour) of the page.
 
 ---
 
-## Cost and side effects
+## How the answer is used
 
-- **Asin** calls `POST /offers` for the ASIN. That costs one credit per call, unless the same ASIN was read by anyone in the last three hours, in which case the stored read is returned free. The number of calls follows the product's check interval.
-- **Waltrack** has no call that reads Walmart on demand without tracking the item. PriceStalker therefore adds the item to the key's Waltrack watchlist (`POST /products`, which returns the item unchanged when it is already tracked). The watchlist entry takes one product slot and is checked daily by Waltrack, about 30 credits a month. When PriceStalker creates the entry, it turns the entry's drop alert off, since PriceStalker sends its own notifications. The price PriceStalker receives is Waltrack's latest check, at most a day old.
+### When the page was read
 
-Both services have a free plan (50 products checked daily, 200 API requests a month) and paid plans for heavier use.
+The price joins the page's candidates as one more candidate, method `price-source` (shown as **Price API** in the Voting Modal), with a consensus weight of **2.0**: level with JSON-LD, above generic selectors, below the retailer's own rules (`custom-css` 2.5, `custom-regex` 2.6). When it disagrees with a retailer rule the rule wins; a tie with JSON-LD goes to arbitration as any tie does. Deal and pre-order prices keep their strict priority.
 
-Every scrape of a product on a retailer with a source makes one API request, so the number of requests follows the check interval. At the default interval of 12 hours a product makes about 60 requests a month per source, and the free plan's 200 requests cover about three products. For more, use a paid plan or a longer interval on those products.
+The stock status always comes from the page. If the page says out of stock, a **Price API** price is dropped and sent for review, and its agreement with a page price does not count as a second source for it.
 
-Two more things call the API:
+### When the page could not be read
 
-- **Test** in the retailer editor and **Debug** extraction run with the configuration being edited. If a source is selected there, they call it like a scrape does: an Asin request (and a credit unless that ASIN was read in the last three hours), or a Waltrack request that adds the item to the watchlist.
-- The API call starts at the same time as the page fetch. If the page then turns out to be gone (404, 410, soft 404), the answer is ignored, but the call has already been made and counted.
+After a timeout, a connection error or a bot challenge, the source's price is used alone:
+
+- the price is recorded, and marked as coming from the API;
+- **no alert is sent** (price drop, target price, back in stock, price announced);
+- the stock status stays as it was, and the API's is used only if none was known;
+- the check still counts as a failed page, so the product page says so and the usual notice is sent if the failures continue.
+
+The next page that is read is compared with the last *page* price, not with the API's. A real price change is therefore still reported, one check later.
+
+A page that is gone (404/410, soft 404) stays gone, and a shop under maintenance keeps its last price, whatever the source says.
+
+### Choosing "Price API" for a product
+
+The source becomes a product's preferred method only when a user picks **Price API** in the Voting Modal. A check never sets it. Picking it changes nothing in the retailer's rules.
+
+Every step appears in the scrape trace under `Price Source | ...`.
+
+---
+
+## Cost and failures
+
+Each check of a product makes one API request (`POST /offers`). It costs one credit, unless the same ASIN was read by anyone in the last three hours, in which case that read is returned free. The call starts with the page fetch, so it is also made when the page then turns out to be gone.
+
+At the default interval of 12 hours a product makes about 60 requests a month. The free plan's 200 requests a month cover about three products. For more, use a paid plan or a longer interval on those products.
+
+**Test** in the retailer editor, **Debug** extraction and the MCP tool `debug_extract` only ask for the last known offers (`GET /offers`). That never reads Amazon or spends a credit, but it does count as one API request. **Discover Variants** does not call the source.
+
+When the service refuses the key or the quota is used up (HTTP 401, 402, 403 or 429), calls to it pause until the time in its `Retry-After` header, or for one hour without one, and products are read from the page only. The last error and the end of the pause are shown next to the key. Saving a key ends the pause; so does a restart.
 
 ---
 
@@ -58,7 +84,7 @@ The keys are write-only over the API, like the OIDC client secret:
 
 | Method | Endpoint | Description |
 | :--- | :--- | :--- |
-| `GET` | `/api/admin/price-sources` | The registered sources, each with `has_api_key`. Never the key. |
+| `GET` | `/api/admin/price-sources` | The registered sources, each with `data_notice`, `has_api_key` and `last_error` (`message`, `at`, `paused_until`, or `null`). Never the key. |
 | `PUT` | `/api/admin/price-sources/:id` | Body `{ "api_key": ... }`: a string sets it, `null` or `""` removes it, an absent field leaves it as is. |
 | `POST` | `/api/admin/retailers` | `price_source`: a source id, or `null` for none. An unknown id is refused with 400. |
 

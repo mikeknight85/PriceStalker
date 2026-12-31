@@ -6,6 +6,7 @@ import { evaluateSelector } from '../../core/engine';
 import { logger } from '../../../../utils/system/logger';
 
 import type { StockCandidate } from './index';
+import { findFulfillmentNotice, maskFulfillmentNegationPhrases, type StockPhraseSet } from './generic';
 
 /**
  * Extracts stock status using site-specific custom selectors.
@@ -13,7 +14,7 @@ import type { StockCandidate } from './index';
 export function checkCustomStockSelectors(
   $: CheerioAPI, 
   domainConfig: Partial<RetailerConfig>,
-  phrases?: { pre: string[], oos: string[], is: string[] },
+  phrases?: StockPhraseSet,
   isGlobal = false,
   html: string = ''
 ): StockCandidate[] {
@@ -50,14 +51,25 @@ export function checkCustomStockSelectors(
         }
 
         if (lowerText) {
+          const shouldMaskFulfillment = isGlobal || !domainConfig.out_of_stock_phrases?.length;
+          // In-stock phrases read the masked text too: "not available in store"
+          // contains "available", which would otherwise read as in stock.
+          const searchText = shouldMaskFulfillment
+            ? maskFulfillmentNegationPhrases(lowerText, phrases?.fulfillmentNegation)
+            : lowerText;
+
+          const notice = shouldMaskFulfillment
+            ? findFulfillmentNotice(lowerText.replace(/\s+/g, ' '), phrases?.fulfillmentNegation)
+            : null;
+
           let matchedStatus: StockStatus | null = null;
           if (memberPhrases.some((p: string) => lowerText.includes(p.toLowerCase()))) {
             matchedStatus = 'member_only';
           } else if (prePhrases.some((p: string) => lowerText.includes(p.toLowerCase()))) {
             matchedStatus = 'pre_order';
-          } else if (oosPhrases.some((p: string) => lowerText.includes(p.toLowerCase()))) {
+          } else if (oosPhrases.some((p: string) => searchText.includes(p.toLowerCase()))) {
             matchedStatus = 'out_of_stock';
-          } else if (isPhrases.some((p: string) => lowerText.includes(p.toLowerCase()))) {
+          } else if (isPhrases.some((p: string) => searchText.includes(p.toLowerCase()))) {
             matchedStatus = 'in_stock';
           }
 
@@ -69,6 +81,9 @@ export function checkCustomStockSelectors(
               context: text.trim(),
               confidence
             });
+          } else if (notice) {
+            // Never wins; it only explains why the status is unknown (issue #391).
+            candidates.push({ value: 'unknown', method: methodLabel, selector: s, context: notice, confidence: 0.10 });
           } else {
             // Not pushed as a candidate (issue #167).
             //

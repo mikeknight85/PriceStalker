@@ -1,8 +1,11 @@
 import { productRepository, ProductWithLatestPrice } from '../../../../models';
 import { productPersistenceService } from '../ProductPersistenceService';
+import { productVariantService } from '../ProductVariantService';
 import { sanitizeProductName } from '../utils';
 import { logger } from '../../../../utils/system/logger';
 import { FALLBACK_REFRESH_INTERVAL_SECONDS } from '../../../../utils/system/check-interval';
+import { isStockUnknownReason } from '../../../../types/availability';
+import { readVariantTarget, toVariantIdentity } from '../../../../types/variants';
 
 export class ProductConfirmationService {
   /**
@@ -29,6 +32,7 @@ export class ProductConfirmationService {
       throw err;
     }
 
+    const variant = readVariantTarget(options);
     const product = await productRepository.create(
       userId,
       url,
@@ -38,7 +42,8 @@ export class ProductConfirmationService {
       (stockStatus || 'unknown') as any,
       'confirmed',
       category || null,
-      options.itemId ? Number(options.itemId) : undefined
+      options.itemId ? Number(options.itemId) : undefined,
+      ...(variant ? [toVariantIdentity(variant)] : [])
     );
 
     await productPersistenceService.saveScrapeResult(
@@ -46,10 +51,14 @@ export class ProductConfirmationService {
       userId, 
       {
         ...options,
+        // Picking a price is the review. Without this the pick itself would not
+        // be recorded, and the next check would have nothing to compare with.
+        needsReview: false,
         price: { price: selectedPrice, currency: selectedCurrency },
         memberPrice,
         originalPrice,
         selectedMethod,
+        methodPickedByUser: true,
         html
       } as any, 
       'manual-add',
@@ -73,6 +82,13 @@ export class ProductConfirmationService {
       throw err;
     }
 
+    // Before saving, so that the save compares with the variant just picked and
+    // the status it records is not cleared again afterwards.
+    await productVariantService.setFromSelection(product, selection);
+    if (product.unavailable_reason && !isStockUnknownReason(product.unavailable_reason)) {
+      await productRepository.clearFailureState(productId);
+    }
+
     await productPersistenceService.saveScrapeResult(
       productId,
       userId,
@@ -81,7 +97,8 @@ export class ProductConfirmationService {
         price: selectedPrice !== undefined ? { price: selectedPrice, currency: selectedCurrency } : undefined,
         memberPrice,
         originalPrice,
-        selectedMethod
+        selectedMethod,
+        methodPickedByUser: true
       } as any,
       'manual-confirm',
       selection.selector

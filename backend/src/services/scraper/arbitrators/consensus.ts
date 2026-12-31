@@ -79,6 +79,7 @@ export function findPriceConsensus(candidates: PriceCandidate[]) {
     else if (c.method === 'custom-regex') weight = 2.6;
     else if (c.method === 'custom-css') weight = 2.5;
     else if (c.method === 'json-ld') weight = 2.0;
+    else if (c.method === 'schema-microdata') weight = 1.5;
     // An opted-in price API (issue #352). Level with JSON-LD: enough to reach
     // consensus alone when the page yields nothing, outvoted by a retailer's
     // own rule, and a tie (so arbitration) when it disagrees with JSON-LD.

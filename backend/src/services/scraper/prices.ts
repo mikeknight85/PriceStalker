@@ -5,7 +5,12 @@ import {
 } from '../../types/scraper';
 import { RetailerConfig } from '../../models';
 import { settingsCache } from '../../utils/cache';
-import { extractCustomCandidates, extractGenericPriceCandidates, extractJsonLdCandidates } from './extractors/prices';
+import {
+  extractCustomCandidates,
+  extractGenericPriceCandidates,
+  extractJsonLdCandidates,
+  extractMicrodataPriceCandidates,
+} from './extractors/prices';
 import { logger } from '../../utils/system/logger';
 
 /**
@@ -74,17 +79,25 @@ export async function extractAllPriceCandidates(
   domainConfig: RetailerConfig | undefined,
   currencyHint: string | undefined,
   localeHint: string | undefined,
-  extractionSteps: string[]
+  extractionSteps: string[],
+  targetUrl?: string
 ): Promise<PriceCandidate[]> {
   const allCandidates: PriceCandidate[] = [];
   
   // 1. JSON-LD Candidates (Special Handling)
   const settings = await settingsCache.getAISettings();
   const jsonLdPriceKey = domainConfig?.jsonld_price_key || settings?.jsonld_price_key || 'price';
-  const jsonLd = extractJsonLdCandidates($, currencyHint || undefined, jsonLdPriceKey, localeHint);
+  const jsonLd = extractJsonLdCandidates($, currencyHint || undefined, jsonLdPriceKey, localeHint, targetUrl);
   if (jsonLd.length > 0) {
     allCandidates.push(...jsonLd);
     traceStep(extractionSteps, `Extract | JSON-LD | Found ${jsonLd.length} candidates`);
+  }
+
+  // 1b. Scoped Schema.org Microdata Candidates
+  const microdata = extractMicrodataPriceCandidates($, currencyHint || undefined, localeHint);
+  if (microdata.length > 0) {
+    allCandidates.push(...microdata);
+    traceStep(extractionSteps, `Extract | Microdata | Found ${microdata.length} candidates`);
   }
 
   // 2. Main Iterative Passes (Deals, Member, Pre-order, Original)

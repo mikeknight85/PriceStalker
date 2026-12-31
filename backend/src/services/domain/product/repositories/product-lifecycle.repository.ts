@@ -4,8 +4,9 @@ import {
   StockStatus,
   AIStatus
 } from '../../../../models/types';
+import type { VariantIdentity } from '../../../../types/variants';
 import { getSmartJitter } from '../../../../utils/system/scheduler-helpers';
-import { itemRepository } from './item.repository';
+import { itemRepository, pickUsableImageUrl } from './item.repository';
 
 export const productLifecycleRepository = {
   create: async (
@@ -17,7 +18,13 @@ export const productLifecycleRepository = {
     stockStatus: StockStatus = 'unknown',
     aiStatus: AIStatus = null,
     category: string | null = null,
-    existingItemId?: number
+    existingItemId?: number,
+    variant?: {
+      variant_options?: string[] | null;
+      variant_id?: string | null;
+      variant_label?: string | null;
+      variant_key?: string;
+    }
   ): Promise<Product> => {
     const jitter = getSmartJitter(refreshInterval);
     const initialDelaySeconds = Math.max(60, Math.floor(refreshInterval / 2) + jitter);
@@ -47,6 +54,10 @@ export const productLifecycleRepository = {
         if (category === null || category === undefined) {
           category = item.category;
         }
+        const usableImage = pickUsableImageUrl(imageUrl);
+        if (usableImage) {
+          await itemRepository.updateImageIfMissingOrCorrupted(targetItemId, usableImage, client);
+        }
       } else {
         const item = await itemRepository.create(
           userId,
@@ -60,10 +71,29 @@ export const productLifecycleRepository = {
       }
 
       const result = await client.query(
-        `INSERT INTO products (user_id, url, name, image_url, refresh_interval, stock_status, ai_status, next_check_at, category, item_id, is_primary)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, CURRENT_TIMESTAMP + ($8 || ' seconds')::interval, $9, $10, $11)
+        `INSERT INTO products (
+           user_id, url, name, image_url, refresh_interval, stock_status, ai_status, next_check_at, category, item_id, is_primary,
+           variant_options, variant_id, variant_label, variant_key
+         )
+         VALUES ($1, $2, $3, $4, $5, $6, $7, CURRENT_TIMESTAMP + ($8 || ' seconds')::interval, $9, $10, $11, $12, $13, $14, $15)
          RETURNING *`,
-        [userId, url, name, imageUrl, refreshInterval, stockStatus, aiStatus, initialDelaySeconds, category, targetItemId, isPrimary]
+        [
+          userId,
+          url,
+          name,
+          imageUrl,
+          refreshInterval,
+          stockStatus,
+          aiStatus,
+          initialDelaySeconds,
+          category,
+          targetItemId,
+          isPrimary,
+          variant?.variant_options ? JSON.stringify(variant.variant_options) : null,
+          variant?.variant_id || null,
+          variant?.variant_label || null,
+          variant?.variant_key || '',
+        ]
       );
 
       await client.query('COMMIT');
@@ -90,6 +120,8 @@ export const productLifecycleRepository = {
       ai_extraction_disabled?: boolean;
       needs_price_review?: boolean;
       ai_status?: string;
+      is_marketplace?: boolean;
+      is_online_only?: boolean;
     },
     client?: any,
     options?: { asAdmin?: boolean }
@@ -108,7 +140,8 @@ export const productLifecycleRepository = {
     const updateableFields = [
       'name', 'image_url', 'refresh_interval',
       'ai_verification_disabled', 'ai_extraction_disabled',
-      'checking_paused', 'category', 'stock_status', 'needs_price_review', 'ai_status'
+      'checking_paused', 'category', 'stock_status', 'needs_price_review', 'ai_status',
+      'is_marketplace', 'is_online_only'
     ];
 
     for (const field of updateableFields) {
@@ -190,6 +223,50 @@ export const productLifecycleRepository = {
       values
     );
     return result.rows[0] || null;
+  },
+
+  /**
+   * Sets what a listing tracks. `startOver` drops everything that described the
+   * previous variant or URL: status, tracked price, saved method and failures.
+   * Price history stays, and `variant_changed_at` marks where the new variant
+   * begins so that no alert compares across it.
+   */
+  setVariant: async (
+    id: number,
+    listing: VariantIdentity & { url: string; variant_key: string },
+    options: { startOver?: boolean } = {}
+  ): Promise<void> => {
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      // The lock saveScrapeResult takes: a check that is being saved finishes
+      // first, and one that comes later sees the new variant.
+      await client.query('SELECT pg_advisory_xact_lock($1)', [id]);
+      await client.query(
+      `UPDATE products SET
+         url = $2, variant_options = $3, variant_id = $4, variant_label = $5, variant_key = $6
+         ${options.startOver ? `,
+         variant_changed_at = CURRENT_TIMESTAMP, stock_status = 'unknown', anchor_price = NULL,
+         preferred_extraction_method = NULL, needs_price_review = false, failure_streak = 0,
+         page_gone_streak = 0, unavailable_reason = NULL,
+         checking_paused = checking_paused AND NOT auto_paused, auto_paused = false` : ''}
+       WHERE id = $1`,
+      [
+        id,
+        listing.url,
+        listing.variant_options ? JSON.stringify(listing.variant_options) : null,
+        listing.variant_id,
+        listing.variant_label,
+        listing.variant_key,
+      ]
+      );
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
   },
 
   delete: async (id: number, userId: number, options?: { asAdmin?: boolean }): Promise<boolean> => {

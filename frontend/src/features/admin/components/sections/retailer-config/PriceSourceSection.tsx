@@ -3,6 +3,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { RetailerConfig } from '../../../../../types/api';
 import PasswordInput from '../../../../../components/PasswordInput';
 import { useToast } from '../../../../../context/ToastContext';
+import { useAuth } from '../../../../auth';
+import { formatDateTime } from '../../../../../utils/format';
 import { apiErrorMessage } from '../../../../../api/error';
 import { adminPriceSourcesQuery, queryKeys } from '../../../../../api/queries';
 import { PriceSourceAdminService, PriceSourceAdminView } from '../../../services/PriceSourceAdminService';
@@ -21,6 +23,7 @@ interface PriceSourceSectionProps {
  */
 export default function PriceSourceSection({ draftConfig, onUpdateConfig }: PriceSourceSectionProps) {
   const { showToast } = useToast();
+  const { user } = useAuth();
   const queryClient = useQueryClient();
   const { data } = useQuery(adminPriceSourcesQuery());
   // The e2e suite and a misconfigured proxy answer with {}; render without it.
@@ -54,11 +57,12 @@ export default function PriceSourceSection({ draftConfig, onUpdateConfig }: Pric
           <span style={{ fontWeight: 600, fontSize: '0.875rem' }}>Price Source (optional)</span>
           <small style={{ display: 'block', color: 'var(--text-muted)', fontSize: '0.75rem', marginTop: '0.125rem' }}>
             Ask a price API for this retailer as well as reading the page. Its answer is one more candidate in the
-            price vote, and is used alone when the page cannot be fetched.
+            price vote. When the page cannot be read it is used alone, without price or stock alerts.
           </small>
         </div>
         <select
           className="form-control"
+          aria-label="Price source"
           style={{ width: 'auto', minWidth: '220px' }}
           value={selectedId}
           onChange={e => onUpdateConfig({ price_source: e.target.value || null })}
@@ -75,12 +79,17 @@ export default function PriceSourceSection({ draftConfig, onUpdateConfig }: Pric
 
       {selected && (
         <div style={{ marginTop: '0.75rem', paddingTop: '0.75rem', borderTop: '1px solid var(--border)' }}>
+          <p style={{ margin: '0 0 0.75rem', fontSize: '0.8125rem' }}>
+            <strong>Data sharing:</strong> {selected.data_notice}
+          </p>
           <label style={{ fontSize: '0.8125rem', fontWeight: 500, marginBottom: '0.25rem', display: 'block' }}>
             {selected.label} API key {selected.has_api_key ? '(set)' : '(not set)'}
           </label>
           <div style={{ display: 'flex', gap: '0.5rem' }}>
             <div style={{ flex: 1 }}>
               <PasswordInput secret
+                className="form-control"
+                aria-label={`${selected.label} API key`}
                 value={apiKey}
                 onChange={e => setApiKey(e.target.value)}
                 placeholder={selected.has_api_key ? '••••••• (leave empty to keep existing)' : 'Paste the API key'}
@@ -105,6 +114,14 @@ export default function PriceSourceSection({ draftConfig, onUpdateConfig }: Pric
               </button>
             )}
           </div>
+          {selected.last_error && (
+            <div role="status" style={{ fontSize: '0.8125rem', color: 'var(--danger)', marginTop: '0.375rem' }}>
+              Last call failed: {selected.last_error.message} ({formatDateTime(selected.last_error.at, user?.locale)}).
+              {selected.last_error.paused_until && (
+                <> Calls are paused until {formatDateTime(selected.last_error.paused_until, user?.locale)}, or until a new key is saved.</>
+              )}
+            </div>
+          )}
           <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '0.375rem' }}>
             The key is shared by every {selected.retailer} retailer that uses {selected.label} and is never shown again
             once saved. Calls count against the plan of the key; get one at{' '}

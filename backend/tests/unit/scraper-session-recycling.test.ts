@@ -69,16 +69,16 @@ function fakeProcess(options: FakeBrowserOptions): FakeProcess {
 function fakeBrowser(options: FakeBrowserOptions = {}): { browser: PuppeteerBrowser; proc: FakeProcess } {
   const mode = options.close ?? 'resolves';
   const proc = fakeProcess(options);
+  const connected = options.connected ?? true;
   const browser = {
-    connected: options.connected ?? true,
-    version: () =>
+    browser: () => ({ isConnected: () => connected }),
+    cookies: () =>
       options.answersCdp === false
-        ? new Promise<string>(() => {})
-        : Promise.resolve('HeadlessChrome/154.0.0.0'),
-    process: () => proc,
+        ? new Promise<unknown[]>(() => {})
+        : Promise.resolve([]),
     close: () => {
       if (mode === 'hangs') return new Promise<void>(() => {});
-      if (mode === 'rejects') return Promise.reject(new Error("Network.enable timed out. Increase the 'protocolTimeout' setting"));
+      if (mode === 'rejects') return Promise.reject(new Error('Target closed'));
       return Promise.resolve();
     },
   };
@@ -106,6 +106,7 @@ async function sessionWithProfile(over: Partial<BrowserSession> = {}): Promise<B
     userDataDir: dir,
     tainted: false,
     taintReason: null,
+    warmedOrigins: new Set<string>(),
     ...over,
   };
 
@@ -166,24 +167,14 @@ describe('closeSession still removes the profile directory (issue #208)', () => 
 });
 
 describe('a wedged browser does not stall the request path (issue #254)', () => {
-  it('gives up on the graceful close and kills the process instead', async () => {
+  it('gives up on the graceful close after BROWSER_CLOSE_TIMEOUT_MS and still reaps the profile', async () => {
     vi.useFakeTimers();
-    const killSpy = vi.spyOn(process, 'kill').mockReturnValue(true);
     const wedged = fakeBrowser({ close: 'hangs', alive: true, answersCdp: false, pid: 4242 });
     const session = await sessionWithProfile({ browser: wedged.browser });
     const dir = session.userDataDir ?? '';
 
     const closing = closeSession(session);
-    // Puppeteer would wait its 180s protocolTimeout here. Nothing may.
     await vi.advanceTimersByTimeAsync(BROWSER_CLOSE_TIMEOUT_MS);
-
-    // The negative pid takes Chromium's whole process group.
-    expect(killSpy).toHaveBeenCalledWith(-4242, 'SIGKILL');
-
-    // And the profile is still reaped once the process is really gone, which
-    // is the #208 contract this must not break.
-    wedged.proc.exitCode = 137;
-    wedged.proc.emit('exit');
     await closing;
     vi.useRealTimers();
     expect(await exists(dir)).toBe(false);

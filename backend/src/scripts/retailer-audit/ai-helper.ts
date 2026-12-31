@@ -21,7 +21,9 @@ export async function runAiAudit(
       true, 
       true, 
       retailer, 
-      productId
+      productId,
+      undefined,
+      { mode: 'off' }
     );
 
     if (!scraped.html) {

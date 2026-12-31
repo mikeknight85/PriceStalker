@@ -1,8 +1,25 @@
 import pool from '../../../../config/database';
 import { Item } from '../../../../models/types';
 import { syncUserCategories } from '../utils/category-sync';
+import { resolveImageUrl } from '../../../scraper/metadata/image-url';
 
 type Executor = { query: (text: string, values?: unknown[]) => Promise<{ rows: any[]; rowCount: number | null }> };
+
+/**
+ * Picks the first usable, non-corrupted, non-placeholder image URL from a list
+ * of candidates. Used when propagating images onto an item during attach/merge/add.
+ */
+export function pickUsableImageUrl(...urls: Array<string | null | undefined>): string | null {
+  for (const raw of urls) {
+    if (typeof raw !== 'string') continue;
+    const trimmed = raw.trim();
+    if (!trimmed) continue;
+    if (trimmed.endsWith('/c_fill') || trimmed.endsWith('/c_fill/') || trimmed.endsWith('/')) continue;
+    const resolved = resolveImageUrl(trimmed, null);
+    if (resolved) return resolved;
+  }
+  return null;
+}
 
 /**
  * The canonical item a product listing belongs to (issue #143).
@@ -158,7 +175,8 @@ export const itemRepository = {
       }
 
       const product = await client.query(
-        `SELECT p.id, p.item_id, p.category, i.target_price, i.price_drop_threshold, i.notify_back_in_stock
+        `SELECT p.id, p.item_id, p.category, p.image_url AS product_image_url,
+                i.image_url AS item_image_url, i.target_price, i.price_drop_threshold, i.notify_back_in_stock
          FROM products p LEFT JOIN items i ON i.id = p.item_id
          WHERE p.id = $1 AND p.user_id = $2`,
         [productId, userId]
@@ -193,6 +211,14 @@ export const itemRepository = {
       await client.query(`UPDATE products SET category = $1 WHERE item_id = $2 AND user_id = $3`, [finalTags, itemId, userId]);
       if (finalTags) {
         await syncUserCategories(userId, finalTags);
+      }
+
+      const candidateImage = pickUsableImageUrl(
+        product.rows[0].product_image_url,
+        product.rows[0].item_image_url
+      );
+      if (candidateImage) {
+        await itemRepository.updateImageIfMissingOrCorrupted(itemId, candidateImage, client);
       }
 
       // The item it came from may now be empty. If listings remain, ensure at
@@ -336,7 +362,7 @@ export const itemRepository = {
       }
 
       const source = await client.query(
-        `SELECT id, category, target_price, price_drop_threshold, notify_back_in_stock
+        `SELECT id, category, image_url, target_price, price_drop_threshold, notify_back_in_stock
          FROM items WHERE id = $1 AND user_id = $2`,
         [sourceItemId, userId]
       );
@@ -346,11 +372,24 @@ export const itemRepository = {
         throw err;
       }
 
+      const movedListings = await client.query(
+        `SELECT image_url FROM products WHERE item_id = $1 AND user_id = $2 AND image_url IS NOT NULL AND image_url <> '' ORDER BY is_primary DESC, id ASC`,
+        [sourceItemId, userId]
+      );
+
       const updateRes = await client.query(
         `UPDATE products SET item_id = $1, is_primary = false WHERE item_id = $2 AND user_id = $3`,
         [targetItemId, sourceItemId, userId]
       );
       const movedCount = updateRes.rowCount ?? 0;
+
+      const candidateImage = pickUsableImageUrl(
+        source.rows[0].image_url,
+        ...movedListings.rows.map((r: { image_url?: string | null }) => r.image_url)
+      );
+      if (candidateImage) {
+        await itemRepository.updateImageIfMissingOrCorrupted(targetItemId, candidateImage, client);
+      }
 
       // Union tags from both items so no organizational labels are lost
       const targetTags = (target.rows[0].category || '').split(',').map((t: string) => t.trim()).filter(Boolean);
@@ -434,6 +473,7 @@ export const itemRepository = {
          AND (
            image_url IS NULL
            OR image_url = ''
+           OR BTRIM(image_url) = ''
            OR image_url LIKE '%/c\\_fill' ESCAPE '\\'
            OR image_url LIKE '%/c\\_fill/' ESCAPE '\\'
            OR image_url LIKE '%/'

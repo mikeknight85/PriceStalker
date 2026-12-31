@@ -1,5 +1,5 @@
 import axios from 'axios';
-import { NotificationProvider, NotificationPayload } from '../types';
+import { NotificationProvider, NotificationPayload, NOTIFICATION_TIMEOUT_MS } from '../types';
 import { getNotificationContent, executeProviderRequest } from '../utils';
 import { describeEvent } from '../events';
 
@@ -26,7 +26,7 @@ export class PushoverProvider implements NotificationProvider {
         title: pushTitle,
         url: payload.productUrl,
         url_title: 'View Product'
-      });
+      }, { timeout: NOTIFICATION_TIMEOUT_MS });
     });
   }
 }

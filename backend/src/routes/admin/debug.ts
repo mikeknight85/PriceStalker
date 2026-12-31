@@ -56,7 +56,9 @@ router.post('/extract', asyncHandler(async (req: AuthRequest, res: Response) => 
   } else {
     // Run the scraper with optional mock config
     // If no config provided, scrapeProductWithVoting will look it up in DB automatically
-    result = await scrapeProductWithVoting(url, undefined, undefined, undefined, false, true, config, productId);
+    result = await scrapeProductWithVoting(
+      url, undefined, undefined, undefined, false, true, config, productId, undefined, { mode: 'stored' }
+    );
   }
 
   // Run AI extraction if requested (fallback or forced)

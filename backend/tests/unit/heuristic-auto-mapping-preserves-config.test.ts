@@ -192,4 +192,33 @@ describe('issue #318: a heuristic re-map must not delete what it did not find', 
     const { payload: fresh } = await remap(pageWithOnlyAPrice, null);
     expect(fresh?.name).toBe('Shop');
   });
+
+  it('detects ProductGroup, AggregateOffer.lowPrice, and @id-linked offers in JSON-LD', async () => {
+    const aggregateHtml = `
+      <html><body>
+        <script type="application/ld+json">
+        {
+          "@context": "https://schema.org",
+          "@graph": [
+            {
+              "@type": "ProductGroup",
+              "name": "Trail Shoes",
+              "image": "https://shop.example.com/shoe.jpg",
+              "offers": { "@id": "#agg" }
+            },
+            {
+              "@type": "AggregateOffer",
+              "@id": "#agg",
+              "lowPrice": "89.99"
+            }
+          ]
+        }
+        </script>
+      </body></html>
+    `;
+    const { payload } = await remap(aggregateHtml, null);
+    expect(payload?.jsonld_price_key).toBe('offers.lowPrice');
+    expect(payload?.jsonld_name_key).toBe('name');
+    expect(payload?.jsonld_image_key).toBe('image');
+  });
 });

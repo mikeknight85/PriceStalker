@@ -39,3 +39,12 @@ function readVersion(): string {
 
 /** Resolved once. The file cannot change under a running process. */
 export const APP_VERSION = readVersion();
+export const APP_CHANNEL = process.env.APP_CHANNEL?.trim() || inferChannel(APP_VERSION);
+export const GIT_SHA = process.env.GIT_SHA?.trim() || null;
+export const BUILD_DATE = process.env.BUILD_DATE?.trim() || null;
+
+function inferChannel(version: string): string {
+  if (version.includes('-beta')) return 'beta';
+  if (version.includes('-dev')) return 'dev';
+  return 'stable';
+}

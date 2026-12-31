@@ -3,6 +3,8 @@ import {
   describeUnavailableReason,
   isDefinitiveUnavailable,
   describeMonitoringState,
+  stockUnknownReason,
+  describeUncheckedStock,
 } from './availability';
 
 describe('describeUnavailableReason', () => {
@@ -24,6 +26,9 @@ describe('describeUnavailableReason', () => {
     expect(describeUnavailableReason('site_timeout')).toBe('The retailer did not respond in time');
     expect(describeUnavailableReason('bot_or_challenge')).toBe(
       'The retailer served a bot check instead of the product page'
+    );
+    expect(describeUnavailableReason('site_maintenance')).toBe(
+      "The retailer's website is temporarily down or under maintenance"
     );
   });
 
@@ -53,6 +58,7 @@ describe('isDefinitiveUnavailable', () => {
     expect(isDefinitiveUnavailable('dns_failure')).toBe(false);
     expect(isDefinitiveUnavailable('connection_failure')).toBe(false);
     expect(isDefinitiveUnavailable('bot_or_challenge')).toBe(false);
+    expect(isDefinitiveUnavailable('site_maintenance')).toBe(false);
     expect(isDefinitiveUnavailable('unknown_scrape_failure')).toBe(false);
   });
 });
@@ -79,5 +85,42 @@ describe('describeMonitoringState', () => {
   it('describes healthy active state', () => {
     expect(describeMonitoringState({})).toBe('Active');
     expect(describeMonitoringState({ checking_paused: false, failure_streak: 0 })).toBe('Active');
+  });
+});
+
+describe('stockUnknownReason', () => {
+  const checked = { stock_status: 'unknown', last_checked: '2026-01-01T00:00:00Z' } as const;
+
+  it('tells the two recorded causes apart', () => {
+    expect(stockUnknownReason({ ...checked, unavailable_reason: 'stock_not_found' })).toBe('stock_not_found');
+    expect(stockUnknownReason({ ...checked, unavailable_reason: 'stock_unrecognised' })).toBe('stock_unrecognised');
+  });
+
+  it('claims neither cause when none was recorded', () => {
+    expect(stockUnknownReason(checked)).toBe('unspecified');
+    expect(stockUnknownReason({ ...checked, unavailable_reason: null })).toBe('unspecified');
+  });
+
+  it('is silent when the status is known', () => {
+    expect(stockUnknownReason({ ...checked, stock_status: 'in_stock' })).toBeNull();
+    expect(stockUnknownReason({ ...checked, stock_status: 'out_of_stock' })).toBeNull();
+  });
+
+  it('is silent when never checked, paused, or failing for its own reason', () => {
+    expect(stockUnknownReason({ ...checked, last_checked: null })).toBeNull();
+    expect(stockUnknownReason({ ...checked, checking_paused: true })).toBeNull();
+    expect(stockUnknownReason({ ...checked, failure_streak: 1 })).toBeNull();
+    expect(stockUnknownReason({ ...checked, unavailable_reason: 'http_404' })).toBeNull();
+  });
+
+  it('names each of those cases for places that must show some status', () => {
+    expect(describeUncheckedStock({ ...checked, checking_paused: true })).toBe('Paused');
+    expect(describeUncheckedStock({ ...checked, last_checked: null })).toBe('Not checked yet');
+    expect(describeUncheckedStock({ ...checked, failure_streak: 1 })).toBe('Check failed');
+  });
+
+  it('is not reported as a failure to read the page', () => {
+    expect(describeUnavailableReason('stock_not_found')).toBeNull();
+    expect(describeUnavailableReason('stock_unrecognised')).toBeNull();
   });
 });

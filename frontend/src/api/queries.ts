@@ -35,6 +35,7 @@ export const queryKeys = {
   notificationSettings: ['settings', 'notifications'] as const,
   productDefaults: ['settings', 'product-defaults'] as const,
   systemVersion: ['system', 'version'] as const,
+  adminAbout: ['admin', 'about'] as const,
   adminSystemSettings: ['admin', 'system-settings'] as const,
   priceHistoryAll: priceHistoryPrefix,
   priceHistory: (productId: number, days: number) => [...priceHistoryPrefix(productId), days] as const,
@@ -186,6 +187,12 @@ export const adminSystemSettingsQuery = () => queryOptions({
   queryKey: queryKeys.adminSystemSettings,
   queryFn: ({ signal }) => AdminSystemService.getSystemSettings({ signal }),
   staleTime: 10 * 60_000,
+});
+
+export const adminAboutQuery = () => queryOptions({
+  queryKey: queryKeys.adminAbout,
+  queryFn: ({ signal }) => AdminSystemService.getAboutInfo({ signal }),
+  staleTime: 30_000,
 });
 
 export const priceHistoryQuery = (productId: number, days = 30) => queryOptions({

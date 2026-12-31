@@ -31,7 +31,7 @@ This portal contains detailed guides for administrators managing retailers, cust
   Multi-target logging, level hierarchies, and querying persistent logs in the Admin viewer.
 
 * **[9. Optional Price Sources](price_sources.md)**
-  Per-retailer price APIs (Asin for Amazon, Waltrack for Walmart): opt-in setup, how their answer enters the price vote, and cost.
+  Per-retailer price APIs (Asin for Amazon): opt-in setup, what is shared, how the answer enters the price vote, and cost.
 
 * **[Admin API Endpoints Reference](admin_api.md)**
   A complete list and reference of the secure HTTP API endpoints used to manage PriceStalker.
@@ -41,6 +41,9 @@ This portal contains detailed guides for administrators managing retailers, cust
 
 * **[8. Model Context Protocol (MCP) Server](mcp.md)**
   Connecting Claude Desktop, Cursor, or AI hosts over stdio with scoped tokens and live diagnostic tools.
+
+* **[9. Browser Scraper Guide](browser_scraper.md)**
+  Deploying, sizing, and tuning the optional Patchright/Xvfb remote browser scraper for JS-heavy and bot-protected sites.
 
 
 

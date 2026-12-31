@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { logger } from '../../../utils/system/logger';
+import { getLogContext, runWithLogContext } from '../../../utils/system/logging/context';
 import { 
   ScrapedProduct, 
   ScrapedProductWithVoting, 
@@ -7,18 +8,20 @@ import {
 } from '../../../types/scraper';
 
 import { RetailerConfig } from '../../../models';
-import { PageNotAvailableError } from '../transport';
-import { acquireHtml, AcquisitionResult } from '../acquisition';
+import { PageNotAvailableError, SiteMaintenanceError } from '../transport';
+import { acquireHtml, type AcquisitionResult } from '../acquisition';
 
 import { initScrapeSession } from './init';
 import { runExtractionPhase } from './extraction';
 import { runConsensusPhase } from './consensus';
 import { runVerificationPhase } from './verification';
-import { startPriceSourceQuote, applyPriceSourceQuote, hasUsablePrice } from './price-source';
+import { applyPriceSourceQuote, startPriceSourceQuote, PRICE_SOURCE_METHOD, type PriceSourceOptions } from './price-source';
 import { handleRetailerMaintenance, handleAutoMapping, handleHeuristicAutoMapping, handleRestoreStatus } from './maintenance';
 import { retailerMutationRepository } from '../../domain/retailer/repositories/retailer-mutation.repository';
 import { configCache } from '../../../utils/cache';
 import { classifyTransportError } from '../../../types/availability';
+import type { VariantTarget } from '../../../types/variants';
+import { applyChosenVariant, holdPriceOfOpenChoice } from '../arbitrators/variant-choice';
 
 /**
  * High-level scraper entry point.
@@ -35,8 +38,28 @@ export async function scrapeProduct(url: string, userId?: number): Promise<Scrap
     imageUrl: res.imageUrl, 
     url: res.url, 
     stockStatus: res.stockStatus, 
-    aiStatus: res.aiStatus 
+    aiStatus: res.aiStatus,
+    isMarketplace: res.isMarketplace,
+    isOnlineOnly: res.isOnlineOnly,
   };
+}
+
+function emptyResult(url: string): ScrapedProductWithVoting {
+  return {
+    name: null,
+    price: null,
+    imageUrl: null,
+    url,
+    stockStatus: 'unknown',
+    aiStatus: null,
+    priceCandidates: [],
+    needsReview: false
+  };
+}
+
+/** True when the user picked a variant and this page has it. */
+function hasChosenVariant(result: ScrapedProductWithVoting): boolean {
+  return result.variantChoice?.by === 'user' && result.variantChoice.resolution.status === 'matched';
 }
 
 /**
@@ -50,27 +73,23 @@ export async function scrapeProductWithVoting(
   skipAiVerification?: boolean,
   skipAiExtraction?: boolean,
   overrideConfig?: Partial<RetailerConfig>,
-  productId?: number
+  productId?: number,
+  variantTarget?: VariantTarget,
+  priceSourceOptions?: PriceSourceOptions
 ): Promise<ScrapedProductWithVoting> {
-  const requestId = `REQ-${randomUUID()}`;
-  const result: ScrapedProductWithVoting = { 
-    name: null, 
-    price: null, 
-    imageUrl: null, 
-    url, 
-    stockStatus: 'unknown', 
-    aiStatus: null, 
-    priceCandidates: [], 
-    needsReview: false 
-  };
-  
-  let html = '';
-  let $: any = null;
-  const extractionSteps: string[] = [];
+  const requestId = getLogContext()?.requestId || `REQ-${randomUUID()}`;
+  return runWithLogContext({ requestId }, async () => {
+    const result = emptyResult(url);
 
-  try {
+    let html = '';
+    let $: any = null;
+    const extractionSteps: string[] = [];
+    let scrapedDomain: string | undefined;
+
+    try {
     // --- Phase 0: Initialization ---
     const session = await initScrapeSession(url, userId, skipAiExtraction, skipAiVerification, overrideConfig);
+    scrapedDomain = session.domain;
     let domainConfig = session.domainConfig;
     let { currencyHint, localeHint } = session;
 
@@ -78,16 +97,15 @@ export async function scrapeProductWithVoting(
     extractionSteps.push(`Scraper | Identify | URL: ${url}`);
     extractionSteps.push(`Retailer | Config | ${domainConfig ? `Found for ${session.domain}` : 'Using generic'}`);
 
-    // Optional price source (issue #352). Started before the page is fetched
-    // so the two run side by side; resolves to null for any retailer without
-    // a source and a saved key, and never rejects.
-    const priceSourcePending = startPriceSourceQuote(url, domainConfig);
+    // Optional price source (issue #352), asked while the page is fetched.
+    // Resolves to null for a retailer without one, and never rejects.
+    const priceSourcePending = startPriceSourceQuote(url, domainConfig, priceSourceOptions, variantTarget);
 
     // --- Phase 1: HTML Acquisition ---
     let acqResult: AcquisitionResult;
-    // Set when the page could not be fetched but the price source answered:
-    // the scrape then continues on the source's candidate alone.
-    let pageReadError: unknown = null;
+    // Why the page could not be fetched, when the price source answered and the
+    // scrape goes on with its price alone.
+    let fetchError: unknown = null;
     try {
       acqResult = await acquireHtml({
         url,
@@ -98,30 +116,31 @@ export async function scrapeProductWithVoting(
         extractionSteps
       });
     } catch (error) {
-      // A page that is gone stays gone whatever an API says, and without a
-      // usable quote a transport failure keeps its existing handling below.
-      if (error instanceof PageNotAvailableError) throw error;
-      const outcome = await priceSourcePending;
-      if (!hasUsablePrice(outcome)) {
-        applyPriceSourceQuote(outcome, result, extractionSteps);
+      // A page that is gone stays gone, and a shop under maintenance keeps its
+      // last price, whatever an API says.
+      if (error instanceof PageNotAvailableError || classifyTransportError(error) === 'site_maintenance') throw error;
+      if (!(await priceSourcePending)?.quote) {
+        extractionSteps.push(...((await priceSourcePending)?.steps ?? []));
         throw error;
       }
-      pageReadError = error;
-      const reason = error instanceof Error ? error.message : String(error);
-      extractionSteps.push(`Price Source | Fallback | Page could not be read (${reason}); continuing with ${outcome!.provider.label} only`);
-      const cheerio = await import('cheerio');
-      acqResult = { html: '', $: cheerio.load(''), challengeReason: null, usedRemoteFallback: false, learnedFlags: {} };
+      fetchError = error;
+      extractionSteps.push(`Scraper | Fetch | Page could not be read: ${error instanceof Error ? error.message : String(error)}`);
+      const { load } = await import('cheerio');
+      acqResult = { html: '', $: load(''), challengeReason: null, usedRemoteFallback: false, learnedFlags: {} };
     }
     const priceSource = await priceSourcePending;
+    extractionSteps.push(...(priceSource?.steps ?? []));
 
     html = acqResult.html;
     $ = acqResult.$;
     let challenge = acqResult.challengeReason;
+    let maintenance = acqResult.maintenanceReason ?? null;
 
     // Surface acquisition-learned flags on the result so the retailer config
     // is updated on save even when AI auto-mapping is disabled (issue #45).
     const mergedLearnedFlags: {
       use_browser_scraper?: boolean;
+      use_impersonated_http?: boolean;
       use_proxy_http?: boolean;
       use_proxy_browser?: boolean;
     } = {
@@ -134,7 +153,7 @@ export async function scrapeProductWithVoting(
     result.learnedFlags = mergedLearnedFlags;
 
     // --- Phase 2: Extraction ---
-    if (!pageReadError) {
+    if (!fetchError) {
       const extResults = await runExtractionPhase({
         url,
         userId,
@@ -143,6 +162,7 @@ export async function scrapeProductWithVoting(
         domainConfig,
         currencyHint,
         localeHint,
+        variantTarget,
         extractionSteps
       }, result);
 
@@ -150,154 +170,284 @@ export async function scrapeProductWithVoting(
       localeHint = extResults.localeHint;
     }
 
+    // The browser was asked only because impit's page showed no structured
+    // price. Selectors may still find one there, so extract that page as well:
+    // it wins when the browser's page has no price, and it alone decides what
+    // is learned when it says the same as the browser's, which keeps a
+    // server-rendered retailer from being sent to Chromium on every scrape.
+    let learnedFlags = acqResult.learnedFlags;
+    if (acqResult.unprovenPage) {
+      const { html: impitHtml, learnedFlags: impitFlags } = acqResult.unprovenPage;
+      const { load } = await import('cheerio');
+      const impit$ = load(impitHtml);
+      const impitResult = emptyResult(url);
+      const impitSteps: string[] = [];
+      const impitHints = await runExtractionPhase({
+        url,
+        userId,
+        html: impitHtml,
+        $: impit$,
+        domainConfig,
+        currencyHint: session.currencyHint,
+        localeHint: session.localeHint,
+        variantTarget,
+        extractionSteps: impitSteps
+      }, impitResult);
+
+      const priceKeys = (r: ScrapedProductWithVoting) => (r.priceCandidates || []).map(c => `${c.price}|${c.currency}`);
+      const browserPrices = priceKeys(result);
+      const impitPrices = new Set(priceKeys(impitResult));
+
+      // The option the user tracks counts like a price: a page without it is no
+      // substitute for one that has it.
+      const impitHasVariant = hasChosenVariant(impitResult);
+      const browserHasVariant = hasChosenVariant(result);
+
+      if ((impitPrices.size > 0 && browserPrices.length === 0) || (impitHasVariant && !browserHasVariant)) {
+        extractionSteps.push(
+          `Scraper | Fallback | Browser page has no ${browserPrices.length === 0 ? 'price' : 'match for the tracked variant'}; using the Impit page`,
+          ...impitSteps
+        );
+        Object.assign(result, impitResult);
+        html = impitHtml;
+        $ = impit$;
+        currencyHint = impitHints.currencyHint;
+        localeHint = impitHints.localeHint;
+        learnedFlags = impitFlags;
+      } else if (
+        impitPrices.size > 0
+        && impitHasVariant === browserHasVariant
+        && impitResult.stockStatus === result.stockStatus
+        && browserPrices.every(price => impitPrices.has(price))
+      ) {
+        extractionSteps.push('Scraper | Fallback | Impit page has the same prices; no browser needed for this retailer');
+        learnedFlags = impitFlags;
+      }
+      result.learnedFlags = learnedFlags;
+    }
+
     // --- Phase 3: Validation & Success-First Logic ---
-    if (result.priceCandidates && result.priceCandidates.length > 0 && challenge) {
-      logger.info(`Scraper | Success-First | Ignoring ${challenge} because price data was found`, 'Scraper', { product_id: productId });
+    const hasPriceData = (result.priceCandidates?.length ?? 0) > 0 || hasChosenVariant(result);
+    if (hasPriceData && challenge) {
+      logger.debug(`Scraper | Success-First | Ignoring ${challenge} because price data was found`, 'Scraper', {
+        product_id: productId,
+        retailer_domain: session.domain,
+        product_url: url,
+        requestId,
+      });
       extractionSteps.push(`Scraper | Success-First | Ignoring ${challenge}`);
       challenge = null;
     }
 
-    // Retailer health is judged from the page. When the page was not read
-    // at all there is nothing to judge it by, so it is left as it was.
-    const maintainedConfig = pageReadError ? null : await handleRetailerMaintenance(
-      domainConfig,
-      challenge,
-      !!overrideConfig,
-      extractionSteps,
-      productId,
-      { domain: session.lookupDomain, learnedFlags: acqResult.learnedFlags }
-    );
-    if (maintainedConfig) {
-      domainConfig = maintainedConfig;
+    if (hasPriceData && maintenance) {
+      logger.info(`Scraper | Success-First | Ignoring ${maintenance} because price data was found`, 'Scraper', { product_id: productId });
+      extractionSteps.push(`Scraper | Success-First | Ignoring ${maintenance}`);
+      maintenance = null;
     }
 
-    // The price source's answer joins the candidates only now, after the
-    // success-first check and retailer maintenance: those judge whether the
-    // *page* was readable, and an API answer says nothing about that. A
-    // challenged page stays recorded as challenged even when the source
-    // supplies the price. From here on it is one candidate; Phase 5 decides.
-    applyPriceSourceQuote(priceSource, result, extractionSteps);
-
-    // --- Phase 4: Auto-Mapping ---
-    const isShellConfig = domainConfig && 
-      (!domainConfig.price_selectors || domainConfig.price_selectors.length === 0) &&
-      (!domainConfig.deal_price_selectors || domainConfig.deal_price_selectors.length === 0) &&
-      (!domainConfig.member_price_selectors || domainConfig.member_price_selectors.length === 0) &&
-      // Pre-order and original price rules count as configuration too (issue
-      // #167). Omitting them meant a retailer configured only for those looked
-      // like an empty shell, so auto-mapping ran and could overwrite work an
-      // admin had done by hand.
-      (!domainConfig.pre_order_price_selectors || domainConfig.pre_order_price_selectors.length === 0) &&
-      (!domainConfig.original_price_selectors || domainConfig.original_price_selectors.length === 0) &&
-      (!domainConfig.name_selectors || domainConfig.name_selectors.length === 0) &&
-      (!domainConfig.image_selectors || domainConfig.image_selectors.length === 0) &&
-      (!domainConfig.stock_selectors || domainConfig.stock_selectors.length === 0) &&
-      !domainConfig.jsonld_price_key;
-
-    const isDefinitivelyUnavailable = result.stockStatus === 'out_of_stock' || result.stockStatus === 'not_available';
-    const priceExtracted = result.price !== null;
     let autoMapAttempted = false;
 
-    // Never auto-map against anti-bot walls or 404/410 unavailable pages (issue #265, #274)
-    // Nor against a page that was never read (price-source fallback).
-    const canAttemptAutoMap = !challenge && !isDefinitivelyUnavailable && !pageReadError;
-    const wantsReAutoMap = canAttemptAutoMap && domainConfig?.re_auto_map === true;
-    const isNewRetailerWithoutPrice = canAttemptAutoMap && !priceExtracted && (!domainConfig || isShellConfig);
-
-    if (wantsReAutoMap || (isNewRetailerWithoutPrice && session.globalAiSettings.ai_auto_mapping_enabled)) {
-      if (session.globalAiSettings.ai_auto_mapping_enabled) {
-        autoMapAttempted = true;
-        domainConfig = await handleAutoMapping({
-          html,
-          url,
-          domain: session.lookupDomain,
-          currencyHint,
-          localeHint,
-          productId,
-          extractionSteps,
-          learnedFlags: acqResult.learnedFlags,
-          isRefresh: !!domainConfig
-        });
+    if (maintenance) {
+      logger.warn(`Scraper | Maintenance | ${maintenance} detected for ${session.domain}`, 'Scraper', { product_id: productId, requestId });
+      extractionSteps.push(`Scraper | Maintenance | ${maintenance}`);
+      // Discard misleading metadata/stock extracted from a maintenance splash
+      // page (e.g. "currently unavailable" -> out_of_stock, or site tagline -> name).
+      result.stockStatus = 'unknown';
+      result.stockCandidates = [];
+      result.name = null;
+      result.nameCandidates = [];
+      result.imageUrl = null;
+      result.imageCandidates = [];
+      // Undefined means "not observed", so persistence keeps the stored badges.
+      result.isMarketplace = undefined;
+      result.isOnlineOnly = undefined;
+    } else {
+      // Retailer health is judged from the page, so not without one.
+      const maintainedConfig = fetchError ? null : await handleRetailerMaintenance(
+        domainConfig,
+        challenge,
+        !!overrideConfig,
+        extractionSteps,
+        productId,
+        { domain: session.lookupDomain, learnedFlags }
+      );
+      if (maintainedConfig) {
+        domainConfig = maintainedConfig;
       }
 
-      // If re-mapping was requested and AI was disabled or produced no config, fall back to heuristic discovery
-      if (wantsReAutoMap && (!domainConfig || domainConfig.re_auto_map) && typeof handleHeuristicAutoMapping === 'function') {
-        autoMapAttempted = true;
-        domainConfig = await handleHeuristicAutoMapping({
-          html,
-          url,
-          domain: session.lookupDomain,
-          currencyHint,
-          localeHint,
-          extractionSteps,
-          learnedFlags: acqResult.learnedFlags,
-          existingConfig: domainConfig
-        });
+      if (challenge) {
+        // Discard misleading metadata/stock extracted from a bot-challenge
+        // wall so phrases like "unavailable" on an interstitial cannot turn a
+        // blocked scrape into a fake out_of_stock success.
+        result.stockStatus = 'unknown';
+        result.stockCandidates = [];
+        result.name = null;
+        result.nameCandidates = [];
+        result.imageUrl = null;
+        result.imageCandidates = [];
+        // Undefined means "not observed", so persistence keeps the stored badges.
+        result.isMarketplace = undefined;
+        result.isOnlineOnly = undefined;
       }
 
-      // If re-mapping was requested and both AI and heuristic auto-mapping failed,
-      // clear the flag so subsequent scrapes do not loop forever (issue #265)
-      if (wantsReAutoMap && (!domainConfig || domainConfig.re_auto_map)) {
-        await retailerMutationRepository.clearReAutoMap(session.lookupDomain);
-        if (domainConfig) {
-          domainConfig.re_auto_map = false;
+      // --- Phase 4: Auto-Mapping ---
+      const isShellConfig = domainConfig &&
+        (!domainConfig.price_selectors || domainConfig.price_selectors.length === 0) &&
+        (!domainConfig.deal_price_selectors || domainConfig.deal_price_selectors.length === 0) &&
+        (!domainConfig.member_price_selectors || domainConfig.member_price_selectors.length === 0) &&
+        // Pre-order and original price rules count as configuration too (issue
+        // #167). Omitting them meant a retailer configured only for those looked
+        // like an empty shell, so auto-mapping ran and could overwrite work an
+        // admin had done by hand.
+        (!domainConfig.pre_order_price_selectors || domainConfig.pre_order_price_selectors.length === 0) &&
+        (!domainConfig.original_price_selectors || domainConfig.original_price_selectors.length === 0) &&
+        (!domainConfig.name_selectors || domainConfig.name_selectors.length === 0) &&
+        (!domainConfig.image_selectors || domainConfig.image_selectors.length === 0) &&
+        (!domainConfig.stock_selectors || domainConfig.stock_selectors.length === 0) &&
+        !domainConfig.jsonld_price_key &&
+        !domainConfig.variant_config;
+
+      const isDefinitivelyUnavailable = result.stockStatus === 'out_of_stock' || result.stockStatus === 'not_available';
+      const priceExtracted = result.price !== null;
+
+      // Never auto-map against anti-bot walls or 404/410 unavailable pages (issue #265, #274)
+      const canAttemptAutoMap = !challenge && !fetchError && !isDefinitivelyUnavailable;
+      const wantsReAutoMap = canAttemptAutoMap && domainConfig?.re_auto_map === true;
+      const isNewRetailerWithoutPrice = canAttemptAutoMap && !priceExtracted && (!domainConfig || isShellConfig);
+
+      if (wantsReAutoMap || (isNewRetailerWithoutPrice && session.globalAiSettings.ai_auto_mapping_enabled)) {
+        if (session.globalAiSettings.ai_auto_mapping_enabled) {
+          autoMapAttempted = true;
+          domainConfig = await handleAutoMapping({
+            html,
+            url,
+            domain: session.lookupDomain,
+            currencyHint,
+            localeHint,
+            productId,
+            extractionSteps,
+            learnedFlags,
+            isRefresh: !!domainConfig
+          });
         }
-        configCache.invalidate(session.lookupDomain);
-        extractionSteps.push(`Retailer | Auto-Map | Re-mapping failed; cleared re_auto_map flag`);
+
+        // If re-mapping was requested and AI was disabled or produced no config, fall back to heuristic discovery
+        if (wantsReAutoMap && (!domainConfig || domainConfig.re_auto_map) && typeof handleHeuristicAutoMapping === 'function') {
+          autoMapAttempted = true;
+          domainConfig = await handleHeuristicAutoMapping({
+            html,
+            url,
+            domain: session.lookupDomain,
+            currencyHint,
+            localeHint,
+            extractionSteps,
+            learnedFlags,
+            existingConfig: domainConfig
+          });
+        }
+
+        // If re-mapping was requested and both AI and heuristic auto-mapping failed,
+        // clear the flag so subsequent scrapes do not loop forever (issue #265)
+        if (wantsReAutoMap && (!domainConfig || domainConfig.re_auto_map)) {
+          await retailerMutationRepository.clearReAutoMap(session.lookupDomain);
+          if (domainConfig) {
+            domainConfig.re_auto_map = false;
+          }
+          configCache.invalidate(session.lookupDomain);
+          extractionSteps.push(`Retailer | Auto-Map | Re-mapping failed; cleared re_auto_map flag`);
+        }
+
+        if (domainConfig) {
+          extractionSteps.push(`Retailer | Auto-Map | Re-running extraction with new config`);
+          const cheerio = await import('cheerio');
+          const fresh$ = cheerio.load(html);
+          const reExtract = await runExtractionPhase({
+            url,
+            userId,
+            html,
+            $: fresh$,
+            domainConfig,
+            currencyHint,
+            localeHint,
+            variantTarget,
+            extractionSteps
+          }, result);
+          currencyHint = reExtract.currencyHint;
+          localeHint = reExtract.localeHint;
+          $ = fresh$;
+        }
       }
 
-      if (domainConfig) {
-        extractionSteps.push(`Retailer | Auto-Map | Re-running extraction with new config`);
-        const cheerio = await import('cheerio');
-        const fresh$ = cheerio.load(html);
-        const reExtract = await runExtractionPhase({
+      // --- Phase 5: Consensus & Arbitration ---
+      const pageUnread = !!challenge || !!fetchError;
+      if (!pageUnread) {
+        const choice = result.variantChoice ?? { by: 'none' };
+        const isResolvedHere = choice.by === 'user' || (choice.by === 'url' && result.variantStrategy !== 'schema');
+        const needsPagePrice = !isResolvedHere || applyChosenVariant(choice, result, extractionSteps);
+
+        if (needsPagePrice) {
+          applyPriceSourceQuote(priceSource, result, extractionSteps, true);
+          const variantStock = isResolvedHere ? result.stockStatus : null;
+          await runConsensusPhase({
+            url,
+            html,
+            userId,
+            productId,
+            finalSkipAiExtraction: session.finalSkipAiExtraction,
+            anchorPrice,
+            // The caller's saved Troubleshoot Price choice. Declared here since the
+            // voting modal shipped and never forwarded, so it decided nothing
+            // (issue #159).
+            preferredMethod,
+            extractionSteps
+          }, result);
+          if (variantStock) result.stockStatus = variantStock;
+          holdPriceOfOpenChoice(choice, result, anchorPrice, extractionSteps);
+        }
+
+        // An API price does not show that the page can be read again.
+        if (result.selectedMethod !== PRICE_SOURCE_METHOD) {
+          await handleRestoreStatus(result, domainConfig, !!overrideConfig, challenge, extractionSteps);
+        }
+
+        // --- Phase 6: AI Verification ---
+        // Not for a chosen variant: the AI judges the page as a whole and would
+        // "correct" the price to the option the page shows first.
+        if (!isResolvedHere) {
+          await runVerificationPhase({
+            url,
+            html,
+            userId,
+            productId,
+            finalSkipAiVerification: session.finalSkipAiVerification,
+            extractionSteps
+          }, result);
+        }
+      } else if (priceSource?.quote) {
+        // The page gave nothing to vote on or to verify, so no AI here either.
+        applyPriceSourceQuote(priceSource, result, extractionSteps, false);
+        await runConsensusPhase({
           url,
+          html: '',
           userId,
-          html,
-          $: fresh$,
-          domainConfig,
-          currencyHint,
-          localeHint,
+          productId,
+          finalSkipAiExtraction: true,
+          anchorPrice,
+          preferredMethod,
           extractionSteps
         }, result);
-        currencyHint = reExtract.currencyHint;
-        localeHint = reExtract.localeHint;
-        $ = fresh$;
+        // The price does not hide that the page failed: a refresh still counts
+        // it, and sends no alert for a price or status the page did not show.
+        result.unavailableReason = challenge ? 'bot_or_challenge' : classifyTransportError(fetchError);
+      }
+
+      if (
+        priceSource?.quote && result.price && result.selectedMethod === PRICE_SOURCE_METHOD
+        && (pageUnread || preferredMethod !== PRICE_SOURCE_METHOD)
+      ) {
+        result.priceSourceOnly = priceSource.provider.id;
       }
     }
-
-    // Re-applied after a possible Phase 4 re-extraction, which can reset the
-    // stock status. Adds nothing twice.
-    applyPriceSourceQuote(priceSource, result, extractionSteps);
-
-    // --- Phase 5: Consensus & Arbitration ---
-    await runConsensusPhase({
-      url,
-      html,
-      userId,
-      productId,
-      finalSkipAiExtraction: session.finalSkipAiExtraction,
-      anchorPrice,
-      // The caller's saved Troubleshoot Price choice. Declared here since the
-      // voting modal shipped and never forwarded, so it decided nothing
-      // (issue #159).
-      preferredMethod,
-      extractionSteps
-    }, result);
-
-    if (!pageReadError) {
-      await handleRestoreStatus(result, domainConfig, !!overrideConfig, challenge, extractionSteps);
-    }
-
-    // --- Phase 6: AI Verification ---
-    await runVerificationPhase({
-      url,
-      html,
-      userId,
-      productId,
-      finalSkipAiVerification: session.finalSkipAiVerification,
-      extractionSteps
-    }, result);
 
     result.html = html;
     result.extractionSteps = extractionSteps;
@@ -307,8 +457,12 @@ export async function scrapeProductWithVoting(
 
     // Record why, while the reasons are still in scope. Callers turn this into
     // something a user can act on instead of a flat "could not extract price".
-    if (!result.price && !isOosOrPreOrderSuccess) {
-      if (challenge) {
+    if (!result.price && !isOosOrPreOrderSuccess && !result.failureReason) {
+      if (maintenance) {
+        result.failureReason = 'site_maintenance';
+        result.failureDetail = maintenance;
+        result.unavailableReason = 'site_maintenance';
+      } else if (challenge) {
         result.failureReason = 'bot_challenge';
         result.failureDetail = challenge;
         // The refresh path reads `unavailableReason`, not `failureReason`, and
@@ -333,26 +487,56 @@ export async function scrapeProductWithVoting(
       }
     }
 
+    const isSuccess = Boolean(result.price) || isOosOrPreOrderSuccess;
     const finalMsg = result.price
       ? `Success | ${session.domain}: ${result.price.currency} ${result.price.price} (${result.selectedMethod})`
       : isOosOrPreOrderSuccess
         ? `Success | ${session.domain}: Out of Stock / Pre-Order (${result.stockStatus})`
         : `Failed | ${session.domain}: No price found (${result.failureReason})`;
 
-    logger.info(`Extraction | ${finalMsg}`, 'Extraction', {
+    const extractionDetails: Record<string, unknown> = {
       trace: extractionSteps,
       product_url: url,
       retailer_domain: session.domain,
       product_id: productId,
       requestId
-    });
+    };
+    if (!isSuccess) {
+      extractionDetails.failure_reason = result.failureReason;
+      if (result.failureDetail) {
+        extractionDetails.failure_detail = result.failureDetail;
+      }
+      logger.warn(`Extraction | ${finalMsg}`, 'Extraction', extractionDetails);
+    } else {
+      logger.info(`Extraction | ${finalMsg}`, 'Extraction', extractionDetails);
+    }
   } catch (error) {
+    let fallbackDomain = scrapedDomain;
+    if (!fallbackDomain) {
+      try { fallbackDomain = new URL(url).hostname.replace(/^www\./, ''); } catch { /* ignore */ }
+    }
     if (error instanceof PageNotAvailableError) {
       extractionSteps.push(`Scraper | Block | Page no longer exists (${error.reason})`);
       result.stockStatus = 'not_available';
       result.failureReason = 'page_unavailable';
       result.unavailableReason = error.reason;
-      logger.warn(`Product | Scrape Failed | Page Gone | ${url}`, 'Scraper', { product_id: productId, requestId });
+      logger.warn(`Product | Scrape Failed | Page Gone | ${url}`, 'Scraper', {
+        product_id: productId,
+        retailer_domain: fallbackDomain,
+        product_url: url,
+        requestId,
+      });
+    } else if (error instanceof SiteMaintenanceError) {
+      extractionSteps.push(`Scraper | Maintenance | ${error.message}`);
+      result.failureReason = 'site_maintenance';
+      result.failureDetail = error.message;
+      result.unavailableReason = 'site_maintenance';
+      logger.warn(`Product | Scrape Failed | Site Maintenance | ${url} (${error.message})`, 'Scraper', {
+        product_id: productId,
+        retailer_domain: fallbackDomain,
+        product_url: url,
+        requestId,
+      });
     } else {
       // A transport failure is not evidence about the product. Classify it so a
       // refresh can count it separately and leave the product's status alone,
@@ -362,12 +546,19 @@ export async function scrapeProductWithVoting(
         result.failureReason = 'browser_scraper_failed';
         result.failureDetail = error instanceof Error ? error.message : String(error);
       }
-      logger.error(`Product | Scrape Failed | ${url} (${result.unavailableReason})`, 'Scraper', { product_id: productId, error, requestId });
+      logger.error(`Product | Scrape Failed | ${url} (${result.unavailableReason})`, 'Scraper', {
+        product_id: productId,
+        retailer_domain: fallbackDomain,
+        product_url: url,
+        error,
+        requestId,
+      });
     }
     result.extractionSteps = extractionSteps;
-  } finally {
-    // Nullify Cheerio references to ensure garbage collection of DOM elements
-    $ = null;
-  }
-  return result;
+    } finally {
+      // Nullify Cheerio references to ensure garbage collection of DOM elements
+      $ = null;
+    }
+    return result;
+  });
 }

@@ -139,6 +139,8 @@ describe.skipIf(!connectionString)('retailer_configs upsert parameter binding', 
       { column: 're_auto_map', store: true },
       { column: 'use_proxy_http', store: true },
       { column: 'use_proxy_browser', store: true },
+      { column: 'use_impersonated_http', store: true },
+      { column: 'variant_config', store: { mode: 'dom', dom: { elementSelector: '.size', outOfStockRule: '[disabled]' } } },
       { column: 'price_source', store: 'asin' },
     ];
 
@@ -187,18 +189,75 @@ describe.skipIf(!connectionString)('retailer_configs upsert parameter binding', 
       expect(row.name).toBe('Param Binding');
       expect(row.re_auto_map).toBe(true);
     });
+
+    it('stores, replaces and clears variant_config ($64/$65) without touching $62/$63', async () => {
+      const config = { mode: 'json', json: { sourceType: 'raw', optionPaths: ['size'], availabilityPath: 'stock' } };
+      await upsert({ domain: DOMAIN, name: 'Param Binding', use_impersonated_http: true });
+      await upsert({ domain: DOMAIN, variant_config: config });
+      expect(await read()).toMatchObject({ variant_config: config, use_impersonated_http: true, name: 'Param Binding' });
+
+      await upsert({ domain: DOMAIN, use_impersonated_http: false });
+      expect(await read()).toMatchObject({ variant_config: config, use_impersonated_http: false });
+
+      await upsert({ domain: DOMAIN, variant_config: null });
+      expect(await read()).toMatchObject({ variant_config: null, use_impersonated_http: false });
+    });
+
+    it('keeps use_impersonated_http ($62/$63) independent from name ($61)', async () => {
+      await upsert({ domain: DOMAIN, name: 'Param Binding', use_impersonated_http: false });
+      await upsert({ domain: DOMAIN, use_impersonated_http: true });
+
+      const row = await read();
+      expect(row.name).toBe('Param Binding');
+      expect(row.use_impersonated_http).toBe(true);
+
+      await upsert({ domain: DOMAIN, name: 'Renamed Again' });
+      const rowAfterRename = await read();
+      expect(rowAfterRename.name).toBe('Renamed Again');
+      expect(rowAfterRename.use_impersonated_http).toBe(true);
+    });
+
+    it('preserves use_proxy when a partial upsert only updates use_impersonated_http', async () => {
+      await upsert({ domain: DOMAIN, name: 'Param Binding', use_proxy: true });
+      await upsert({ domain: DOMAIN, use_impersonated_http: true });
+
+      const row = await read();
+      expect(row.use_proxy).toBe(true);
+      expect(row.use_impersonated_http).toBe(true);
+    });
+  });
+
+  describe('variant_config holds its own parameter slot ($62/$63)', () => {
+    it('stores, preserves, and clears variant_config independently', async () => {
+      const cfg = {
+        mode: 'dom',
+        dom: {
+          elementSelector: '.size-btn',
+          outOfStockRule: '[disabled]',
+        },
+      };
+
+      await upsert({ domain: DOMAIN, name: 'Param Binding', variant_config: cfg });
+      expect((await read()).variant_config).toEqual(cfg);
+
+      await upsert({ domain: DOMAIN, user_agent: 'PokeAgent/1.0' });
+      expect((await read()).variant_config).toEqual(cfg);
+
+      await upsert({ domain: DOMAIN, variant_config: null });
+      expect((await read()).variant_config).toBeNull();
+    });
   });
 
   /*
-   * $62/$63, price_source (issue #352). A presence flag of its own, so the
+   * price_source (issue #352). A presence flag of its own, so the
    * auto-mapping and learning paths, which never mention it, cannot switch a
    * price source on or off.
    */
   describe('the price_source presence flag holds its own slot', () => {
     it('stores and clears a source when it is the only field supplied', async () => {
       await upsert({ domain: DOMAIN, name: 'Param Binding' });
-      await upsert({ domain: DOMAIN, price_source: 'waltrack' });
-      expect((await read()).price_source).toBe('waltrack');
+      await upsert({ domain: DOMAIN, price_source: 'asin' });
+      expect((await read()).price_source).toBe('asin');
 
       await upsert({ domain: DOMAIN, price_source: null });
       expect((await read()).price_source).toBeNull();

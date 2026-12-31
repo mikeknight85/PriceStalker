@@ -1,29 +1,41 @@
 import { RetailerConfig } from '../../../models';
 import { ScrapedProductWithVoting, PriceCandidate } from '../../../types/scraper';
+import { hasVariantTarget, type VariantTarget } from '../../../types/variants';
 import { settingsCache } from '../../../utils/cache';
-import { getPriceSourceProvider, PriceSourceProvider, PriceSourceQuote } from '../sources';
+import {
+  clearPriceSourceError,
+  getPriceSourceError,
+  getPriceSourceProvider,
+  isPriceSourcePaused,
+  recordPriceSourceError,
+  PriceSourceProvider,
+  PriceSourceQuote,
+} from '../sources';
 
 /**
  * The method every price-source candidate carries. Weighted in
- * `findPriceConsensus` (see `PRICE_SOURCE_WEIGHT` there) and labelled in the
- * Voting Modal.
+ * `findPriceConsensus` and labelled in the Voting Modal.
  */
 export const PRICE_SOURCE_METHOD = 'price-source';
 
-/** How long one API call may take. It runs alongside page acquisition. */
-export const PRICE_SOURCE_TIMEOUT_MS = 60_000;
+/** A quote read longer ago than this is no evidence about today's price. */
+export const PRICE_SOURCE_MAX_AGE_MS = 30 * 60 * 60 * 1000;
 
-/**
- * A quote older than this is dropped rather than offered as a candidate. A
- * source that answers from its own last check (Waltrack checks daily) can be a
- * day behind; anything past two days is no longer evidence about today's price.
- */
-export const PRICE_SOURCE_MAX_AGE_MS = 48 * 60 * 60 * 1000;
+export interface PriceSourceOptions {
+  /**
+   * `stored` returns only what the service already knows, so that testing a
+   * retailer costs no credits. `off` skips the source.
+   */
+  mode?: 'live' | 'stored' | 'off';
+  /** The currency the product is tracked in. A quote in another one is dropped. */
+  expectedCurrency?: string | null;
+}
 
 export interface PriceSourceOutcome {
   provider: PriceSourceProvider;
+  /** Null unless there is a price, a currency and a recent read behind it. */
   quote: PriceSourceQuote | null;
-  /** Trace lines produced while asking, appended when the outcome is applied. */
+  /** Trace lines produced while asking. */
   steps: string[];
 }
 
@@ -32,9 +44,8 @@ export interface PriceSourceOutcome {
  * page is fetched.
  *
  * Returns null without touching settings or the network unless the retailer
- * has a `price_source`, the provider is registered, the instance has a key for
- * it and the provider recognises the URL. That is the opt-in: a retailer
- * nobody configured behaves exactly as before.
+ * has a registered `price_source`. That is the opt-in: a retailer nobody
+ * configured behaves exactly as before.
  *
  * The returned promise never rejects. An API error becomes a trace line and a
  * null quote, and the scrape carries on from the page alone.
@@ -42,131 +53,93 @@ export interface PriceSourceOutcome {
 export async function startPriceSourceQuote(
   url: string,
   domainConfig: Pick<RetailerConfig, 'price_source'> | null | undefined,
+  options: PriceSourceOptions = {},
+  variantTarget?: VariantTarget,
   now: () => number = Date.now
 ): Promise<PriceSourceOutcome | null> {
-  const sourceId = domainConfig?.price_source;
-  if (!sourceId) return null;
+  const provider = getPriceSourceProvider(domainConfig?.price_source);
+  if (!provider || options.mode === 'off') return null;
 
-  const provider = getPriceSourceProvider(sourceId);
-  if (!provider) {
-    return null;
-  }
+  const outcome = (step: string, quote: PriceSourceQuote | null = null): PriceSourceOutcome => ({
+    provider,
+    quote,
+    steps: [`Price Source | ${provider.label} | ${step}`],
+  });
 
-  const steps: string[] = [];
-  const apiKey = await settingsCache.getPriceSourceApiKey(provider.id);
-  if (!apiKey) {
-    steps.push(`Price Source | ${provider.label} | Selected for this retailer but no API key is saved; skipped`);
-    return { provider, quote: null, steps };
-  }
-  if (!provider.supportsUrl(url)) {
-    steps.push(`Price Source | ${provider.label} | Cannot identify a ${provider.retailer} listing in this URL; skipped`);
-    return { provider, quote: null, steps };
+  // The URL names one listing; the option the user picked may be another.
+  if (variantTarget && hasVariantTarget(variantTarget)) {
+    return outcome('Skipped: the user tracks one option of this page');
   }
 
   try {
-    const quote = await provider.fetchQuote({ url, apiKey, timeoutMs: PRICE_SOURCE_TIMEOUT_MS });
-    if (!quote) {
-      steps.push(`Price Source | ${provider.label} | No answer for this listing`);
-      return { provider, quote: null, steps };
+    const apiKey = await settingsCache.getPriceSourceApiKey(provider.id);
+    if (!apiKey) return outcome('Selected for this retailer but no API key is saved; skipped');
+    if (!provider.supportsUrl(url)) return outcome(`Cannot identify a ${provider.retailer} listing in this URL; skipped`);
+    if (isPriceSourcePaused(provider.id, now())) {
+      const error = getPriceSourceError(provider.id)!;
+      return outcome(`Paused until ${error.paused_until} after ${error.message}; skipped`);
     }
-    steps.push(`Price Source | ${provider.label} | ${quote.detail}`);
 
-    if (quote.observedAt) {
-      const observed = Date.parse(quote.observedAt);
-      if (Number.isFinite(observed) && now() - observed > PRICE_SOURCE_MAX_AGE_MS) {
-        steps.push(`Price Source | ${provider.label} | Last read ${quote.observedAt} is older than 48 hours; not used`);
-        return { provider, quote: null, steps };
-      }
+    const quote = await provider.fetchQuote({ url, apiKey, storedOnly: options.mode === 'stored' });
+    clearPriceSourceError(provider.id);
+
+    if (!quote) return outcome('No answer for this listing');
+    if (quote.price === null || !quote.currency) return outcome(`${quote.detail}; not used`);
+    const age = now() - Date.parse(quote.observedAt ?? '');
+    if (!(age <= PRICE_SOURCE_MAX_AGE_MS)) {
+      return outcome(`${quote.detail}; not used, last read ${quote.observedAt ?? 'at an unknown time'}`);
     }
-    return { provider, quote, steps };
+    if (options.expectedCurrency && options.expectedCurrency !== quote.currency) {
+      return outcome(`${quote.detail}; not used, in ${quote.currency} while the product is tracked in ${options.expectedCurrency}`);
+    }
+    return outcome(quote.detail, quote);
   } catch (error) {
-    steps.push(`Price Source | ${provider.label} | Request failed: ${describeError(error)}`);
-    return { provider, quote: null, steps };
+    const { message, paused_until } = recordPriceSourceError(provider.id, error, now());
+    return outcome(`Request failed: ${message}${paused_until ? `; paused until ${paused_until}` : ''}`);
   }
 }
 
-/** Whether the outcome holds a figure that can become a price candidate. */
-export function hasUsablePrice(outcome: PriceSourceOutcome | null | undefined): boolean {
-  return !!outcome?.quote && outcome.quote.price !== null && !!outcome.quote.currency;
-}
-
 /**
- * Feeds a quote into the scrape result as evidence, never as a verdict:
+ * Adds the quote to the scrape as one candidate among the page's, so consensus,
+ * the saved preference and the out-of-stock guardrails all apply to it.
  *
- * - the price becomes one `price-source` candidate among the page's, so
- *   consensus, the saved preference and the out-of-stock guardrails all apply;
- * - its stock status is added to the stock candidates and adopted only when the
- *   page left stock `unknown`;
- * - its name and image fill only what the page did not provide.
- *
- * Idempotent: Phase 4 can re-run extraction, and this is applied again after it
- * without adding the candidate twice.
+ * Its stock status, name and image are used only when the page was not read.
+ * The candidate has no selector: one would be learned as a CSS rule.
  */
 export function applyPriceSourceQuote(
   outcome: PriceSourceOutcome | null,
   result: ScrapedProductWithVoting,
-  extractionSteps: string[]
+  extractionSteps: string[],
+  pageWasRead: boolean
 ): void {
-  if (!outcome) return;
-
-  if (outcome.steps.length > 0) {
-    extractionSteps.push(...outcome.steps);
-    // Recorded once.
-    outcome.steps = [];
-  }
-
+  if (!outcome?.quote) return;
   const { provider, quote } = outcome;
-  if (!quote) return;
+  const candidates = result.priceCandidates;
 
-  if (hasUsablePrice(outcome)) {
-    const candidates = result.priceCandidates || [];
-    const already = candidates.some(c => c.method === PRICE_SOURCE_METHOD && c.selector === provider.id);
-    if (!already) {
-      const candidate: PriceCandidate = {
-        price: quote.price!,
-        currency: quote.currency!,
-        method: PRICE_SOURCE_METHOD,
-        selector: provider.id,
-        confidence: 0.9,
-        context: `${provider.label} API`,
-      };
-      result.priceCandidates = [...candidates, candidate];
-      extractionSteps.push(`Price Source | ${provider.label} | Candidate ${quote.price} ${quote.currency} added to consensus`);
-    }
+  if (result.variantChoice?.by === 'open') {
+    extractionSteps.push(`Price Source | ${provider.label} | Not used: the page has several options and none is chosen`);
+    return;
+  }
+  // Prices are grouped by amount alone, so 25.99 USD would back up 25.99 EUR.
+  const pageCurrencies = candidates.map(c => c.currency).filter(Boolean);
+  if (pageCurrencies.length > 0 && !pageCurrencies.includes(quote.currency!)) {
+    extractionSteps.push(`Price Source | ${provider.label} | Not used: in ${quote.currency}, the page is in ${pageCurrencies[0]}`);
+    return;
   }
 
-  if (quote.stockStatus !== 'unknown') {
-    const stockCandidates = result.stockCandidates || [];
-    if (!stockCandidates.some(c => c.method === PRICE_SOURCE_METHOD)) {
-      result.stockCandidates = [
-        ...stockCandidates,
-        { value: quote.stockStatus, method: PRICE_SOURCE_METHOD, selector: provider.id, confidence: 0.9 },
-      ];
-    }
-    if (result.stockStatus === 'unknown') {
-      result.stockStatus = quote.stockStatus;
-      extractionSteps.push(`Price Source | ${provider.label} | Stock ${quote.stockStatus} (the page did not say)`);
-    }
-  }
+  const candidate: PriceCandidate = {
+    price: quote.price!,
+    currency: quote.currency!,
+    method: PRICE_SOURCE_METHOD,
+    confidence: 0.9,
+    context: `${provider.label} API`,
+  };
+  result.priceCandidates = [...candidates, candidate];
+  extractionSteps.push(`Price Source | ${provider.label} | Candidate ${quote.price} ${quote.currency} added to consensus`);
 
-  if (!result.name && quote.name) result.name = quote.name;
-  if (!result.imageUrl && quote.imageUrl) result.imageUrl = quote.imageUrl;
-}
-
-function describeError(error: unknown): string {
-  if (error && typeof error === 'object') {
-    const response = (error as { response?: { status?: number; data?: unknown } }).response;
-    if (response?.status) {
-      // Both APIs answer errors as { error: { code, message } }. The code alone
-      // is enough for the trace and carries nothing about the key.
-      const body = response.data as { error?: { code?: unknown } } | undefined;
-      const code = body && typeof body === 'object' && body.error && typeof body.error.code === 'string'
-        ? ` ${body.error.code}`
-        : '';
-      return `HTTP ${response.status}${code}`;
-    }
-    const message = (error as { message?: unknown }).message;
-    if (typeof message === 'string') return message;
+  if (!pageWasRead) {
+    result.stockStatus = quote.stockStatus;
+    result.name = quote.name ?? null;
+    result.imageUrl = quote.imageUrl ?? null;
   }
-  return String(error);
 }

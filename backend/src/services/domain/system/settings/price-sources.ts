@@ -2,6 +2,8 @@ import { systemSettingsRepository } from '../../../../models';
 import { logger } from '../../../../utils/system/logger';
 import { settingsCache } from '../../../../utils/cache';
 import {
+  clearPriceSourceError,
+  getPriceSourceError,
   getPriceSourceProvider,
   listPriceSourceProviders,
   priceSourceKeySetting,
@@ -29,7 +31,9 @@ export class PriceSourceSettingsService {
         label: provider.label,
         retailer: provider.retailer,
         website: provider.website,
+        data_notice: provider.dataNotice,
         has_api_key: !!stored,
+        last_error: getPriceSourceError(provider.id),
       });
     }
     return views;
@@ -54,6 +58,8 @@ export class PriceSourceSettingsService {
         await systemSettingsRepository.remove(key);
         logger.info(`Settings | Price Source Key Removed | ${provider.id} | ID: ${userId}`, 'Admin');
       }
+      // The error, and any pause it caused, belonged to the previous key.
+      clearPriceSourceError(provider.id);
       // Scrapes read the key through the settings cache.
       settingsCache.clear();
     }

@@ -44,7 +44,7 @@ Important Guidelines:
     - "original_price_selectors": CSS selectors for the original retail/MSRP/RRP price when a sale or member price is active.
     - Avoid overly broad wildcard selectors (such as \`[class*="price" i]\`) which match discount badges ("1/2 Price"), unit pricing (e.g., "$5.28/100g"), or recommended carousel product prices.
     - **SCREEN-READER / HIDDEN PRICE ELEMENTS**: Some websites render split visible prices (e.g., separate elements for currency symbol, whole number, and cents) next to a hidden screen-reader element containing the complete price (often with classes indicating hidden or offscreen text). When this pattern is detected, always prefer targeting the screen-reader only child element to extract a clean, single-string price, rather than selecting the parent element which would result in duplicated text (e.g., "$227.00$227.00").
-  * **Name**: Target the main product heading (usually the main H1).
+  * **Name**: Target the clean main product heading (usually the main H1 or a dedicated product title element) rather than \`<title>\` or \`og:title\`, which often append the store name, category, or promotional text after \`|\` or \`-\`. Avoid selectors that capture subtitles, taglines, or store suffixes.
   * **Image**: Target the main product hero/gallery image, avoiding thumbnails or header logos.
   * **Stock & Availability**:
     - "stock_selectors": CSS selectors for elements indicating stock status or purchase capability.

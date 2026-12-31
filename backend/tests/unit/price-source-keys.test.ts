@@ -29,7 +29,9 @@ vi.mock('../../src/utils/system/logger', () => ({
 
 import { PriceSourceSettingsService } from '../../src/services/domain/system/settings/price-sources';
 import { SystemSettingsService, withoutPriceSourceKeys } from '../../src/services/domain/system/settings/system';
+import { isPriceSourcePaused, recordPriceSourceError } from '../../src/services/scraper/sources';
 
+const NOW = Date.parse('2026-12-31T12:00:00Z');
 const service = new PriceSourceSettingsService();
 
 describe('price-source keys are write-only', () => {
@@ -43,29 +45,43 @@ describe('price-source keys are write-only', () => {
     store.set('price_source_asin_api_key', 'secret-asin');
     const views = await service.list();
 
-    expect(views.map(v => [v.id, v.has_api_key])).toEqual([['asin', true], ['waltrack', false]]);
+    expect(views.map(v => [v.id, v.has_api_key])).toEqual([['asin', true]]);
     expect(JSON.stringify(views)).not.toContain('secret-asin');
   });
 
   it('sets, keeps and removes a key with the three-state contract', async () => {
-    let views = await service.setApiKey('waltrack', '  secret-waltrack  ', 1);
-    expect(store.get('price_source_waltrack_api_key')).toBe('secret-waltrack');
-    expect(views.find(v => v.id === 'waltrack')?.has_api_key).toBe(true);
-    expect(JSON.stringify(views)).not.toContain('secret-waltrack');
+    let views = await service.setApiKey('asin', '  secret-asin  ', 1);
+    expect(store.get('price_source_asin_api_key')).toBe('secret-asin');
+    expect(views.find(v => v.id === 'asin')?.has_api_key).toBe(true);
+    expect(JSON.stringify(views)).not.toContain('secret-asin');
     expect(clearCache).toHaveBeenCalledTimes(1);
 
     // undefined leaves it alone
-    views = await service.setApiKey('waltrack', undefined, 1);
-    expect(store.get('price_source_waltrack_api_key')).toBe('secret-waltrack');
+    views = await service.setApiKey('asin', undefined, 1);
+    expect(store.get('price_source_asin_api_key')).toBe('secret-asin');
     expect(clearCache).toHaveBeenCalledTimes(1);
 
     // '' and null both remove it
-    await service.setApiKey('waltrack', '', 1);
-    expect(store.has('price_source_waltrack_api_key')).toBe(false);
-    store.set('price_source_waltrack_api_key', 'again');
-    views = await service.setApiKey('waltrack', null, 1);
-    expect(store.has('price_source_waltrack_api_key')).toBe(false);
-    expect(views.find(v => v.id === 'waltrack')?.has_api_key).toBe(false);
+    await service.setApiKey('asin', '', 1);
+    expect(store.has('price_source_asin_api_key')).toBe(false);
+    store.set('price_source_asin_api_key', 'again');
+    views = await service.setApiKey('asin', null, 1);
+    expect(store.has('price_source_asin_api_key')).toBe(false);
+    expect(views.find(v => v.id === 'asin')?.has_api_key).toBe(false);
+  });
+
+  it('shows the last error next to the key, and forgets it when the key changes', async () => {
+    store.set('price_source_asin_api_key', 'secret-asin');
+    recordPriceSourceError('asin', { response: { status: 401, data: { error: { code: 'unauthorized', message: 'secret-asin is wrong' } } } }, NOW);
+
+    const [view] = await service.list();
+    expect(view.last_error).toEqual({ message: 'HTTP 401 unauthorized', at: '2026-12-31T12:00:00.000Z', paused_until: '2026-12-31T13:00:00.000Z' });
+    expect(view.data_notice).toContain('ASIN');
+    expect(isPriceSourcePaused('asin', NOW)).toBe(true);
+
+    const [saved] = await service.setApiKey('asin', 'secret-new', 1);
+    expect(saved.last_error).toBeNull();
+    expect(isPriceSourcePaused('asin', NOW)).toBe(false);
   });
 
   it('refuses unknown sources and non-string keys', async () => {
@@ -76,7 +92,6 @@ describe('price-source keys are write-only', () => {
 
   it('keeps the keys out of the general settings responses', async () => {
     store.set('price_source_asin_api_key', 'secret-asin');
-    store.set('price_source_waltrack_api_key', 'secret-waltrack');
 
     const settingsService = new SystemSettingsService();
     const read = await settingsService.getSettings();

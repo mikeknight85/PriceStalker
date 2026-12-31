@@ -16,9 +16,17 @@ const packageVersion = JSON.parse(
   readFileSync(fileURLToPath(new URL('./package.json', import.meta.url)), 'utf8')
 ).version as string;
 
+const appVersion = process.env.APP_VERSION?.trim() || packageVersion;
+const appChannel = process.env.APP_CHANNEL?.trim() || '';
+const gitSha = process.env.GIT_SHA?.trim() || '';
+const buildDate = process.env.BUILD_DATE?.trim() || '';
+
 export default defineConfig({
   define: {
-    __APP_VERSION__: JSON.stringify(packageVersion),
+    __APP_VERSION__: JSON.stringify(appVersion),
+    __APP_CHANNEL__: JSON.stringify(appChannel),
+    __GIT_SHA__: JSON.stringify(gitSha),
+    __BUILD_DATE__: JSON.stringify(buildDate),
   },
   plugins: [tanstackRouter({ target: 'react', autoCodeSplitting: true }), react()],
   server: {

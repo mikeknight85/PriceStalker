@@ -157,6 +157,21 @@ describe('AI credential masking', () => {
       expect(repo.getAISettings).toHaveBeenCalledTimes(1);
     });
 
+    it('refreshes a provider other than the active one on demand (#398)', async () => {
+      // Only the daily task is limited to the active provider. An administrator
+      // syncs a provider's models before switching to it.
+      repo.getAISettings.mockResolvedValue(
+        storedSettings({ ai_provider: 'gemini', mistral_api_key: 'mistral-key' })
+      );
+      get.mockResolvedValue({ data: { data: [{ id: 'mistral-small-latest' }] } });
+
+      const service = new AISettingsService();
+      const result = await service.refreshProviderModels('mistral');
+
+      expect(result.models.map((m) => m.id)).toEqual(['mistral-small-latest']);
+      expect(repo.set).toHaveBeenCalledWith('mistral_available_models', expect.any(String));
+    });
+
     it('survives a provider that answers with an entry carrying no id', async () => {
       repo.getAISettings.mockResolvedValue(storedSettings({ groq_api_key: 'gsk-real' }));
       get.mockResolvedValue({

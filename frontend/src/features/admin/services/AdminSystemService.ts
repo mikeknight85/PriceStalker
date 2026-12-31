@@ -7,7 +7,8 @@ import {
   TokenScopeOption,
   TelemetryStatusResponse,
   UrlCanonicalRule,
-  TestCanonicalRuleResponse
+  TestCanonicalRuleResponse,
+  AdminAboutResponse
 } from '../../../types/api';
 
 export const AdminSystemService = {
@@ -15,6 +16,7 @@ export const AdminSystemService = {
   getSystemSettings: (options?: RequestOptions) => api.get<SystemSettings>('/admin/settings', options),
   updateSystemSettings: (settings: Partial<SystemSettings>) => api.put<SystemSettings>('/admin/settings', settings),
   getTelemetryStatus: (options?: RequestOptions) => api.get<TelemetryStatusResponse>('/admin/settings/telemetry', options),
+  getAboutInfo: (options?: RequestOptions) => api.get<AdminAboutResponse>('/admin/about', options),
   sendTelemetryPing: () => api.post<{ success: boolean; error?: string }>('/admin/settings/telemetry/ping'),
   resetSystemSettings: (scope: 'all' | 'selectors' | 'phrases' | 'network' = 'all') =>
     api.post<{ success: boolean; settings: SystemSettings; reset_count: number }>('/admin/settings/reset', { scope }),
@@ -24,10 +26,29 @@ export const AdminSystemService = {
   executeCommand: (command: string, params?: any) => api.post('/admin/command', { command, params }),
 
   // Logs
-  getLogs: (params: { page?: number; limit?: number; level?: string; context?: string; search?: string }) => 
+  getLogs: (params: {
+    page?: number;
+    limit?: number;
+    level?: string;
+    context?: string;
+    search?: string;
+    requestId?: string;
+    domain?: string;
+    productId?: number;
+    scope?: 'system' | 'scrape' | 'all';
+  }) =>
     api.get<SystemLogsResponse>('/admin/logs', { params }),
   deleteLogs: (ids: number[]) => api.delete('/admin/logs', { data: { ids } }),
-  clearLogs: (level?: string, context?: string) => api.delete('/admin/logs/clear', { params: { level, context } }),
+  clearLogs: (params: {
+    level?: string;
+    context?: string;
+    search?: string;
+    requestId?: string;
+    domain?: string;
+    productId?: number;
+    scope?: 'system' | 'scrape' | 'all';
+  }) =>
+    api.delete('/admin/logs/clear', { params }),
 
   // System API Tokens
   getSystemApiTokens: (options?: RequestOptions) => api.get<SystemApiToken[]>('/admin/system-tokens', options),

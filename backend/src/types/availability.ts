@@ -25,6 +25,12 @@ export type UnavailableReason =
   | 'connection_failure'
   | 'remote_scraper_failure'
   | 'bot_or_challenge'
+  | 'site_maintenance'
+  // The page was read, but not the option being tracked. Counted like a failed
+  // check so the user hears about it, and never recorded as a price or status.
+  | 'variant_extraction_failed'
+  | 'variant_not_found'
+  | 'variant_choice_needed'
   | 'unknown_scrape_failure';
 
 const DEFINITIVE: ReadonlySet<UnavailableReason> = new Set<UnavailableReason>([
@@ -57,6 +63,10 @@ const DESCRIPTIONS: Record<UnavailableReason, string> = {
   connection_failure: 'The connection to the retailer failed',
   remote_scraper_failure: 'The browser scraper could not fetch the page',
   bot_or_challenge: 'The retailer served a bot check instead of the product page',
+  site_maintenance: "The retailer's website is temporarily down or under maintenance",
+  variant_extraction_failed: 'The options on the product page could not be read',
+  variant_not_found: 'The option you track is no longer listed on the page. Use Troubleshoot Price to choose one',
+  variant_choice_needed: 'The page sells several options at different prices. Use Troubleshoot Price to choose which one to track',
   unknown_scrape_failure: 'The page could not be read',
 };
 
@@ -73,12 +83,30 @@ export function describeUnavailableReason(reason: UnavailableReason | null | und
  * any one of them.
  */
 export function classifyTransportError(error: unknown): UnavailableReason {
-  const err = error as { code?: string; errno?: string; message?: string };
+  const err = error as {
+    name?: string;
+    code?: string;
+    errno?: string;
+    message?: string;
+    response?: { status?: number };
+  };
   const code = String(err?.code || err?.errno || '').toUpperCase();
   const message = String(err?.message || '').toLowerCase();
 
   if (message.includes('browser scraper') || message.includes('remote scraper')) {
     return 'remote_scraper_failure';
+  }
+  if (err?.name === 'SiteMaintenanceError') {
+    return 'site_maintenance';
+  }
+  const status = err?.response?.status;
+  if (
+    status === 502 ||
+    status === 503 ||
+    status === 504 ||
+    (typeof status === 'number' && status >= 520 && status <= 526)
+  ) {
+    return 'site_maintenance';
   }
   if (code === 'ENOTFOUND' || code === 'EAI_AGAIN' || message.includes('getaddrinfo')) {
     return 'dns_failure';
@@ -90,4 +118,21 @@ export function classifyTransportError(error: unknown): UnavailableReason {
     return 'connection_failure';
   }
   return 'unknown_scrape_failure';
+}
+
+/**
+ * Why a page that *was* read left the stock status unknown (issue #391).
+ *
+ * Stored in the same `products.unavailable_reason` column as the codes above,
+ * because the two can never both apply: those say the page could not be read,
+ * these need it to have been. They are kept out of `UnavailableReason` so that
+ * nothing can mistake them for a failed scrape and count or notify on one.
+ *
+ * - `stock_not_found`: nothing on the page mentioned stock.
+ * - `stock_unrecognised`: the page stated a status we could not interpret.
+ */
+export type StockUnknownReason = 'stock_not_found' | 'stock_unrecognised';
+
+export function isStockUnknownReason(reason: string | null | undefined): reason is StockUnknownReason {
+  return reason === 'stock_not_found' || reason === 'stock_unrecognised';
 }

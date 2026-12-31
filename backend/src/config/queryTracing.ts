@@ -39,6 +39,20 @@ function summarize(sql: string): string {
   return flattened.length > 500 ? `${flattened.slice(0, 500)}...` : flattened;
 }
 
+/** Short label for slow-query log messages; full SQL lives in structured details. */
+function shortSummary(sql: string): string {
+  const match = sql.match(/^\s*(SELECT\b.*?\bFROM\s+["`\w.]+|INSERT\s+INTO\s+["`\w.]+|UPDATE\s+["`\w.]+|DELETE\s+FROM\s+["`\w.]+|BEGIN\b|COMMIT\b|ROLLBACK\b)/i);
+  if (match) {
+    const verb = match[1].replace(/\s+/g, ' ').trim();
+    const selectFrom = verb.match(/^SELECT\b.*\bFROM\s+(["`\w.]+)/i);
+    if (selectFrom) {
+      return `SELECT ${selectFrom[1]}`;
+    }
+    return verb;
+  }
+  return sql.length > 80 ? `${sql.slice(0, 80)}...` : sql;
+}
+
 function describe(args: unknown[]): { sql: string; paramCount: number } | null {
   const [first, second] = args;
 
@@ -97,8 +111,14 @@ function instrumentQuery(target: Queryable, label: 'Pool' | 'Client'): void {
         const latency = Date.now() - started;
         if (latency >= slowQueryThreshold()) {
           logger.warn(
-            `SQL | ${label} | Slow query | ${latency}ms | ${sql} | Params: ${paramCount}`,
-            'Database'
+            `SQL | ${label} | Slow query | ${latency}ms | ${shortSummary(sql)} | Params: ${paramCount}`,
+            'Database',
+            {
+              latency_ms: latency,
+              params: paramCount,
+              sql,
+              source: label,
+            }
           );
         } else {
           logger.debug(

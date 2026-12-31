@@ -223,5 +223,12 @@ Phrases indicating stock unavailability:
 Phrases indicating pre-release or pre-order availability:
 * `"pre-order"`, `"preorder"`, `"available starting"`, `"expected to ship"`, `"release date"`, `"pre-ordering"`
 
+### `generic_fulfillment_negation_phrases`
+Store-only or pickup-only notices, such as `"not available in store"` or `"out of stock for pickup"`. They are removed from the text before the out-of-stock phrases are matched, so an item that can still be bought online is not marked out of stock.
+* A notice that also names the online channel (`"not available in store or online"`) is never removed.
+* A notice on its own does not make a product in stock. That still takes an enabled buy button or an explicit in-stock status. With only a disabled buy button the product is out of stock; with no button at all the status is unknown.
+* The defaults are English. Add phrases for other languages here.
+* Limits: 200 phrases, 200 characters each. An empty list turns the feature off.
+
 ### `prefer_jsonld_image`
 Boolean toggle (`prefer_jsonld_image`). When enabled, PriceStalker prioritizes JSON-LD structured search schema image URLs over custom image selectors across all retailers without a site-specific override.

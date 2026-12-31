@@ -371,4 +371,12 @@ describe('tied prices (issue #161)', () => {
     expect(items[0].all_tied).toBe(false);
     expect(items[0].best_price_listing_ids).toEqual([1]);
   });
+
+  it('falls back from empty, whitespace, or corrupted item_image_url to a sibling listing image_url', () => {
+    const items = groupIntoItems([
+      listing({ id: 1, item_image_url: '   ', image_url: 'https://cdn.example.com/c_fill/' }),
+      listing({ id: 2, is_primary: false, item_image_url: '   ', image_url: 'https://cdn.example.com/good.jpg' }),
+    ], 'AUD');
+    expect(items[0].image_url).toBe('https://cdn.example.com/good.jpg');
+  });
 });

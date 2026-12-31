@@ -1,6 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
 import express from 'express';
-import type { AddressInfo } from 'node:net';
 import type { NotificationSettings } from '../../src/models/types';
 import { maskSecret } from '../../src/utils/system/masking';
 import {
@@ -17,6 +16,7 @@ import {
   resolveWebhookHeaders,
   webhookSendsPlainText,
 } from '../../src/services/notifications/webhook-headers';
+import { startTestServer } from '../helpers/test-server';
 
 /**
  * Notification channel credentials are write-only over the API (issue #272).
@@ -98,15 +98,14 @@ app.use((req, _res, next) => {
 });
 app.use('/api/settings/notifications/test', notificationTestsRouter);
 app.use('/api/settings/notifications', notificationsRouter);
-const server = app.listen(0);
-const { port } = server.address() as AddressInfo;
+const { server, baseUrl } = await startTestServer(app);
 
 afterAll(() => {
   server.close();
 });
 
 async function call(method: string, path: string, body?: unknown) {
-  const response = await fetch(`http://127.0.0.1:${port}${path}`, {
+  const response = await fetch(`${baseUrl}${path}`, {
     method,
     headers: { 'Content-Type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),

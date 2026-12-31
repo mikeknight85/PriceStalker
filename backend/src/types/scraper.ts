@@ -1,5 +1,6 @@
 import { ParsedPrice } from '../utils/scraping/priceParser';
-import type { UnavailableReason } from './availability';
+import type { StockUnknownReason, UnavailableReason } from './availability';
+import type { ExtractedVariant, VariantChoice, VariantExtractionMode, VariantIdentity } from './variants';
 
 export type StockStatus = 'in_stock' | 'out_of_stock' | 'pre_order' | 'not_available' | 'member_only' | 'unknown';
 export type AIStatus = 'verified' | 'corrected' | 'confirmed' | null;
@@ -15,6 +16,8 @@ export interface ExtractionCandidate {
 export interface PriceCandidate extends ExtractionCandidate {
   price: number;
   currency: string;
+  /** Set when the price belongs to one option of the page; stored if the user picks it. */
+  variant?: VariantIdentity & { stock_status: StockStatus | null };
 }
 
 export interface ScrapedProduct {
@@ -27,6 +30,8 @@ export interface ScrapedProduct {
   url: string;
   stockStatus: StockStatus;
   aiStatus: AIStatus;
+  isMarketplace?: boolean;
+  isOnlineOnly?: boolean;
   html?: string;
 }
 
@@ -39,11 +44,15 @@ export interface ScrapedProduct {
 export type ScrapeFailureReason =
   | 'bot_challenge'
   | 'page_unavailable'
+  | 'site_maintenance'
   | 'auto_map_rejected'
   | 'browser_scraper_failed'
+  | 'no_variants_found'
+  | 'variant_not_found'
+  | 'variant_choice_needed'
   | 'no_price_found';
 
-export type ReviewReason = 'no_consensus' | 'ai_correction' | 'oos_guardrail' | 'manual_rescan' | 'first_scan' | 'missing_currency';
+export type ReviewReason = 'no_consensus' | 'ai_correction' | 'oos_guardrail' | 'manual_rescan' | 'first_scan' | 'missing_currency' | 'multiple_options';
 
 export interface ScrapedProductWithVoting extends ScrapedProduct {
   priceCandidates: PriceCandidate[];
@@ -60,6 +69,7 @@ export interface ScrapedProductWithVoting extends ScrapedProduct {
   // retailer config on save.
   learnedFlags?: {
     use_browser_scraper?: boolean;
+    use_impersonated_http?: boolean;
     use_proxy_http?: boolean;
     use_proxy_browser?: boolean;
   };
@@ -73,6 +83,22 @@ export interface ScrapedProductWithVoting extends ScrapedProduct {
    * opposite treatment during a refresh.
    */
   unavailableReason?: UnavailableReason;
+  /**
+   * The id of the price source (issue #352), when its price won without the user
+   * having picked that method. It can be another kind of price than the page's,
+   * so it is recorded as such and only ever compared with its own kind.
+   *
+   * With `unavailableReason` also set, the page was not read at all.
+   */
+  priceSourceOnly?: string;
+  /** The user picked `selectedMethod` in the price dialog. */
+  methodPickedByUser?: boolean;
+  /** Set by stock extraction when it leaves `stockStatus` unknown. */
+  stockUnknownReason?: StockUnknownReason;
+  discoveredVariants?: ExtractedVariant[];
+  variantStrategy?: VariantExtractionMode;
+  /** Which variant this scrape is about, and who decided it. */
+  variantChoice?: VariantChoice;
 }
 
-export type ExtractionMethod = 'json-ld' | 'site-specific' | 'generic-css' | 'custom-css' | 'custom-regex' | 'ai' | 'generic' | 'deal-price' | 'member-price' | 'pre-order-price' | 'original-price' | 'price-source';
+export type ExtractionMethod = 'json-ld' | 'schema-microdata' | 'site-specific' | 'generic-css' | 'custom-css' | 'custom-regex' | 'ai' | 'generic' | 'deal-price' | 'member-price' | 'pre-order-price' | 'original-price' | 'variant' | 'price-source';

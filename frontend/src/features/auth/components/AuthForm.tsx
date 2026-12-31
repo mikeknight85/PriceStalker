@@ -35,12 +35,15 @@ const AuthForm: React.FC<AuthFormProps> = ({ mode, onSubmit }) => {
       .then(res => setPasswordResetEnabled(res.enabled))
       .catch(() => setPasswordResetEnabled(false));
 
-    // 404s when SSO is disabled on the server; that is the normal
-    // local-login-only case, not an error worth surfacing.
-    AuthService.getPublicAuthConfig()
-      .then(res => setSsoConfig(res))
-      .catch(() => setSsoConfig(null));
-  }, []);
+    // Only the login screen renders anything from this -- `ssoAvailable`
+    // below requires `mode === 'login'` -- so /register was making a request
+    // whose answer it then ignored (issue #378).
+    if (mode === 'login') {
+      AuthService.getPublicAuthConfig()
+        .then(res => setSsoConfig(res))
+        .catch(() => setSsoConfig(null));
+    }
+  }, [mode]);
 
   const forceLocal = new URLSearchParams(location.searchStr).get('local') === '1';
   const ssoAvailable = mode === 'login' && !!ssoConfig?.oidc_enabled;
