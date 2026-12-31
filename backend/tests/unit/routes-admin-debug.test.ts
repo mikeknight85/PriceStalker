@@ -6,8 +6,6 @@ import { startTestServer } from '../helpers/test-server';
 const systemServiceMock = {
   getSettings: vi.fn(),
   saveDebugHtml: vi.fn(),
-  cacheDebugHtml: vi.fn(),
-  getCachedHtml: vi.fn(),
 };
 
 const databaseHealthMonitorMock = {
@@ -18,9 +16,6 @@ const databaseHealthMonitorMock = {
 };
 
 const scrapeProductWithVotingMock = vi.fn();
-const diagnoseSelectorsMock = vi.fn();
-const evaluateSingleSelectorServerSideMock = vi.fn();
-const evaluateCachedHtmlMock = vi.fn();
 const tryAIExtractionMock = vi.fn();
 
 vi.mock('../../src/services/domain/system', () => ({
@@ -30,23 +25,14 @@ vi.mock('../../src/services/domain/system', () => ({
 
 vi.mock('../../src/services/scraper', () => ({
   scrapeProductWithVoting: scrapeProductWithVotingMock,
-  diagnoseSelectors: diagnoseSelectorsMock,
-  evaluateSingleSelectorServerSide: evaluateSingleSelectorServerSideMock,
-  evaluateCachedHtml: evaluateCachedHtmlMock,
-}));
-
-vi.mock('../../src/utils/cache', () => ({
-  configCache: {
-    getConfig: vi.fn().mockResolvedValue(null),
-  },
-  regionalMappingCache: {
-    getLookupDomain: vi.fn().mockResolvedValue('example.com'),
-  },
 }));
 
 vi.mock('../../src/services/ai', () => ({
   tryAIExtraction: tryAIExtractionMock,
 }));
+
+// The inspector's own routes are tested in routes-admin-debug-inspect.test.ts.
+vi.mock('../../src/routes/admin/debug-inspect', () => ({ default: (_req: unknown, _res: unknown, next: () => void) => next() }));
 
 vi.mock('../../src/utils/system/url-safety', () => ({
   assertUrlIsSafe: vi.fn().mockResolvedValue(undefined),
@@ -135,6 +121,8 @@ describe('Admin Debug Routes (/api/admin/debug)', () => {
       expect(data.debugFileUrl).toBe('/debug_html/test.html');
       // returnHtml is false so html is omitted
       expect(data.html).toBeUndefined();
+      // The MCP tools read this answer. It must not start to carry stored retailer settings.
+      expect(Object.keys(data).sort()).toEqual(['debugFileUrl', 'price', 'url']);
     });
   });
 
@@ -208,95 +196,6 @@ describe('Admin Debug Routes (/api/admin/debug)', () => {
       });
       expect(res.status).toBe(200);
       expect(databaseHealthMonitorMock.setSimulatedState).toHaveBeenCalledWith('DEGRADED');
-    });
-  });
-
-  describe('POST /api/admin/debug/evaluate', () => {
-    it('returns 403 when debug page is disabled', async () => {
-      systemServiceMock.getSettings.mockResolvedValueOnce({ debug_page_enabled: 'false' });
-
-      const res = await fetch(`${baseUrl}/api/admin/debug/evaluate`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ url: 'https://example.com/item', selector: '.price' }),
-      });
-      expect(res.status).toBe(403);
-    });
-
-    it('returns 400 when cached HTML session is missing', async () => {
-      systemServiceMock.getSettings.mockResolvedValueOnce({ debug_page_enabled: 'true' });
-      systemServiceMock.getCachedHtml.mockReturnValueOnce(null);
-
-      const res = await fetch(`${baseUrl}/api/admin/debug/evaluate`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ url: 'https://example.com/item', debugSessionId: 'expired' }),
-      });
-      expect(res.status).toBe(400);
-      const data = await res.json();
-      expect(data.error).toContain('Cached HTML session expired');
-    });
-
-    it('evaluates a single selector against cached HTML', async () => {
-      systemServiceMock.getSettings.mockResolvedValueOnce({ debug_page_enabled: 'true' });
-      systemServiceMock.getCachedHtml.mockReturnValueOnce({
-        url: 'https://example.com/item',
-        html: '<div class="price">$19.99</div>',
-      });
-      evaluateSingleSelectorServerSideMock.mockResolvedValueOnce({
-        selector: '.price',
-        engine: 'css',
-        method: 'text',
-        rawMatchCount: 1,
-        denoisedMatchCount: 1,
-        error: null,
-        matches: [{ value: '$19.99', status: null, parsedPrice: { price: 19.99, currency: 'USD' } }],
-      });
-
-      const res = await fetch(`${baseUrl}/api/admin/debug/evaluate`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          url: 'https://example.com/item',
-          debugSessionId: 'sess-1',
-          selector: '.price',
-        }),
-      });
-      expect(res.status).toBe(200);
-      const data = await res.json();
-      expect(data.rawMatchCount).toBe(1);
-      expect(data.matches[0].parsedPrice).toEqual({ price: 19.99, currency: 'USD' });
-    });
-
-    it('runs full cached-HTML dry-run evaluation when no selector is provided', async () => {
-      systemServiceMock.getSettings.mockResolvedValueOnce({ debug_page_enabled: 'true' });
-      systemServiceMock.getCachedHtml.mockReturnValueOnce({
-        url: 'https://example.com/item',
-        html: '<div class="price">$24.99</div>',
-      });
-      evaluateCachedHtmlMock.mockResolvedValueOnce({
-        url: 'https://example.com/item',
-        price: { price: 24.99, currency: 'USD' },
-        stockStatus: 'in_stock',
-        selectorDiagnostics: [],
-        fromCache: true,
-        html: '<div class="price">$24.99</div>',
-      });
-
-      const res = await fetch(`${baseUrl}/api/admin/debug/evaluate`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          url: 'https://example.com/item',
-          debugSessionId: 'sess-1',
-          config: { price_selectors: ['.price'] },
-        }),
-      });
-      expect(res.status).toBe(200);
-      const data = await res.json();
-      expect(data.fromCache).toBe(true);
-      expect(data.price).toEqual({ price: 24.99, currency: 'USD' });
-      expect(data.html).toBeUndefined();
     });
   });
 });

@@ -1,3 +1,4 @@
+import type { PoolClient } from 'pg';
 import pool from '../../../../config/database';
 import { RetailerConfig } from '../../../../models/types';
 
@@ -229,9 +230,22 @@ export const retailerMutationRepository = {
     return result.rows[0];
   },
 
+  /**
+   * Locks a retailer's row, creating it first if there is none. Finds inactive
+   * retailers too. Needs a client inside a transaction.
+   */
+  lockOrCreate: async (domain: string, client: PoolClient): Promise<{ retailer: RetailerConfig; created: boolean }> => {
+    const inserted = await client.query(
+      `INSERT INTO retailer_configs (domain, active) VALUES ($1, true) ON CONFLICT (domain) DO NOTHING RETURNING id`,
+      [domain]
+    );
+    const { rows } = await client.query('SELECT * FROM retailer_configs WHERE domain = $1 FOR UPDATE', [domain]);
+    return { retailer: rows[0], created: (inserted.rowCount || 0) > 0 };
+  },
+
   /** Records that an admin saved this retailer, so it is no longer the scraper's own creation. */
-  markAdminManaged: async (domain: string): Promise<void> => {
-    await pool.query(`UPDATE retailer_configs SET admin_managed = true WHERE domain = $1`, [domain.toLowerCase()]);
+  markAdminManaged: async (domain: string, client?: PoolClient): Promise<void> => {
+    await (client ?? pool).query(`UPDATE retailer_configs SET admin_managed = true WHERE domain = $1`, [domain.toLowerCase()]);
   },
 
   /**

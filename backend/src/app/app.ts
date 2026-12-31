@@ -12,6 +12,7 @@ import notificationRoutes from '../routes/notifications';
 import systemRoutes from '../routes/system';
 import { requestLogger, logger } from '../utils/system/logger';
 import pool from '../config/database';
+import { SAVED_PAGE_CSP } from '../services/domain/system/templates/pickerScript';
 
 const app = express();
 
@@ -33,7 +34,15 @@ app.use(express.json({ limit: '50mb' }));
 app.use(requestLogger);
 
 // Serve debug HTML files
-app.use('/debug_files', express.static(debugDir));
+app.use('/debug_files', (_req, res, next) => {
+  res.set({
+    'Content-Security-Policy': SAVED_PAGE_CSP,
+    'X-Content-Type-Options': 'nosniff',
+    'Referrer-Policy': 'no-referrer',
+    'Cache-Control': 'no-store',
+  });
+  next();
+}, express.static(debugDir, { cacheControl: false }));
 
 // Health check endpoint
 app.get('/health', async (_, res) => {

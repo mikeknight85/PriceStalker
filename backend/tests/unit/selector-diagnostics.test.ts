@@ -1,6 +1,8 @@
+import axios from 'axios';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {
   diagnoseSelectors,
+  evaluateCachedHtml,
   evaluateSingleSelectorServerSide,
 } from '../../src/services/scraper/diagnostics/selector-diagnostics';
 import { RetailerConfig } from '../../src/models';
@@ -27,6 +29,11 @@ vi.mock('../../src/utils/cache', () => ({
     getGenericInStockPhrases: vi.fn().mockResolvedValue(['in stock']),
     getGenericOutOfStockPhrases: vi.fn().mockResolvedValue(['out of stock']),
     getGenericPreOrderPhrases: vi.fn().mockResolvedValue(['pre-order']),
+    getGenericFulfillmentNegationPhrases: vi.fn().mockResolvedValue(['not available for pickup']),
+    getAISettings: vi.fn().mockResolvedValue({}),
+    getGlobalAISettings: vi.fn().mockResolvedValue({}),
+    getSystemSettings: vi.fn().mockResolvedValue({}),
+    get: vi.fn().mockResolvedValue(null),
   },
 }));
 
@@ -155,22 +162,18 @@ describe('selector-diagnostics', () => {
 
     const rec = bySelector('.rec-price', 'price');
     expect(rec?.status).toBe('pruned');
-    expect(rec?.reason).toContain('recommendation/sponsored container');
+    expect(rec?.reason).toContain('recommendation or sponsored container');
 
     // Custom selectors in <footer> are preserved by getPreservedElements unless
     // inside RECOMMENDATION_CONTAINERS; a global/unconfigured selector in <footer> is pruned.
     const footer = bySelector('.footer-price', 'price');
     expect(footer?.status).toBe('matched');
 
-    const prunedInFooter = await evaluateSingleSelectorServerSide({
-      html: sampleHtml,
-      url: 'https://example.com/mouse',
-      selector: '.global-price',
-      effectiveConfig: null,
+    // The tester judges a selector as if it were saved, so it gets the same answer.
+    const inFooter = await evaluateSingleSelectorServerSide({
+      html: sampleHtml, url: 'https://example.com/mouse', selector: '.footer-price', effectiveConfig: null,
     });
-    expect(prunedInFooter.rawMatchCount).toBe(1);
-    expect(prunedInFooter.denoisedMatchCount).toBe(0);
-    expect(prunedInFooter.prunedReason).toContain('DOM denoiser');
+    expect(inFooter.denoisedMatchCount).toBe(1);
 
     const missing = bySelector('.missing-price', 'price');
     expect(missing?.status).toBe('no_match');
@@ -217,5 +220,64 @@ describe('selector-diagnostics', () => {
       effectiveConfig: null,
     });
     expect(bad.error).toContain('Invalid CSS selector');
+  });
+
+  const at = (price_selectors: string[], rest: object = {}) =>
+    ({ id: 1, domain: 'example.com', price_selectors, ...rest }) as unknown as RetailerConfig;
+  const url = 'https://example.com/mouse';
+
+  it('calls a selector the winner only if its own match won', async () => {
+    const html = '<main><h1>Mouse</h1><b class="a">$49.99</b><b class="b">$49.99</b></main>';
+    const storedConfig = at(['.a', '.b']);
+    const result = makeResult({
+      priceCandidates: [{ price: 49.99, currency: 'USD', method: 'custom-css', selector: '.a', confidence: 0.9 }],
+    });
+    const entries = await diagnoseSelectors({ html, url, effectiveConfig: storedConfig, storedConfig, result });
+    expect(entries.filter(e => e.category === 'price' && e.status === 'winner').map(e => e.selector)).toEqual(['.a']);
+  });
+
+  it('reads stock like the scraper: a pickup notice does not decide it', async () => {
+    const html = '<main><h1>Mouse</h1><p class="s">Not available for pickup</p></main>';
+    const storedConfig = at([], { stock_selectors: ['.s'] });
+    const entries = await diagnoseSelectors({ html, url, effectiveConfig: storedConfig, storedConfig, result: makeResult({ stockStatus: 'unknown' }) });
+    expect(entries.find(e => e.selector === '.s')).toMatchObject({ status: 'parse_failed', reason: expect.stringContaining('delivery or pickup') });
+  });
+
+  it('says that one invalid exclusion switches off all of them', async () => {
+    const storedConfig = at(['.main-price'], { exclusion_selectors: ['.custom-excluded', 'div[bad=='] });
+    const entries = await diagnoseSelectors({ html: sampleHtml, url, effectiveConfig: storedConfig, storedConfig, result: makeResult() });
+    expect(entries.find(e => e.selector === 'div[bad==')).toMatchObject({ status: 'invalid', reason: expect.stringContaining('no exclusion selector is applied') });
+    expect(entries.find(e => e.selector === '.custom-excluded')?.reason).toContain('Not applied');
+  });
+
+  it('stops a selector that would hold up the server', async () => {
+    const html = `<main><p>${'a'.repeat(60)}!</p></main>`;
+    const start = Date.now();
+    await expect(evaluateSingleSelectorServerSide({ html, url, selector: '~(a+)+$~' })).rejects.toMatchObject({ statusCode: 400 });
+    await expect(evaluateCachedHtml({ html, url, storedConfig: null, draft: { price_selectors: ['~(a+)+$~'] } })).rejects.toMatchObject({ statusCode: 400 });
+    expect(Date.now() - start).toBeLessThan(8000);
+  }, 15_000);
+
+  it('repeats the extraction with a draft, without any request', async () => {
+    const get = vi.spyOn(axios, 'get');
+    const head = vi.spyOn(axios, 'head');
+    const html = '<main><h1>Mouse</h1><img class="hero" src="/m.jpg"><b class="old">$10.00</b><b class="new">$20.00</b></main>';
+    const storedConfig = at(['.old']);
+
+    const before = await evaluateCachedHtml({ html, url, storedConfig });
+    expect(before.price?.price).toBe(10);
+    const after = await evaluateCachedHtml({ html, url, storedConfig, draft: { price_selectors: ['.new'] } });
+    expect(after.price?.price).toBe(20);
+    expect(after.selectorDiagnostics.find(e => e.selector === '.new')).toMatchObject({ tier: 'override', status: 'winner' });
+    expect(get).not.toHaveBeenCalled();
+    expect(head).not.toHaveBeenCalled();
+  });
+
+  it('keeps a challenge page a challenge page, without a stock status', async () => {
+    const res = await evaluateCachedHtml({
+      html: '<main><h1>Just a moment</h1><p>out of stock</p></main>', url, storedConfig: null,
+      blocked: { failureReason: 'bot_challenge', failureDetail: 'Cloudflare' },
+    });
+    expect(res).toMatchObject({ failureReason: 'bot_challenge', stockStatus: 'unknown', name: null });
   });
 });

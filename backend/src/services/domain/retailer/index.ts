@@ -16,6 +16,7 @@ export const retailerService = {
 
   // Mutation
   upsertRetailer: mutationService.upsertRetailer.bind(mutationService),
+  saveSelectorChanges: mutationService.saveSelectorChanges.bind(mutationService),
   deleteRetailer: mutationService.deleteRetailer.bind(mutationService),
 
   // Testing

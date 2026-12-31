@@ -1,9 +1,12 @@
+import { createHash } from 'node:crypto';
+
+/** Added to a saved page: click an element to get a selector for it. */
 export const pickerScript = `
 <style id="pg-picker-styles">
   #pg-picker-toolbar * { box-sizing: border-box; }
   .pg-highlight { outline: 3px solid #38bdf8 !important; outline-offset: -3px !important; cursor: crosshair !important; background: rgba(56, 189, 248, 0.2) !important; }
   
-  /* Workstation Dark Theme for Inspector - Force Visibility */
+  /* Dark theme, so that the outline of the picked element stands out */
   html, body { 
     background-color: #0f172a !important; 
     color: #f1f5f9 !important; 
@@ -40,7 +43,7 @@ export const pickerScript = `
 <div id="pg-picker-toolbar" style="position: fixed; bottom: 20px; right: 20px; background: rgba(15, 23, 42, 0.95); color: #fff; padding: 12px 18px; border-radius: 12px; font-family: system-ui, sans-serif; font-size: 13px; box-shadow: 0 10px 25px -5px rgba(0,0,0,0.3); z-index: 2147483647; border: 1px solid rgba(255,255,255,0.15); max-width: 400px; backdrop-filter: blur(8px); display: none;">
   <div style="font-weight: 700; margin-bottom: 6px; color: #38bdf8; display: flex; justify-content: space-between; align-items: center;">
     <span>PriceStalker Selector Picker</span>
-    <button onclick="document.getElementById('pg-picker-toolbar').style.display='none'" style="background:none; border:none; color:#94a3b8; cursor:pointer; font-size:16px;">&times;</button>
+    <button id="pg-picker-close" style="background:none; border:none; color:#94a3b8; cursor:pointer; font-size:16px;">&times;</button>
   </div>
   <div style="margin-bottom: 8px;">
     <div style="color: #94a3b8; font-size: 11px; margin-bottom: 2px;">CSS Selector:</div>
@@ -71,7 +74,7 @@ export const pickerScript = `
 
   function getSelector(el) {
     if (el.id) {
-      const escapedId = el.id.replace(/(:|\\\\.|\\\\s)/g, '\\\\\\\\$1');
+      const escapedId = el.id.replace(/[^a-zA-Z0-9_-]/g, '\\\\$&');
       if (!/^[0-9]/.test(escapedId) && isUnique('#' + escapedId)) return '#' + escapedId;
     }
 
@@ -85,7 +88,7 @@ export const pickerScript = `
     }
 
     if (el.className && typeof el.className === 'string') {
-      const classes = el.className.trim().split(/\\\\s+/).filter(c => c && !c.includes(':') && c.length < 30);
+      const classes = el.className.trim().split(/\\s+/).filter(c => c && !c.includes(':') && c.length < 30);
       for (const cls of classes) {
         const sel = '.' + cls;
         if (isUnique(sel)) return sel;
@@ -99,7 +102,7 @@ export const pickerScript = `
       
       // Try to find a unique class for this level
       if (current.className && typeof current.className === 'string') {
-        const classes = current.className.trim().split(/\\\\s+/).filter(c => c && !c.includes(':') && c.length < 30);
+        const classes = current.className.trim().split(/\\s+/).filter(c => c && !c.includes(':') && c.length < 30);
         if (classes.length > 0) {
           const firstClassSel = selector + '.' + classes[0];
           if (isUnique(firstClassSel)) return firstClassSel;
@@ -138,29 +141,23 @@ export const pickerScript = `
     }
     return path.join(' > ');
   }
+  // Not navigator.clipboard: the page is served in a sandbox without an origin,
+  // where the browser refuses it.
   function copyToClipboard(text) {
-    if (navigator.clipboard && window.isSecureContext) {
-      navigator.clipboard.writeText(text);
-      return true;
-    } else {
-      const textArea = document.createElement('textarea');
-      textArea.value = text;
-      textArea.style.position = 'fixed';
-      textArea.style.left = '-999999px';
-      textArea.style.top = '-999999px';
-      document.body.appendChild(textArea);
-      textArea.focus();
-      textArea.select();
-      let success = false;
-      try {
-        success = document.execCommand('copy');
-      } catch (err) {
-        console.error('Fallback copy failed', err);
-      }
-      document.body.removeChild(textArea);
-      return success;
-    }
+    const textArea = document.createElement('textarea');
+    textArea.value = text;
+    textArea.style.position = 'fixed';
+    textArea.style.left = '-9999px';
+    document.body.appendChild(textArea);
+    textArea.select();
+    let success = false;
+    try { success = document.execCommand('copy'); } catch (err) {}
+    document.body.removeChild(textArea);
+    return success;
   }
+  document.getElementById('pg-picker-close').onclick = function() {
+    document.getElementById('pg-picker-toolbar').style.display = 'none';
+  };
   let lastEl = null;
   document.addEventListener('mouseover', function(e) {
     if (e.target.id && e.target.id.startsWith('pg-picker')) return;
@@ -209,10 +206,8 @@ export const pickerScript = `
       attrContainer.style.display = 'block';
       btnAttr.style.display = 'block';
       btnAttr.onclick = function() {
-        copyToClipboard(attrSelector);
-        const originalText = btnAttr.textContent;
-        btnAttr.textContent = 'Copied!';
-        setTimeout(function() { btnAttr.textContent = originalText; }, 1500);
+        btnAttr.textContent = copyToClipboard(attrSelector) ? 'Copied!' : 'Copy failed';
+        setTimeout(function() { btnAttr.textContent = 'Copy Attr'; }, 1500);
       };
     } else {
       attrContainer.style.display = 'none';
@@ -221,22 +216,30 @@ export const pickerScript = `
     previewVal.textContent = textPreview.length > 80 ? textPreview.substring(0, 80) + '...' : textPreview;
     const btnCss = document.getElementById('pg-btn-copy-css');
     btnCss.onclick = function() {
-      copyToClipboard(selector);
-      const originalText = btnCss.textContent;
-      btnCss.textContent = 'Copied!';
-      setTimeout(function() { btnCss.textContent = originalText; }, 1500);
+      btnCss.textContent = copyToClipboard(selector) ? 'Copied!' : 'Copy failed';
+      setTimeout(function() { btnCss.textContent = 'Copy CSS'; }, 1500);
     };
     toolbar.style.display = 'block';
-
-    // Notify parent frame
-    if (window.parent !== window) {
-      window.parent.postMessage({
-        type: 'PG_SELECTOR_PICKED',
-        selector: selector,
-        value: textPreview
-      }, '*');
-    }
   }, true);
 })();
 </script>
 `;
+
+const pickerCode = pickerScript.slice(pickerScript.indexOf('<script>') + '<script>'.length, pickerScript.lastIndexOf('</script>'));
+
+/**
+ * Sent with every saved page. It is a retailer's HTML on our own address, so
+ * `sandbox` puts it in an origin of its own, away from the app's stored sign-in,
+ * and only the picker above may run: none of the page's scripts, forms or frames.
+ */
+export const SAVED_PAGE_CSP = [
+  'sandbox allow-scripts',
+  "default-src 'none'",
+  `script-src 'sha256-${createHash('sha256').update(pickerCode).digest('base64')}'`,
+  "style-src * 'unsafe-inline'",
+  'img-src * data:',
+  'font-src * data:',
+  "base-uri 'none'",
+  "form-action 'none'",
+  "frame-ancestors 'none'",
+].join('; ');

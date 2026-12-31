@@ -1,58 +1,75 @@
 import * as cheerio from 'cheerio';
 import { type CheerioAPI } from 'cheerio';
+import * as xpath from 'xpath';
 import { RetailerConfig } from '../../../models';
 import {
   ScrapedProductWithVoting,
   SelectorDiagnosticCategory,
   SelectorDiagnosticEntry,
-  SelectorDiagnosticStatus,
   SelectorHealthStats,
   SelectorTier,
   SingleSelectorEvalResult,
-  StockStatus,
 } from '../../../types/scraper';
-import { configCache, regionalMappingCache, settingsCache } from '../../../utils/cache';
+import { SELECTOR_FIELD_BY_CATEGORY, SELECTOR_FIELDS, type SelectorLists } from '../../../types/selector-fields';
+import type { VariantTarget } from '../../../types/variants';
+import { settingsCache } from '../../../utils/cache';
 import { parsePrice } from '../../../utils/scraping/priceParser';
-import { getUrlLookup } from '../../../utils/scraping/urlHelper';
+import { applyChosenVariant, holdPriceOfOpenChoice } from '../arbitrators/variant-choice';
 import { resolveScrapeContext } from '../context';
-import { evaluateSelector } from '../core/engine';
+import { evaluateSelector, type EvaluationResult } from '../core/engine';
 import { parseSelector } from '../core/selectors';
 import { denoiseDomForExtraction, RECOMMENDATION_CONTAINERS } from '../extractors/dom-denoiser';
+import { checkCustomStockSelectors } from '../extractors/stock/custom';
+import type { StockPhraseSet } from '../extractors/stock/generic';
 import { extractAllImageAttributes } from '../metadata/image';
 import { resolveImageUrl } from '../metadata/image-url';
 import { runConsensusPhase } from '../orchestration/consensus';
 import { runExtractionPhase } from '../orchestration/extraction';
+import { runBounded, SelectorTooSlowError } from './bounded';
+
+/** Exported by the package, but missing from its type definitions. */
+const { parse: parseXPath } = xpath as typeof xpath & { parse(expression: string): unknown };
+
+/** Selectors are checked for syntax on this, which takes no time whatever they are. */
+const $empty = cheerio.load('');
 
 const MAX_SAMPLES = 5;
+const MAX_SAMPLE_LENGTH = 300;
+const MAX_TEST_MATCHES = 15;
+/** All selectors of one audit together. Default lists are long, and one page can be megabytes. */
+const AUDIT_BUDGET_MS = 10_000;
+
+type PriceCategory = 'price' | 'deal-price' | 'member-price' | 'original-price' | 'pre-order-price';
+const PRICE_CATEGORIES: PriceCategory[] = ['deal-price', 'member-price', 'pre-order-price', 'original-price', 'price'];
+
+/** Why a page could not be read when it was fetched. Trying selectors on it does not change that. */
+export type BlockedPage = Pick<ScrapedProductWithVoting, 'failureReason' | 'failureDetail' | 'unavailableReason'>;
 
 export interface DiagnoseSelectorsParams {
   html: string;
   url: string;
+  /** The config the result was produced with. */
   effectiveConfig: Partial<RetailerConfig> | null;
-  storedConfig: RetailerConfig | null;
+  /** The config in the database. Selectors that are not in it are reported as a draft. */
+  storedConfig: Partial<RetailerConfig> | null;
   result: ScrapedProductWithVoting;
-  isOverride?: boolean;
-  currencyHint?: string;
-  localeHint?: string;
 }
 
 export interface EvaluateSingleSelectorParams {
   html: string;
   url: string;
   selector: string;
+  category?: SelectorDiagnosticCategory;
   effectiveConfig?: Partial<RetailerConfig> | null;
 }
 
 export interface EvaluateCachedHtmlParams {
   html: string;
   url: string;
-  userId?: number;
-  overrideConfig?: Partial<RetailerConfig>;
-  isOverride?: boolean;
-}
-
-interface StoredSelectorMetadata {
-  selectors?: Record<string, SelectorHealthStats>;
+  storedConfig: RetailerConfig | null;
+  draft?: SelectorLists;
+  variantTarget?: VariantTarget;
+  blocked?: BlockedPage;
 }
 
 function cleanUnique(list?: string[] | null): string[] {
@@ -60,8 +77,8 @@ function cleanUnique(list?: string[] | null): string[] {
   return Array.from(new Set(list.map(s => s.trim()))).filter(Boolean);
 }
 
-function getHealthStats(storedConfig: RetailerConfig | null, selector: string): SelectorHealthStats | undefined {
-  const metadata = storedConfig?.selector_metadata as StoredSelectorMetadata | undefined;
+function getHealthStats(storedConfig: Partial<RetailerConfig> | null, selector: string): SelectorHealthStats | undefined {
+  const metadata = storedConfig?.selector_metadata as { selectors?: Record<string, SelectorHealthStats> } | undefined;
   const stats = metadata?.selectors?.[selector.trim().toLowerCase()];
   if (!stats) return undefined;
   return {
@@ -71,156 +88,70 @@ function getHealthStats(storedConfig: RetailerConfig | null, selector: string): 
   };
 }
 
-function pricesApproximatelyEqual(a?: number | null, b?: number | null): boolean {
-  if (typeof a !== 'number' || typeof b !== 'number') return false;
-  return Math.abs(a - b) < 0.01;
-}
+const samePrice = (a?: number | null, b?: number | null): boolean =>
+  typeof a === 'number' && typeof b === 'number' && Math.abs(a - b) < 0.01;
 
-function diagnosePrunedReason($raw: CheerioAPI, selector: string, allExclusions: string[]): string {
-  const parsed = parseSelector(selector);
-  if (parsed.engine !== 'css' || !parsed.realSelector) {
-    return 'Removed during DOM denoising';
-  }
+const toSamples = (values: string[]): string[] => values.slice(0, MAX_SAMPLES).map(v => v.slice(0, MAX_SAMPLE_LENGTH));
 
-  try {
-    const rawNodes = $raw(parsed.realSelector);
-    for (let i = 0; i < rawNodes.length; i++) {
-      const node = rawNodes.eq(i);
-      for (const excl of allExclusions) {
-        try {
-          if (node.is(excl) || node.closest(excl).length > 0) {
-            return `Pruned by exclusion selector: ${excl}`;
-          }
-        } catch {
-          // Ignore invalid exclusion selector syntax
-        }
-      }
-      if (node.closest(RECOMMENDATION_CONTAINERS).length > 0) {
-        return 'Inside recommendation/sponsored container (blocked from preservation)';
-      }
-    }
-  } catch {
-    return 'Removed during DOM denoising';
-  }
-
-  return 'Removed by DOM denoiser (noise container or script/style pruning)';
-}
-
-function safeRawCount($raw: CheerioAPI, html: string, selector: string): { count: number; error: string | null } {
-  const parsed = parseSelector(selector);
-  if (!parsed.realSelector) {
-    return { count: 0, error: 'Selector is empty after syntax parsing' };
-  }
-  if (parsed.engine === 'css') {
+/** Why the scraper would not run a selector at all, or null. */
+function syntaxError(category: SelectorDiagnosticCategory, selector: string): string | null {
+  // The denoiser hands exclusions to Cheerio as they are, without the selector syntax.
+  if (category === 'exclusion') {
     try {
-      // Validate CSS selector syntax explicitly via Cheerio
-      $raw(parsed.realSelector);
+      $empty(selector);
+      return null;
     } catch (err) {
-      return { count: 0, error: `Invalid CSS selector: ${(err as Error).message}` };
-    }
-  } else if (parsed.engine === 'regex') {
-    try {
-      new RegExp(parsed.realSelector, 'g');
-    } catch (err) {
-      return { count: 0, error: `Invalid regex pattern: ${(err as Error).message}` };
+      return `Invalid CSS selector: ${(err as Error).message}`;
     }
   }
 
+  const parsed = parseSelector(selector);
+  if (!parsed.realSelector) return 'The selector is empty once its syntax is stripped.';
+  if (parsed.engine !== 'css' && (category === 'image' || category === 'retailer')) {
+    return `The scraper only runs CSS selectors for the ${category === 'image' ? 'image' : 'retailer name'}.`;
+  }
   try {
-    const res = evaluateSelector($raw, html, parsed);
-    return { count: res.length, error: null };
+    if (parsed.engine === 'css') $empty(parsed.realSelector);
+    else if (parsed.engine === 'regex') new RegExp(parsed.realSelector, 'g');
+    else parseXPath(parsed.realSelector);
+    return null;
   } catch (err) {
-    return { count: 0, error: (err as Error).message };
+    const kind = parsed.engine === 'css' ? 'CSS selector' : parsed.engine === 'regex' ? 'regex pattern' : 'XPath expression';
+    return `Invalid ${kind}: ${(err as Error).message}`;
   }
 }
 
-function evaluateImageNodes(
+/** What the scraper would take from the page for this selector. */
+function readMatches(
   $: CheerioAPI,
   html: string,
-  selector: string,
-  pageUrl: string
-): string[] {
-  const parsed = parseSelector(selector);
-  if (parsed.engine !== 'css' || parsed.method === 'attr' || parsed.method === 'html') {
-    return evaluateSelector($, html, parsed)
-      .map(r => (r.value ? resolveImageUrl(r.value, pageUrl) || r.value : ''))
-      .filter(Boolean);
-  }
-
-  const values: string[] = [];
-  $(parsed.realSelector).each((_, el) => {
-    const urls = extractAllImageAttributes(el, $);
-    for (const u of urls) {
-      const resolved = resolveImageUrl(u, pageUrl);
-      if (resolved) values.push(resolved);
-    }
-  });
-  return Array.from(new Set(values));
-}
-
-function isPriceSelectorWinner(
   category: SelectorDiagnosticCategory,
   selector: string,
-  parsedPrices: Array<{ price: number; currency: string }>,
-  result: ScrapedProductWithVoting
-): boolean {
-  if (parsedPrices.length === 0) return false;
-
-  if (category === 'member-price') {
-    return Boolean(result.memberPrice && parsedPrices.some(p => pricesApproximatelyEqual(p.price, result.memberPrice?.price)));
+  pageUrl: string
+): EvaluationResult[] {
+  const parsed = parseSelector(selector);
+  if (category !== 'image') return evaluateSelector($, html, parsed);
+  if (parsed.method !== 'text') {
+    return evaluateSelector($, html, parsed).map(r => ({ ...r, value: r.value && (resolveImageUrl(r.value, pageUrl) || r.value) }));
   }
-  if (category === 'original-price') {
-    return Boolean(result.originalPrice && parsedPrices.some(p => pricesApproximatelyEqual(p.price, result.originalPrice?.price)));
-  }
-  if (!result.price) return false;
-
-  const matchesWinningPrice = parsedPrices.some(p => pricesApproximatelyEqual(p.price, result.price?.price));
-  if (!matchesWinningPrice) return false;
-
-  if (category === 'deal-price') {
-    return result.selectedMethod === 'deal-price';
-  }
-  if (category === 'pre-order-price') {
-    return result.selectedMethod === 'pre-order-price';
-  }
-
-  // Standard price: check if selectedMethod is standard-price-like or a matching candidate won
-  if (result.selectedMethod === 'deal-price' || result.selectedMethod === 'pre-order-price' || result.selectedMethod === 'json-ld') {
-    return false;
-  }
-  return (result.priceCandidates || []).some(
-    c =>
-      c.selector === selector &&
-      c.method === result.selectedMethod &&
-      pricesApproximatelyEqual(c.price, result.price?.price)
-  ) || Boolean(result.selectedMethod);
+  const urls = new Set<string>();
+  $(parsed.realSelector).each((_, el) => {
+    for (const found of extractAllImageAttributes(el, $)) {
+      const resolved = resolveImageUrl(found, pageUrl);
+      if (resolved) urls.add(resolved);
+    }
+  });
+  return [...urls].map(value => ({ value }));
 }
 
-/**
- * Audit every selector (retailer/override, global fallback, JSON-LD, and exclusions)
- * against both the raw HTML and the denoised DOM so admins can see exactly which
- * rules won, matched, failed to parse, got pruned, or matched nothing.
- */
-export async function diagnoseSelectors(params: DiagnoseSelectorsParams): Promise<SelectorDiagnosticEntry[]> {
-  const { html, url, effectiveConfig, storedConfig, result, isOverride } = params;
-  const entries: SelectorDiagnosticEntry[] = [];
+interface GlobalRules {
+  defaults: Record<SelectorDiagnosticCategory, string[]>;
+  phrases: StockPhraseSet;
+}
 
-  if (!html) return entries;
-
+async function loadGlobalRules(): Promise<GlobalRules> {
   const [
-    priceDefaults,
-    dealDefaults,
-    memberDefaults,
-    originalDefaults,
-    preOrderDefaults,
-    nameDefaults,
-    retailerDefaults,
-    imageDefaults,
-    stockDefaults,
-    exclusionDefaults,
-    inStockDefaults,
-    outOfStockDefaults,
-    preOrderPhraseDefaults,
+    price, deal, member, original, preOrder, name, retailer, image, stock, exclusion, is, oos, pre, fulfillmentNegation,
   ] = await Promise.all([
     settingsCache.getPriceSelectors(),
     settingsCache.getDealPriceSelectors(),
@@ -235,467 +166,346 @@ export async function diagnoseSelectors(params: DiagnoseSelectorsParams): Promis
     settingsCache.getGenericInStockPhrases(),
     settingsCache.getGenericOutOfStockPhrases(),
     settingsCache.getGenericPreOrderPhrases(),
+    settingsCache.getGenericFulfillmentNegationPhrases(),
   ]);
+  return {
+    defaults: {
+      price, 'deal-price': deal, 'member-price': member, 'original-price': original, 'pre-order-price': preOrder,
+      name, retailer, image, stock, exclusion,
+    },
+    phrases: { pre, oos, is, fulfillmentNegation },
+  };
+}
 
-  const context = (!params.currencyHint || !params.localeHint)
-    ? await resolveScrapeContext(url, undefined, html, effectiveConfig?.currency_hint || undefined)
-    : null;
-  const currencyHint = params.currencyHint || effectiveConfig?.currency_hint || context?.currency || undefined;
-  const localeHint = params.localeHint || context?.locale;
+/** The page before and after denoising, with a clock on everything that is run against it. */
+class PageProbe {
+  readonly $raw: CheerioAPI;
+  readonly $denoised: CheerioAPI;
+  /** The rules the denoiser applied. One it cannot parse makes it skip all of them. */
+  readonly exclusions: string[];
+  readonly brokenExclusion: string | undefined;
+  private spentMs = 0;
+  private lastYield = Date.now();
 
-  const $raw = cheerio.load(html);
-  const $denoised = cheerio.load(html);
-  const globalPreserve = [...priceDefaults, ...stockDefaults, ...nameDefaults, ...imageDefaults];
-  denoiseDomForExtraction($denoised, effectiveConfig || undefined, globalPreserve, exclusionDefaults);
-
-  const allExclusions = [...cleanUnique(exclusionDefaults), ...cleanUnique(effectiveConfig?.exclusion_selectors)];
-  const activeTier: SelectorTier = isOverride ? 'override' : 'retailer';
-
-  // 1. JSON-LD summary entry
-  const jsonLdBlocks = $raw('script[type="application/ld+json"]').length;
-  const jsonLdCandidates = (result.priceCandidates || []).filter(c => c.method === 'json-ld');
-  if (jsonLdCandidates.length > 0) {
-    entries.push({
-      category: 'price',
-      selector: 'script[type="application/ld+json"]',
-      tier: 'json-ld',
-      status: result.selectedMethod === 'json-ld' ? 'winner' : 'matched',
-      rawMatchCount: jsonLdBlocks,
-      denoisedMatchCount: $denoised('script[type="application/ld+json"]').length,
-      sampleValues: jsonLdCandidates.slice(0, MAX_SAMPLES).map(c => `${c.currency} ${c.price}`.trim()),
-      parsedValues: jsonLdCandidates.slice(0, MAX_SAMPLES).map(c => `${c.currency} ${c.price}`.trim()),
-      reason: result.selectedMethod === 'json-ld' ? 'Selected as winning price source' : undefined,
-    });
-  } else if (jsonLdBlocks > 0) {
-    entries.push({
-      category: 'price',
-      selector: 'script[type="application/ld+json"]',
-      tier: 'json-ld',
-      status: 'no_match',
-      rawMatchCount: jsonLdBlocks,
-      denoisedMatchCount: $denoised('script[type="application/ld+json"]').length,
-      sampleValues: [],
-      reason: `Found ${jsonLdBlocks} JSON-LD block(s), none contained an extractable offer price`,
-    });
+  constructor(
+    readonly html: string,
+    readonly url: string,
+    config: Partial<RetailerConfig> | null | undefined,
+    { defaults }: GlobalRules
+  ) {
+    this.$raw = cheerio.load(html);
+    this.$denoised = cheerio.load(html);
+    denoiseDomForExtraction(
+      this.$denoised,
+      config || undefined,
+      [...defaults.price, ...defaults.stock, ...defaults.name, ...defaults.image],
+      defaults.exclusion
+    );
+    this.exclusions = [...cleanUnique(defaults.exclusion), ...cleanUnique(config?.exclusion_selectors)];
+    this.brokenExclusion = this.exclusions.find(s => syntaxError('exclusion', s) !== null);
   }
 
-  // 2. Price passes (exact retailer-over-default parity with prices.ts)
-  const pricePasses: Array<{
-    category: SelectorDiagnosticCategory;
-    custom: string[];
-    defaults: string[];
-  }> = [
-    { category: 'deal-price', custom: cleanUnique(effectiveConfig?.deal_price_selectors), defaults: cleanUnique(dealDefaults) },
-    { category: 'member-price', custom: cleanUnique(effectiveConfig?.member_price_selectors), defaults: cleanUnique(memberDefaults) },
-    { category: 'pre-order-price', custom: cleanUnique(effectiveConfig?.pre_order_price_selectors), defaults: cleanUnique(preOrderDefaults) },
-    { category: 'original-price', custom: cleanUnique(effectiveConfig?.original_price_selectors), defaults: cleanUnique(originalDefaults) },
-    { category: 'price', custom: cleanUnique(effectiveConfig?.price_selectors), defaults: cleanUnique(priceDefaults) },
-  ];
+  /** Lets waiting requests run between selectors. */
+  async breathe(): Promise<void> {
+    if (Date.now() - this.lastYield < 50) return;
+    await new Promise(resolve => setImmediate(resolve));
+    this.lastYield = Date.now();
+  }
 
-  for (const pass of pricePasses) {
-    const useCustom = pass.custom.length > 0;
-    const selectors = useCustom ? pass.custom : pass.defaults;
-    const tier: SelectorTier = useCustom ? activeTier : 'default';
+  bounded<T>(work: () => T, selector: string): T {
+    if (this.spentMs >= AUDIT_BUDGET_MS) throw new Error('Not checked: the selectors before it used up the time for this page.');
+    const start = Date.now();
+    try {
+      return runBounded(work, selector);
+    } finally {
+      this.spentMs += Date.now() - start;
+    }
+  }
 
-    for (const selector of selectors) {
-      const health = tier !== 'default' ? getHealthStats(storedConfig, selector) : undefined;
-      const rawCheck = safeRawCount($raw, html, selector);
-      if (rawCheck.error) {
-        entries.push({
-          category: pass.category,
-          selector,
-          tier,
-          status: 'invalid',
-          rawMatchCount: 0,
-          denoisedMatchCount: 0,
-          sampleValues: [],
-          reason: rawCheck.error,
-          health,
-        });
-        continue;
-      }
+  evaluate(category: SelectorDiagnosticCategory, selector: string): { raw: number; found: EvaluationResult[] } | { error: string } {
+    const invalid = syntaxError(category, selector);
+    if (invalid) return { error: invalid };
+    try {
+      return this.bounded(() => ({
+        raw: readMatches(this.$raw, this.html, category, selector, this.url).length,
+        found: readMatches(this.$denoised, this.html, category, selector, this.url),
+      }), selector);
+    } catch (err) {
+      return { error: (err as Error).message };
+    }
+  }
 
-      if (rawCheck.count === 0) {
-        entries.push({
-          category: pass.category,
-          selector,
-          tier,
-          status: 'no_match',
-          rawMatchCount: 0,
-          denoisedMatchCount: 0,
-          sampleValues: [],
-          health,
-        });
-        continue;
-      }
-
-      const denoisedRes = evaluateSelector($denoised, html, selector);
-      if (denoisedRes.length === 0) {
-        entries.push({
-          category: pass.category,
-          selector,
-          tier,
-          status: 'pruned',
-          rawMatchCount: rawCheck.count,
-          denoisedMatchCount: 0,
-          sampleValues: [],
-          reason: diagnosePrunedReason($raw, selector, allExclusions),
-          health,
-        });
-        continue;
-      }
-
-      const rawTexts = denoisedRes.map(r => (r.value ?? '').trim()).filter(Boolean);
-      const parsedList: Array<{ price: number; currency: string }> = [];
-      for (const text of rawTexts) {
-        const parsed = parsePrice(text, currencyHint, localeHint);
-        if (parsed) {
-          parsedList.push({ price: parsed.price, currency: parsed.currency });
+  whyPruned(selector: string): string {
+    const parsed = parseSelector(selector);
+    const general = 'Removed by the denoiser (page furniture such as header, footer, pop-up or script)';
+    if (parsed.engine !== 'css') return general;
+    try {
+      return this.bounded(() => {
+        const nodes = this.$raw(parsed.realSelector).slice(0, 20);
+        const exclusion = this.brokenExclusion ? undefined : this.exclusions.find(rule => nodes.closest(rule).length > 0);
+        if (exclusion) return `Pruned by exclusion selector: ${exclusion}`;
+        if (nodes.closest(RECOMMENDATION_CONTAINERS).length > 0) {
+          return 'Inside a recommendation or sponsored container, which is always removed';
         }
-      }
+        return general;
+      }, selector);
+    } catch {
+      return general;
+    }
+  }
+}
 
-      if (parsedList.length === 0) {
-        entries.push({
-          category: pass.category,
-          selector,
-          tier,
-          status: 'parse_failed',
-          rawMatchCount: rawCheck.count,
-          denoisedMatchCount: denoisedRes.length,
-          sampleValues: rawTexts.slice(0, MAX_SAMPLES),
-          reason: 'Matched DOM element(s) but text could not be parsed as a price',
-          health,
+/** The candidate that decided a field, so that a selector is only called the winner if its own match won. */
+function winningCandidate(
+  category: SelectorDiagnosticCategory,
+  result: ScrapedProductWithVoting
+): { selector?: string; price?: number }[] {
+  if (category === 'name') return result.name ? (result.nameCandidates ?? []).slice(0, 1) : [];
+  if (category === 'retailer') return (result.retailerNameCandidates ?? []).filter(c => c.value === result.retailerName).slice(0, 1);
+  if (category === 'image') return result.imageUrl ? (result.imageCandidates ?? []).filter(c => c.value === result.imageUrl) : [];
+  if (category === 'stock') {
+    const choice = result.variantChoice;
+    const isFromVariant = (choice?.by === 'user' || choice?.by === 'url') && !choice.resolution.usesPageStock;
+    const decided = (result.stockCandidates ?? []).find(c => c.value !== 'unknown');
+    return decided && !isFromVariant && decided.value === result.stockStatus ? [decided] : [];
+  }
+
+  const typed = category === 'price' ? null : category;
+  const won = category === 'member-price' ? result.memberPrice : category === 'original-price' ? result.originalPrice : result.price;
+  const isSecondary = category === 'member-price' || category === 'original-price';
+  if (!won || (!isSecondary && (typed ? result.selectedMethod !== typed : PRICE_CATEGORIES.some(c => c === result.selectedMethod)))) return [];
+  const method = typed ?? result.selectedMethod;
+  return (result.priceCandidates ?? []).filter(c => c.method === method && samePrice(c.price, won.price));
+}
+
+function jsonLdEntry(probe: PageProbe, result: ScrapedProductWithVoting): SelectorDiagnosticEntry | null {
+  const selector = 'script[type="application/ld+json"]';
+  const blocks = probe.$raw(selector).length;
+  const prices = (result.priceCandidates || []).filter(c => c.method === 'json-ld').map(c => `${c.currency} ${c.price}`.trim());
+  if (blocks === 0 && prices.length === 0) return null;
+  const won = result.selectedMethod === 'json-ld' && Boolean(result.price);
+  const isVariantMissing = result.failureReason === 'variant_not_found' || result.failureReason === 'no_variants_found';
+  return {
+    category: 'price',
+    selector,
+    tier: 'json-ld',
+    status: won ? 'winner' : prices.length > 0 ? 'matched' : 'no_match',
+    rawMatchCount: blocks,
+    denoisedMatchCount: probe.$denoised(selector).length,
+    sampleValues: prices.slice(0, MAX_SAMPLES),
+    parsedValues: prices.slice(0, MAX_SAMPLES),
+    reason: prices.length > 0
+      ? undefined
+      : isVariantMissing
+        ? 'The option this product tracks was not found, so no price on the page was used'
+        : `Found ${blocks} JSON-LD block(s), none with a usable offer price`,
+  };
+}
+
+/**
+ * Audits every selector the scraper would run (retailer or draft, global
+ * defaults, JSON-LD and exclusions) against the page before and after denoising:
+ * which one won, matched, could not be read, was pruned or found nothing.
+ */
+export async function diagnoseSelectors(params: DiagnoseSelectorsParams): Promise<SelectorDiagnosticEntry[]> {
+  const { html, url, effectiveConfig, storedConfig, result } = params;
+  if (!html) return [];
+
+  const rules = await loadGlobalRules();
+  const context = await resolveScrapeContext(url, undefined, html, effectiveConfig?.currency_hint || undefined);
+  const currencyHint = effectiveConfig?.currency_hint || context.currency || undefined;
+  const probe = new PageProbe(html, url, effectiveConfig, rules);
+  const entries: SelectorDiagnosticEntry[] = [];
+
+  const tierOf = (category: SelectorDiagnosticCategory, selector: string): SelectorTier =>
+    cleanUnique(storedConfig?.[SELECTOR_FIELD_BY_CATEGORY[category]]).includes(selector) ? 'retailer' : 'override';
+
+  /** Reports one selector. Returns whether it gave the scraper a value. */
+  const audit = async (category: SelectorDiagnosticCategory, selector: string, tier: SelectorTier): Promise<boolean> => {
+    await probe.breathe();
+    const health = tier === 'default' ? undefined : getHealthStats(storedConfig, selector);
+    const add = (entry: Pick<SelectorDiagnosticEntry, 'status'> & Partial<SelectorDiagnosticEntry>): void => {
+      entries.push({ category, selector, tier, rawMatchCount: 0, denoisedMatchCount: 0, sampleValues: [], health, ...entry });
+    };
+
+    const match = probe.evaluate(category, selector);
+    if ('error' in match) {
+      add({ status: 'invalid', reason: match.error });
+      return false;
+    }
+    const counts = { rawMatchCount: match.raw, denoisedMatchCount: match.found.length };
+    if (match.found.length === 0) {
+      add(match.raw === 0 ? { status: 'no_match' } : { status: 'pruned', ...counts, reason: probe.whyPruned(selector) });
+      return false;
+    }
+    const values = match.found.map(r => (r.value ?? '').trim()).filter(Boolean);
+    if (values.length === 0) {
+      add({ status: 'parse_failed', ...counts, reason: 'The matched element is empty' });
+      return false;
+    }
+
+    let parsedValues: string[] | undefined;
+    if (category === 'stock') {
+      const isDefault = tier === 'default';
+      const read = checkCustomStockSelectors(
+        probe.$denoised,
+        { ...(isDefault ? {} : effectiveConfig), stock_selectors: [selector] },
+        rules.phrases,
+        isDefault,
+        html
+      );
+      parsedValues = [...new Set(read.filter(c => c.value !== 'unknown').map(c => c.value))];
+      if (parsedValues.length === 0) {
+        const notice = read.find(c => c.value === 'unknown')?.context;
+        add({
+          status: 'parse_failed', ...counts, sampleValues: toSamples(values),
+          reason: notice
+            ? `"${notice}" is about delivery or pickup, so it does not decide the stock`
+            : 'The text did not match any stock phrase or modifier',
         });
-        continue;
+        return false;
       }
+    } else if (PRICE_CATEGORIES.some(c => c === category)) {
+      parsedValues = values
+        .map(v => parsePrice(v, currencyHint, context.locale))
+        .filter((p): p is NonNullable<typeof p> => Boolean(p))
+        .map(p => `${p.currency} ${p.price}`.trim());
+      if (parsedValues.length === 0) {
+        add({ status: 'parse_failed', ...counts, sampleValues: toSamples(values), reason: 'The text could not be read as a price' });
+        return false;
+      }
+    }
 
-      const winner = isPriceSelectorWinner(pass.category, selector, parsedList, result);
+    const won = winningCandidate(category, result).some(c => c.selector === selector);
+    add({
+      status: won ? 'winner' : 'matched', ...counts, sampleValues: toSamples(values),
+      ...(parsedValues ? { parsedValues: parsedValues.slice(0, MAX_SAMPLES) } : {}),
+    });
+    return true;
+  };
+
+  const jsonLd = jsonLdEntry(probe, result);
+  if (jsonLd) entries.push(jsonLd);
+
+  // Same cascade as the scraper. A price type with its own rules never falls back
+  // to the defaults; name, retailer and image do when their rules find nothing;
+  // the default stock selectors always run as well.
+  const categories = [...PRICE_CATEGORIES, 'name', 'retailer', 'image', 'stock'] as const;
+  for (const category of categories) {
+    const own = cleanUnique(effectiveConfig?.[SELECTOR_FIELD_BY_CATEGORY[category]]);
+    let hasValue = false;
+    for (const selector of own) hasValue = await audit(category, selector, tierOf(category, selector)) || hasValue;
+    const isPriceType = PRICE_CATEGORIES.some(c => c === category);
+    if (own.length > 0 && category !== 'stock' && (isPriceType || hasValue)) continue;
+    for (const selector of cleanUnique(rules.defaults[category])) await audit(category, selector, 'default');
+  }
+
+  const exclusionTiers: [string, SelectorTier][] = [
+    ...cleanUnique(effectiveConfig?.exclusion_selectors).map((s): [string, SelectorTier] => [s, tierOf('exclusion', s)]),
+    ...cleanUnique(rules.defaults.exclusion).map((s): [string, SelectorTier] => [s, 'default']),
+  ];
+  for (const [selector, tier] of exclusionTiers) {
+    await probe.breathe();
+    const entry = { category: 'exclusion' as const, selector, tier, denoisedMatchCount: 0, sampleValues: [] };
+    const invalid = syntaxError('exclusion', selector);
+    try {
+      if (invalid) throw new Error(`${invalid}. While it is here, no exclusion selector is applied`);
+      const count = probe.bounded(() => probe.$raw(selector).length, selector);
       entries.push({
-        category: pass.category,
-        selector,
-        tier,
-        status: winner ? 'winner' : 'matched',
-        rawMatchCount: rawCheck.count,
-        denoisedMatchCount: denoisedRes.length,
-        sampleValues: rawTexts.slice(0, MAX_SAMPLES),
-        parsedValues: parsedList.slice(0, MAX_SAMPLES).map(p => `${p.currency} ${p.price}`.trim()),
-        health,
+        ...entry,
+        status: count > 0 ? 'matched' : 'no_match',
+        rawMatchCount: count,
+        reason: count === 0
+          ? undefined
+          : probe.brokenExclusion ? `Not applied, because "${probe.brokenExclusion}" is invalid` : `Removes ${count} element(s) before extraction`,
       });
-    }
-  }
-
-  // 3. Metadata categories (name, retailer, image, stock)
-  const metadataPasses: Array<{
-    category: 'name' | 'retailer' | 'image' | 'stock';
-    custom: string[];
-    defaults: string[];
-  }> = [
-    { category: 'name', custom: cleanUnique(effectiveConfig?.name_selectors), defaults: cleanUnique(nameDefaults) },
-    { category: 'retailer', custom: cleanUnique(effectiveConfig?.retailer_name_selectors), defaults: cleanUnique(retailerDefaults) },
-    { category: 'image', custom: cleanUnique(effectiveConfig?.image_selectors), defaults: cleanUnique(imageDefaults) },
-    { category: 'stock', custom: cleanUnique(effectiveConfig?.stock_selectors), defaults: cleanUnique(stockDefaults) },
-  ];
-
-  const prePhrases = (effectiveConfig?.pre_order_phrases?.length ? effectiveConfig.pre_order_phrases : preOrderPhraseDefaults) || [];
-  const oosPhrases = (effectiveConfig?.out_of_stock_phrases?.length ? effectiveConfig.out_of_stock_phrases : outOfStockDefaults) || [];
-  const isPhrases = (effectiveConfig?.in_stock_phrases?.length ? effectiveConfig.in_stock_phrases : inStockDefaults) || [];
-  const memberPhrases = effectiveConfig?.member_only_phrases || [];
-
-  for (const pass of metadataPasses) {
-    const groups: Array<{ selectors: string[]; tier: SelectorTier }> = [];
-    if (pass.custom.length > 0) {
-      groups.push({ selectors: pass.custom, tier: activeTier });
-    } else if (pass.defaults.length > 0) {
-      groups.push({ selectors: pass.defaults, tier: 'default' });
-    }
-
-    // If custom selectors exist but yielded nothing in denoised DOM, also show defaults if they would run as fallback
-    let customMatchedAny = false;
-
-    for (const group of groups) {
-      for (const selector of group.selectors) {
-        const health = group.tier !== 'default' ? getHealthStats(storedConfig, selector) : undefined;
-        const rawCheck = safeRawCount($raw, html, selector);
-        if (rawCheck.error) {
-          entries.push({
-            category: pass.category,
-            selector,
-            tier: group.tier,
-            status: 'invalid',
-            rawMatchCount: 0,
-            denoisedMatchCount: 0,
-            sampleValues: [],
-            reason: rawCheck.error,
-            health,
-          });
-          continue;
-        }
-
-        const denoisedValues = pass.category === 'image'
-          ? evaluateImageNodes($denoised, html, selector, url)
-          : evaluateSelector($denoised, html, selector).map(r => (r.value ?? '').trim()).filter(Boolean);
-
-        const rawMatchCount = pass.category === 'image'
-          ? Math.max(rawCheck.count, evaluateImageNodes($raw, html, selector, url).length)
-          : rawCheck.count;
-
-        if (rawMatchCount === 0) {
-          entries.push({
-            category: pass.category,
-            selector,
-            tier: group.tier,
-            status: 'no_match',
-            rawMatchCount: 0,
-            denoisedMatchCount: 0,
-            sampleValues: [],
-            health,
-          });
-          continue;
-        }
-
-        if (denoisedValues.length === 0) {
-          entries.push({
-            category: pass.category,
-            selector,
-            tier: group.tier,
-            status: 'pruned',
-            rawMatchCount,
-            denoisedMatchCount: 0,
-            sampleValues: [],
-            reason: diagnosePrunedReason($raw, selector, allExclusions),
-            health,
-          });
-          continue;
-        }
-
-        customMatchedAny = true;
-
-        if (pass.category === 'stock') {
-          const evalRes = evaluateSelector($denoised, html, selector);
-          const resolvedStatuses: StockStatus[] = [];
-          for (const item of evalRes) {
-            if (item.status) {
-              resolvedStatuses.push(item.status as StockStatus);
-              continue;
-            }
-            const lower = (item.value || '').trim().toLowerCase();
-            if (!lower) continue;
-            if (memberPhrases.some(p => lower.includes(p.toLowerCase()))) resolvedStatuses.push('member_only');
-            else if (prePhrases.some(p => lower.includes(p.toLowerCase()))) resolvedStatuses.push('pre_order');
-            else if (oosPhrases.some(p => lower.includes(p.toLowerCase()))) resolvedStatuses.push('out_of_stock');
-            else if (isPhrases.some(p => lower.includes(p.toLowerCase()))) resolvedStatuses.push('in_stock');
-          }
-
-          if (resolvedStatuses.length === 0) {
-            entries.push({
-              category: 'stock',
-              selector,
-              tier: group.tier,
-              status: 'parse_failed',
-              rawMatchCount,
-              denoisedMatchCount: evalRes.length,
-              sampleValues: denoisedValues.slice(0, MAX_SAMPLES),
-              reason: 'Matched text did not match any stock phrase or modifier',
-              health,
-            });
-            continue;
-          }
-
-          const isWinner = resolvedStatuses.some(st => st === result.stockStatus);
-          entries.push({
-            category: 'stock',
-            selector,
-            tier: group.tier,
-            status: isWinner ? 'winner' : 'matched',
-            rawMatchCount,
-            denoisedMatchCount: evalRes.length,
-            sampleValues: denoisedValues.slice(0, MAX_SAMPLES),
-            parsedValues: resolvedStatuses.slice(0, MAX_SAMPLES),
-            health,
-          });
-          continue;
-        }
-
-        let isWinner = false;
-        if (pass.category === 'name' && result.name) {
-          isWinner = denoisedValues.some(v => v.toLowerCase() === result.name?.toLowerCase() || result.name?.toLowerCase().includes(v.toLowerCase()));
-        } else if (pass.category === 'retailer' && result.retailerName) {
-          isWinner = denoisedValues.some(v => v.toLowerCase() === result.retailerName?.toLowerCase());
-        } else if (pass.category === 'image' && result.imageUrl) {
-          isWinner = denoisedValues.some(v => v === result.imageUrl);
-        }
-
-        entries.push({
-          category: pass.category,
-          selector,
-          tier: group.tier,
-          status: isWinner ? 'winner' : 'matched',
-          rawMatchCount,
-          denoisedMatchCount: denoisedValues.length,
-          sampleValues: denoisedValues.slice(0, MAX_SAMPLES),
-          health,
-        });
-      }
-
-      if (group.tier !== 'default' && !customMatchedAny && pass.defaults.length > 0 && pass.category !== 'retailer') {
-        groups.push({ selectors: pass.defaults, tier: 'default' });
-      }
-    }
-  }
-
-  // 4. Exclusion selectors (retailer/override + global defaults)
-  const exclusionGroups: Array<{ selectors: string[]; tier: SelectorTier }> = [
-    { selectors: cleanUnique(effectiveConfig?.exclusion_selectors), tier: activeTier },
-    { selectors: cleanUnique(exclusionDefaults), tier: 'default' },
-  ];
-
-  for (const group of exclusionGroups) {
-    for (const selector of group.selectors) {
-      const parsed = parseSelector(selector);
-      if (!parsed.realSelector) continue;
-
-      try {
-        const count = $raw(parsed.realSelector).length;
-        const status: SelectorDiagnosticStatus = count > 0 ? 'matched' : 'no_match';
-        entries.push({
-          category: 'exclusion',
-          selector,
-          tier: group.tier,
-          status,
-          rawMatchCount: count,
-          denoisedMatchCount: 0,
-          sampleValues: [],
-          reason: count > 0 ? `Prunes ${count} element(s) before extraction` : undefined,
-        });
-      } catch (err) {
-        entries.push({
-          category: 'exclusion',
-          selector,
-          tier: group.tier,
-          status: 'invalid',
-          rawMatchCount: 0,
-          denoisedMatchCount: 0,
-          sampleValues: [],
-          reason: `Invalid CSS selector: ${(err as Error).message}`,
-        });
-      }
+    } catch (err) {
+      entries.push({ ...entry, status: 'invalid', rawMatchCount: 0, reason: (err as Error).message });
     }
   }
 
   return entries;
 }
 
-/**
- * Evaluate a single selector against both the raw HTML and denoised DOM,
- * returning parsed prices and pruning diagnostics without hitting the network.
- */
-export async function evaluateSingleSelectorServerSide(
-  params: EvaluateSingleSelectorParams
-): Promise<SingleSelectorEvalResult> {
-  const { html, url, selector, effectiveConfig } = params;
-  const trimmed = selector.trim();
-  const parsed = parseSelector(trimmed);
+/** Runs one selector on a page as if it had been added to the retailer's list. */
+export async function evaluateSingleSelectorServerSide(params: EvaluateSingleSelectorParams): Promise<SingleSelectorEvalResult> {
+  const { html, url, category = 'price' } = params;
+  const selector = params.selector.trim();
+  const { engine, method } = parseSelector(selector);
+  const outcome = { selector, engine, method, rawMatchCount: 0, denoisedMatchCount: 0, error: null, matches: [] };
 
-  if (!parsed.realSelector) {
-    return {
-      selector: trimmed,
-      engine: parsed.engine,
-      method: parsed.method,
-      rawMatchCount: 0,
-      denoisedMatchCount: 0,
-      error: 'The selector is empty once its syntax is stripped.',
-      matches: [],
-    };
+  // The denoiser keeps whatever a configured selector points at, so judge it as configured.
+  const field = SELECTOR_FIELD_BY_CATEGORY[category];
+  const config: Partial<RetailerConfig> = category === 'exclusion'
+    ? { ...params.effectiveConfig }
+    : { ...params.effectiveConfig, [field]: [...(params.effectiveConfig?.[field] ?? []), selector] };
+
+  const $page = cheerio.load(html);
+  const invalid = syntaxError(category, selector);
+  if (invalid) return { ...outcome, error: invalid };
+  if (category === 'exclusion') {
+    return { ...outcome, rawMatchCount: runBounded(() => $page(selector).length, selector) };
   }
+  // Before the denoiser, which runs the selector without a clock.
+  runBounded(() => readMatches($page, html, category, selector, url), selector);
 
-  const [priceS, stockS, nameS, imageS, exclusionS] = await Promise.all([
-    settingsCache.getPriceSelectors(),
-    settingsCache.getGenericStockSelectors(),
-    settingsCache.getNameSelectors(),
-    settingsCache.getImageSelectors(),
-    settingsCache.getGenericExclusionSelectors(),
-  ]);
+  const probe = new PageProbe(html, url, config, await loadGlobalRules());
+  const match = probe.evaluate(category, selector);
+  if ('error' in match) return { ...outcome, error: match.error };
 
-  const $raw = cheerio.load(html);
-  const rawCheck = safeRawCount($raw, html, trimmed);
-  if (rawCheck.error) {
-    return {
-      selector: trimmed,
-      engine: parsed.engine,
-      method: parsed.method,
-      rawMatchCount: 0,
-      denoisedMatchCount: 0,
-      error: rawCheck.error,
-      matches: [],
-    };
-  }
-
-  const $denoised = cheerio.load(html);
-  denoiseDomForExtraction($denoised, effectiveConfig || undefined, [...priceS, ...stockS, ...nameS, ...imageS], exclusionS);
-
-  const context = await resolveScrapeContext(url, undefined, html, effectiveConfig?.currency_hint || undefined);
-  const currencyHint = effectiveConfig?.currency_hint || context.currency || undefined;
-  const localeHint = context.locale;
-
-  const denoisedResults = evaluateSelector($denoised, html, parsed);
-  const allExclusions = [...cleanUnique(exclusionS), ...cleanUnique(effectiveConfig?.exclusion_selectors)];
-
-  let prunedReason: string | undefined;
-  if (rawCheck.count > 0 && denoisedResults.length === 0) {
-    prunedReason = diagnosePrunedReason($raw, trimmed, allExclusions);
-  }
-
-  const matches = denoisedResults.slice(0, 15).map((r) => {
-    const val = r.value ? r.value.trim() : null;
-    const parsedPrice = val ? parsePrice(val, currencyHint, localeHint) : null;
-    return {
-      value: val,
-      status: r.status ?? null,
-      parsedPrice: parsedPrice ? { price: parsedPrice.price, currency: parsedPrice.currency } : null,
-    };
-  });
-
+  const context = await resolveScrapeContext(url, undefined, html, config.currency_hint || undefined);
+  const isPrice = PRICE_CATEGORIES.some(c => c === category);
   return {
-    selector: trimmed,
-    engine: parsed.engine,
-    method: parsed.method,
-    rawMatchCount: rawCheck.count,
-    denoisedMatchCount: denoisedResults.length,
-    prunedReason,
-    error: null,
-    matches,
+    ...outcome,
+    rawMatchCount: match.raw,
+    denoisedMatchCount: match.found.length,
+    prunedReason: match.raw > 0 && match.found.length === 0 ? probe.whyPruned(selector) : undefined,
+    matches: match.found.slice(0, MAX_TEST_MATCHES).map(r => {
+      const value = r.value?.trim() ?? null;
+      const price = value && isPrice ? parsePrice(value, config.currency_hint || context.currency || undefined, context.locale) : null;
+      return {
+        value: value && value.slice(0, MAX_SAMPLE_LENGTH),
+        status: r.status ?? null,
+        parsedPrice: price ? { price: price.price, currency: price.currency } : null,
+      };
+    }),
   };
 }
 
-/**
- * Re-run extraction, consensus, and selector diagnostics against already-fetched
- * HTML using optional config overrides (zero network requests, no DB writes).
- */
-export async function evaluateCachedHtml(params: EvaluateCachedHtmlParams): Promise<
-  ScrapedProductWithVoting & {
-    selectorDiagnostics: SelectorDiagnosticEntry[];
-    resolvedDomain: string;
-    storedConfig: RetailerConfig | null;
-    fromCache: true;
-  }
-> {
-  const { html, url, userId, overrideConfig, isOverride } = params;
-  const urlLookup = getUrlLookup(url);
-  const [storedConfig, lookupDomain] = await Promise.all([
-    configCache.getConfig(urlLookup),
-    regionalMappingCache.getLookupDomain(url),
-  ]);
-
-  const effectiveConfig: RetailerConfig | null = overrideConfig
-    ? ({ ...(storedConfig || {}), ...overrideConfig } as RetailerConfig)
-    : (storedConfig || null);
-
+/** Refuses a draft with a selector that would stall the server. Stored selectors already run on every check. */
+function assertDraftIsQuick(html: string, url: string, draft: SelectorLists, storedConfig: RetailerConfig | null): void {
   const $ = cheerio.load(html);
-  const extractionSteps: string[] = [
-    `Scraper | Cached Dry-Run | Domain: ${storedConfig?.domain || lookupDomain}`,
-    `Retailer | Config | ${effectiveConfig ? 'Using draft/stored config' : 'Using generic defaults'}`,
-  ];
+  for (const field of SELECTOR_FIELDS) {
+    const stored = new Set(cleanUnique(storedConfig?.[field]));
+    for (const selector of draft[field] ?? []) {
+      if (stored.has(selector)) continue;
+      try {
+        runBounded(() => field === 'exclusion_selectors' ? $(selector).length : readMatches($, html, 'price', selector, url), selector);
+      } catch (error) {
+        // An invalid selector is harmless, and the audit reports it.
+        if (error instanceof SelectorTooSlowError) throw error;
+      }
+    }
+  }
+}
 
+/**
+ * Repeats extraction and consensus on a page that was already fetched, with draft
+ * selector lists over the stored config. No request to the retailer or an AI
+ * provider, and nothing is written.
+ */
+export async function evaluateCachedHtml(
+  params: EvaluateCachedHtmlParams
+): Promise<ScrapedProductWithVoting & { selectorDiagnostics: SelectorDiagnosticEntry[]; fromCache: true }> {
+  const { html, url, storedConfig, draft = {}, variantTarget, blocked } = params;
+  assertDraftIsQuick(html, url, draft, storedConfig);
+
+  const hasDraft = Object.keys(draft).length > 0;
+  const effectiveConfig = hasDraft ? ({ ...storedConfig, ...draft } as RetailerConfig) : storedConfig;
+  const extractionSteps: string[] = [
+    'Inspector | Page | Using the page that was already fetched',
+    `Retailer | Config | ${hasDraft ? 'Draft over the stored config' : effectiveConfig ? `Found for ${effectiveConfig.domain}` : 'Using generic'}`,
+  ];
   const result: ScrapedProductWithVoting = {
     name: null,
     price: null,
@@ -707,49 +517,32 @@ export async function evaluateCachedHtml(params: EvaluateCachedHtmlParams): Prom
     needsReview: false,
   };
 
-  const ext = await runExtractionPhase(
-    {
-      url,
-      userId,
-      html,
-      $,
-      domainConfig: effectiveConfig,
-      currencyHint: effectiveConfig?.currency_hint || null,
-      localeHint: 'en-US',
-      extractionSteps,
-    },
-    result
-  );
+  await runExtractionPhase({
+    url, html, $: cheerio.load(html), domainConfig: effectiveConfig, currencyHint: null, localeHint: 'en-US',
+    variantTarget, extractionSteps, offline: true,
+  }, result);
 
-  await runConsensusPhase(
-    {
-      url,
-      html,
-      userId,
-      finalSkipAiExtraction: true,
-      extractionSteps,
-    },
-    result
-  );
+  // The same decision as phase 5 of the orchestrator, which cannot be called without a fetch.
+  const choice = result.variantChoice ?? { by: 'none' as const };
+  const isResolvedHere = choice.by === 'user' || (choice.by === 'url' && result.variantStrategy !== 'schema');
+  if (!isResolvedHere || applyChosenVariant(choice, result, extractionSteps)) {
+    const variantStock = isResolvedHere ? result.stockStatus : null;
+    await runConsensusPhase({ url, html, finalSkipAiExtraction: true, extractionSteps }, result);
+    if (variantStock) result.stockStatus = variantStock;
+    holdPriceOfOpenChoice(choice, result, undefined, extractionSteps);
+  }
 
+  if (!result.price && blocked?.failureReason) {
+    // A challenge or maintenance page says nothing about the product.
+    Object.assign(result, blocked, { stockStatus: 'unknown', stockCandidates: [], name: null, imageUrl: null });
+  } else if (!result.price && !result.failureReason && ['unknown', 'in_stock'].includes(result.stockStatus)) {
+    result.failureReason = 'no_price_found';
+  }
   result.extractionSteps = extractionSteps;
-
-  const selectorDiagnostics = await diagnoseSelectors({
-    html,
-    url,
-    effectiveConfig,
-    storedConfig: storedConfig || null,
-    result,
-    isOverride: Boolean(isOverride ?? overrideConfig),
-    currencyHint: ext.currencyHint || undefined,
-    localeHint: ext.localeHint,
-  });
 
   return {
     ...result,
-    selectorDiagnostics,
-    resolvedDomain: storedConfig?.domain || lookupDomain,
-    storedConfig: storedConfig || null,
+    selectorDiagnostics: await diagnoseSelectors({ html, url, effectiveConfig, storedConfig, result }),
     fromCache: true,
   };
 }

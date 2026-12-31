@@ -33,8 +33,8 @@ export class SystemService {
   cleanupLogs = logService.cleanupLogs.bind(logService);
   runMigrations = migrationService.runMigrations.bind(migrationService);
   saveDebugHtml = debugService.saveDebugHtml.bind(debugService);
-  cacheDebugHtml = debugService.cacheDebugHtml.bind(debugService);
-  getCachedHtml = debugService.getCachedHtml.bind(debugService);
+  cacheInspectedPage = debugService.cacheInspectedPage.bind(debugService);
+  getInspectedPage = debugService.getInspectedPage.bind(debugService);
 }
 
 export const systemService = new SystemService();

@@ -1,4 +1,6 @@
+import pool from '../../../config/database';
 import { retailerRepository, RetailerConfig } from '../../../models';
+import { SELECTOR_FIELDS, badRequest, readSelectorList, type SelectorLists } from '../../../types/selector-fields';
 import { configCache } from '../../../utils/cache';
 import { logger } from '../../../utils/system/logger';
 import { BROWSER_STOCK_MODES } from '../../../types/browser-stock';
@@ -72,6 +74,59 @@ export class RetailerMutationService {
     });
 
     return updated;
+  }
+
+  /**
+   * Saves the selector lists changed in the Scrape Inspector, and nothing else.
+   *
+   * Every change says what the list looked like when it was edited. If it has
+   * changed since -- another admin, or the scraper learning a selector -- nothing
+   * is saved, because writing the list would undo that change.
+   */
+  async saveSelectorChanges(input: { domain?: unknown; name?: unknown; changes?: unknown }): Promise<RetailerConfig> {
+    const domain = typeof input.domain === 'string' ? input.domain.trim().toLowerCase() : '';
+    if (!domain) throw badRequest('Domain is required');
+    if (!input.changes || typeof input.changes !== 'object') throw badRequest('There is nothing to save.');
+
+    const from: SelectorLists = {};
+    const to: SelectorLists = {};
+    for (const [key, change] of Object.entries(input.changes as Record<string, { from?: unknown; to?: unknown } | null>)) {
+      const field = SELECTOR_FIELDS.find(f => f === key);
+      if (!field) throw badRequest(`"${key.slice(0, 60)}" is not a selector list.`);
+      from[field] = readSelectorList(change?.from, field);
+      to[field] = readSelectorList(change?.to, field);
+    }
+    const fields = SELECTOR_FIELDS.filter(f => to[f]);
+    if (fields.length === 0) throw badRequest('There is nothing to save.');
+
+    const client = await pool.connect();
+    let saved: RetailerConfig;
+    try {
+      await client.query('BEGIN');
+      const { retailer, created } = await retailerRepository.lockOrCreate(domain, client);
+      const conflict = (message: string) => Object.assign(new Error(message), { statusCode: 409 });
+      if (!retailer.active) throw conflict(`${domain} is switched off. Switch it on under Admin -> Retailers first.`);
+      const changed = fields.filter(f => JSON.stringify(readSelectorList(retailer[f] ?? [], f)) !== JSON.stringify(from[f]));
+      if (changed.length > 0) {
+        throw conflict(`${domain} was changed in the meantime (${changed.join(', ')}). Nothing was saved.`);
+      }
+      const name = created && typeof input.name === 'string' ? input.name.trim().slice(0, 200) : '';
+      saved = await retailerRepository.upsert({ domain, ...to, ...(name ? { name } : {}) }, client);
+      await retailerRepository.markAdminManaged(domain, client);
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
+
+    configCache.invalidate(domain);
+    logger.info(`Retailer ${domain} | Selectors Saved | Scrape Inspector`, 'Retailers', {
+      retailer_domain: domain,
+      trace: fields.map(f => `${f}: ${JSON.stringify(from[f])} -> ${JSON.stringify(to[f])}`),
+    });
+    return saved;
   }
 
   /**

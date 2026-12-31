@@ -3,59 +3,49 @@ import fs from 'fs';
 import { randomUUID } from 'node:crypto';
 import { logger } from '../../../utils/system/logger';
 import { pickerScript } from './templates/pickerScript';
+import type { BlockedPage } from '../../scraper/diagnostics/selector-diagnostics';
+import type { VariantTarget } from '../../../types/variants';
 
-interface CachedDebugHtmlEntry {
+/** A page the Scrape Inspector fetched, kept so that selectors can be tried on it without fetching it again. */
+export interface InspectedPage {
   url: string;
   html: string;
-  createdAt: number;
+  variantTarget?: VariantTarget;
+  blocked?: BlockedPage;
 }
 
 const MAX_CACHED_HTML_ENTRIES = 20;
+/** Pages can be megabytes each, so the count alone does not bound the memory. */
+const MAX_CACHED_HTML_CHARS = 60_000_000;
 const CACHED_HTML_TTL_MS = 30 * 60 * 1000;
 
 export class DebugService {
-  private readonly htmlCache = new Map<string, CachedDebugHtmlEntry>();
+  private readonly pages = new Map<string, InspectedPage & { createdAt: number }>();
 
-  /**
-   * Store raw scraped HTML in a bounded in-memory LRU cache so the Scrape
-   * Inspector can re-evaluate selectors without re-fetching the retailer.
-   */
-  cacheDebugHtml(url: string, html: string): string {
+  /** Keeps a fetched page in memory, oldest out first. Returns the id to ask for it with. */
+  cacheInspectedPage(page: InspectedPage): string {
     const now = Date.now();
-    for (const [id, entry] of this.htmlCache.entries()) {
-      if (now - entry.createdAt > CACHED_HTML_TTL_MS) {
-        this.htmlCache.delete(id);
-      }
+    let chars = page.html.length;
+    for (const [id, entry] of [...this.pages].reverse()) {
+      chars += entry.html.length;
+      if (now - entry.createdAt > CACHED_HTML_TTL_MS || chars > MAX_CACHED_HTML_CHARS) this.pages.delete(id);
     }
+    while (this.pages.size >= MAX_CACHED_HTML_ENTRIES) this.pages.delete(this.pages.keys().next().value!);
 
-    while (this.htmlCache.size >= MAX_CACHED_HTML_ENTRIES) {
-      const oldestKey = this.htmlCache.keys().next().value;
-      if (!oldestKey) break;
-      this.htmlCache.delete(oldestKey);
-    }
-
-    const sessionId = randomUUID();
-    this.htmlCache.set(sessionId, { url, html, createdAt: now });
-    return sessionId;
+    const id = randomUUID();
+    this.pages.set(id, { ...page, createdAt: now });
+    return id;
   }
 
-  /**
-   * Retrieve cached HTML for a debug session if present and unexpired.
-   */
-  getCachedHtml(sessionId: string): { url: string; html: string } | null {
-    const entry = this.htmlCache.get(sessionId);
+  getInspectedPage(id: string): InspectedPage | null {
+    const entry = this.pages.get(id);
     if (!entry) return null;
-
-    if (Date.now() - entry.createdAt > CACHED_HTML_TTL_MS) {
-      this.htmlCache.delete(sessionId);
-      return null;
-    }
-
-    // Refresh LRU position
-    this.htmlCache.delete(sessionId);
-    this.htmlCache.set(sessionId, entry);
-    return { url: entry.url, html: entry.html };
+    this.pages.delete(id);
+    if (Date.now() - entry.createdAt > CACHED_HTML_TTL_MS) return null;
+    this.pages.set(id, entry);
+    return entry;
   }
+
   /**
    * Save debug HTML to file
    */
@@ -63,14 +53,15 @@ export class DebugService {
     try {
       const urlObj = new URL(url);
       const domain = urlObj.hostname.replace(/[^a-z0-9]/gi, '_');
-      const filename = `debug_${Date.now()}_${domain}.html`;
+      // The file is served without a sign-in, so its name must not be guessable.
+      const filename = `debug_${Date.now()}_${domain}_${randomUUID()}.html`;
       const debugDir = path.join(process.cwd(), 'debug_html');
       
       if (!fs.existsSync(debugDir)) fs.mkdirSync(debugDir, { recursive: true });
 
       let modifiedHtml = html;
       if (html.includes('</body>')) {
-        modifiedHtml = html.replace('</body>', pickerScript + '\n</body>');
+        modifiedHtml = html.replace('</body>', () => pickerScript + '\n</body>');
       }
 
       const filePath = path.join(debugDir, filename);
