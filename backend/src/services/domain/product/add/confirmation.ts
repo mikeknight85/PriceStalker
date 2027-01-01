@@ -58,6 +58,7 @@ export class ProductConfirmationService {
         memberPrice,
         originalPrice,
         selectedMethod,
+        methodPickedByUser: true,
         html
       } as any, 
       'manual-add',
@@ -96,7 +97,8 @@ export class ProductConfirmationService {
         price: selectedPrice !== undefined ? { price: selectedPrice, currency: selectedCurrency } : undefined,
         memberPrice,
         originalPrice,
-        selectedMethod
+        selectedMethod,
+        methodPickedByUser: true
       } as any,
       'manual-confirm',
       selection.selector

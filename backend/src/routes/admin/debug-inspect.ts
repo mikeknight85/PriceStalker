@@ -137,18 +137,26 @@ router.post('/inspect', asyncHandler(async (req: AuthRequest, res: Response) => 
     const config = override && { ...storedConfig, ...override.config, re_auto_map: false };
     const result = await scrapeProductWithVoting(
       url, undefined, undefined, undefined, false, true, config,
-      Number.isInteger(productId) ? productId as number : undefined, variantTarget
+      Number.isInteger(productId) ? productId as number : undefined, variantTarget, undefined, undefined,
+      // An inspection never spends credits of a price source (issue #352).
+      { mode: 'stored' }
     );
     page = { ...result };
     // Read again: the scrape itself may have learned something about the retailer.
     storedConfig = await retailerService.getRetailerForUrl(url);
 
     if (result.html) {
-      const isBlocked = !result.price && ['bot_challenge', 'site_maintenance', 'browser_scraper_disabled'].includes(result.failureReason ?? '');
+      // A price API may have answered for a page that was not read. The page
+      // itself is still blocked for anything tried on it afterwards.
+      const isAnsweredByApi = !!result.priceSourceOnly && !!result.unavailableReason;
+      const failureReason = !isAnsweredByApi ? result.failureReason
+        : result.unavailableReason === 'browser_scraper_disabled' ? 'browser_scraper_disabled' : 'bot_challenge';
+      const isBlocked = (isAnsweredByApi || !result.price)
+        && ['bot_challenge', 'site_maintenance', 'browser_scraper_disabled'].includes(failureReason ?? '');
       debugSessionId = systemService.cacheInspectedPage({
         url, html: result.html, variantTarget,
         blocked: isBlocked
-          ? { failureReason: result.failureReason, failureDetail: result.failureDetail, unavailableReason: result.unavailableReason }
+          ? { failureReason, failureDetail: result.failureDetail, unavailableReason: result.unavailableReason }
           : undefined,
       });
       try {

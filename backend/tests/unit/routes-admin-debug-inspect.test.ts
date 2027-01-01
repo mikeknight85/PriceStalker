@@ -94,6 +94,27 @@ describe('Scrape Inspector routes (/api/admin/debug)', () => {
     expect(args[8]).toMatchObject({ variantId: 'v1', variantOptions: ['Red'] });
   });
 
+  it('never spends credits of a price source, whichever engine is chosen', async () => {
+    await post('/inspect', { url: URL_ });
+    await post('/inspect', { url: URL_, fetch: { engine: 'browser' } });
+    expect(mocks.scrape.mock.calls.map(args => args[11])).toEqual([{ mode: 'stored' }, { mode: 'stored' }]);
+  });
+
+  it('remembers a challenge page as blocked when a price source answered for it', async () => {
+    mocks.scrape.mockResolvedValue({
+      url: URL_, price: { price: 5, currency: 'USD' }, html: '<p>Robot Check</p>', priceSourceOnly: 'asin', unavailableReason: 'bot_or_challenge',
+    });
+    await post('/inspect', { url: URL_ });
+    expect(mocks.cacheInspectedPage).toHaveBeenLastCalledWith(expect.objectContaining({
+      blocked: expect.objectContaining({ failureReason: 'bot_challenge', unavailableReason: 'bot_or_challenge' }),
+    }));
+
+    // Its page was read, so it is judged like any other.
+    mocks.scrape.mockResolvedValue({ url: URL_, price: { price: 5, currency: 'USD' }, html: '<p>x</p>', priceSourceOnly: 'asin' });
+    await post('/inspect', { url: URL_ });
+    expect(mocks.cacheInspectedPage).toHaveBeenLastCalledWith(expect.objectContaining({ blocked: undefined }));
+  });
+
   it('keeps the selectors of the retailer when the fetch is overridden, and never starts a re-map', async () => {
     await post('/inspect', { url: URL_, fetch: { engine: 'impersonated', use_proxy_http: true } });
     expect(mocks.scrape.mock.calls[0]![6]).toMatchObject({

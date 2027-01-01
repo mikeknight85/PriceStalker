@@ -80,6 +80,8 @@ async function run(over: Partial<BrowserStockContext> = {}, result = scraped()) 
   return result;
 }
 
+/** The candidate of a price source (issue #352): not something the page showed. */
+const FROM_API = { price: 10, currency: 'AUD', method: 'price-source' as const, confidence: 0.9 };
 const FIRST = { domainConfig: null, mayLearn: true };
 const hoursAgo = (h: number) => new Date(Date.now() - h * 3_600_000);
 
@@ -124,6 +126,7 @@ describe('learning', () => {
     ['an admin said no', { domainConfig: config({ browser_stock_mode: 'off' }), mayLearn: true }, {}],
     ['the page is plain HTML', { ...FIRST, html: page() }, {}],
     ['HTTP found no price', FIRST, { priceCandidates: [] }],
+    ['only a price API gave a price', FIRST, { priceCandidates: [FROM_API] }],
     ['the page states a status we do not recognise', FIRST, { stockUnknownReason: 'stock_unrecognised' }],
     ['HTTP already knows the stock', FIRST, { stockStatus: 'out_of_stock' }],
     ['the browser already read the page', { ...FIRST, readByBrowser: true }, {}],
@@ -156,6 +159,12 @@ describe('a retailer that uses it', () => {
     await run({ request: { lastPassAt: hoursAgo(5.9), manual: true } });
     await run({ request: { lastPassAt: hoursAgo(6.1).toISOString() } });
     expect(acquireRemoteHtml).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not take a price API as proof that the browser is on the product page', async () => {
+    acquireRemoteHtml.mockResolvedValue(page({ name: 'Home', availability: 'InStock' }));
+    expect((await run()).stockStatus).toBe('in_stock');
+    expect((await run({}, scraped({ priceCandidates: [FROM_API] }))).stockStatus).toBe('unknown');
   });
 
   it('hands the retailer config over, so its proxy and User-Agent apply', async () => {

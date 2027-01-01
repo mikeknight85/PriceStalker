@@ -28,6 +28,10 @@ export async function runAutoRetailerConfig(params: {
 }) {
   const { url, productId, html, scrapedData, manualSelector, source, client: outerClient } = params;
   
+  // A price API's answer (issue #352) shows neither that a selector works nor
+  // that one failed, so it teaches nothing about the retailer.
+  if (scrapedData?.selectedMethod === 'price-source') return;
+
   try {
     const updatesDisabled = await systemService.getSetting('retailer_updates_disabled');
     if (updatesDisabled === 'true') {

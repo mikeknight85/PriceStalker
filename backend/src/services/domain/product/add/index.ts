@@ -59,7 +59,9 @@ export class ProductAddService {
     await assertUrlIsSafe(url, { policy: 'allow-private-lan' });
     const canonicalRules = await settingsCache.getUrlCanonicalRules();
     const cleanedUrl = cleanUrl(url, canonicalRules);
-    const scrapedData = await scrapeProductWithVoting(cleanedUrl, userId, undefined, undefined, true, true);
+    const scrapedData = await scrapeProductWithVoting(
+      cleanedUrl, userId, undefined, undefined, true, true, undefined, undefined, undefined, undefined, undefined, { mode: 'off' }
+    );
     return {
       url: cleanedUrl,
       strategy: scrapedData.variantStrategy ?? null,

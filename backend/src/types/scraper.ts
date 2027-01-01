@@ -106,6 +106,16 @@ export interface ScrapedProductWithVoting extends ScrapedProduct {
    * opposite treatment during a refresh.
    */
   unavailableReason?: UnavailableReason;
+  /**
+   * The id of the price source (issue #352), when its price won without the user
+   * having picked that method. It can be another kind of price than the page's,
+   * so it is recorded as such and only ever compared with its own kind.
+   *
+   * With `unavailableReason` also set, the page was not read at all.
+   */
+  priceSourceOnly?: string;
+  /** The user picked `selectedMethod` in the price dialog. */
+  methodPickedByUser?: boolean;
   /** Set by stock extraction when it leaves `stockStatus` unknown. */
   stockUnknownReason?: StockUnknownReason;
   /** Undefined when the scrape did not get as far as deciding about a browser pass for stock. */
@@ -118,7 +128,7 @@ export interface ScrapedProductWithVoting extends ScrapedProduct {
   variantChoice?: VariantChoice;
 }
 
-export type ExtractionMethod = 'json-ld' | 'schema-microdata' | 'site-specific' | 'generic-css' | 'custom-css' | 'custom-regex' | 'ai' | 'generic' | 'deal-price' | 'member-price' | 'pre-order-price' | 'original-price' | 'variant';
+export type ExtractionMethod = 'json-ld' | 'schema-microdata' | 'site-specific' | 'generic-css' | 'custom-css' | 'custom-regex' | 'ai' | 'generic' | 'deal-price' | 'member-price' | 'pre-order-price' | 'original-price' | 'variant' | 'price-source';
 
 export type SelectorDiagnosticCategory =
   | 'price'

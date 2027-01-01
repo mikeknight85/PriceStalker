@@ -93,6 +93,23 @@ export const priceHistoryRepository = {
   },
 
   /**
+   * The newest standard price of one kind: read from the page or confirmed by
+   * the user, or taken from a price API alone (issue #352, recorded with
+   * `details.price_source`). The two are not comparable with each other.
+   */
+  getLatestOfKind: async (productId: number, fromPriceSource: boolean): Promise<PriceHistory | null> => {
+    const result = await pool.query(
+      `SELECT * FROM price_history
+       WHERE product_id = $1 AND price_type = 'standard'
+         AND (details->>'price_source' IS NOT NULL) = $2::boolean
+       ORDER BY recorded_at DESC
+       LIMIT 1`,
+      [productId, fromPriceSource]
+    );
+    return result.rows[0] || null;
+  },
+
+  /**
    * Statistics for one price type. Defaults to 'standard'.
    *
    * This used to aggregate every row for the product regardless of type, so a

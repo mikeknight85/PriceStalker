@@ -58,7 +58,12 @@ router.post('/extract', asyncHandler(async (req: AuthRequest, res: Response) => 
   } else {
     // Run the scraper with optional mock config
     // If no config provided, scrapeProductWithVoting will look it up in DB automatically
-    result = await scrapeProductWithVoting(url, undefined, undefined, undefined, false, true, config, productId);
+    // The caller may only need `mcp:extract`, so a config it sends cannot switch
+    // on a price source the admin did not choose for this retailer (issue #352).
+    result = await scrapeProductWithVoting(
+      url, undefined, undefined, undefined, false, true, config, productId, undefined, undefined, undefined,
+      { mode: config ? 'off' : 'stored' }
+    );
   }
 
   // Run AI extraction if requested (fallback or forced)

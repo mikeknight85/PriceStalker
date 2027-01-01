@@ -95,9 +95,6 @@ export class ProductRefreshService {
 
     // 0. Capture state before refresh
     const latestPrice = await priceHistoryRepository.getLatest(productId, 'standard');
-    // A price of the variant tracked before is nothing to compare with: moving
-    // from the 512 GB to the 256 GB model is not a price drop.
-    const preScrapePrice = latestPrice && isBeforeVariantChange(product, latestPrice.recorded_at) ? null : latestPrice;
 
     // A stored URL is not a trusted URL: rows added before the guard existed
     // were never checked, and a hostname that was public when the product was
@@ -131,12 +128,24 @@ export class ProductRefreshService {
         lastPassAt: product.browser_stock_checked_at,
         manual: options.manual,
         storedStatus: product.stock_status,
-      }
+      },
+      undefined,
+      { expectedCurrency: latestPrice?.currency }
     );
 
     // Before anything is counted or cleared. Saving checks again under the lock.
     const current = await productRepository.findById(productId, userId);
     if (current && !isSameListing(product, current)) throw new StaleScrapeError(productId);
+
+    // Compare like with like. A price API's figure can be another kind of price
+    // than the page's (issue #352), so each is compared with the last of its own.
+    const fromPriceSource = !!scrapedData.priceSourceOnly;
+    const comparablePrice = !latestPrice || fromPriceSource === !!latestPrice.details?.price_source
+      ? latestPrice
+      : await priceHistoryRepository.getLatestOfKind(productId, fromPriceSource);
+    // A price of the variant tracked before is nothing to compare with: moving
+    // from the 512 GB to the 256 GB model is not a price drop.
+    const preScrapePrice = comparablePrice && isBeforeVariantChange(product, comparablePrice.recorded_at) ? null : comparablePrice;
 
     // 1.5 Separate two things that used to be conflated.
     //
@@ -152,6 +161,10 @@ export class ProductRefreshService {
     const reason = scrapedData.unavailableReason;
     const isDefinitive = isDefinitiveUnavailable(reason);
     const isTransient = !!reason && !isDefinitive;
+    // The page was not read and a price API answered alone. Its price is kept,
+    // without any alert: the next page that is read is compared with the last
+    // page price, so a real change is still reported then.
+    const pageUnread = fromPriceSource && !!reason;
     let retailerDomain: string | undefined;
     try {
       retailerDomain = new URL(product.url).hostname.replace(/^www\./, '');
@@ -206,7 +219,7 @@ export class ProductRefreshService {
     // Resume only a pause the system applied. A user who deliberately paused a
     // product does not want it silently resumed because the page came back --
     // that decision is theirs, and previously it was overridden.
-    if (product.checking_paused && product.auto_paused && scrapedData.stockStatus !== 'not_available') {
+    if (product.checking_paused && product.auto_paused && scrapedData.stockStatus !== 'not_available' && !pageUnread) {
       logger.info(`Product ${productId} | Status | Page is available again. Resuming checks.`, 'Products', { product_id: productId });
       await productRepository.setPaused(productId, false, false);
       await productRepository.setUnavailableReason(productId, null);
@@ -217,7 +230,7 @@ export class ProductRefreshService {
     }
 
     // 3. Handle Notifications (Side-effects of change)
-    if (transition) {
+    if (transition && !pageUnread) {
       if (transition.to === 'not_available') {
         logger.warn(`Product ${productId} | Status | ${describeUnavailableReason(reason)}. Pausing further checks.`, 'Products', { product_id: productId });
         await productRepository.setPaused(productId, true, false);
@@ -227,7 +240,7 @@ export class ProductRefreshService {
       }
     }
 
-    if (scrapedData.price) {
+    if (scrapedData.price && !pageUnread) {
       // Check if this was a pre-order product with no prior recorded price
       const isPreOrderNoPrice = product.stock_status === 'pre_order' && (!preScrapePrice || !preScrapePrice.price);
       if (isPreOrderNoPrice) {
@@ -248,7 +261,7 @@ export class ProductRefreshService {
     }
 
     return {
-      stockStatus: scrapedData.stockStatus,
+      stockStatus: pageUnread && product.stock_status ? product.stock_status : scrapedData.stockStatus,
       aiStatus: scrapedData.aiStatus,
     };
   }

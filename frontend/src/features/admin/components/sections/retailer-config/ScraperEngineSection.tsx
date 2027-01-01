@@ -6,6 +6,7 @@ import ToggleSwitch from '../../../../../components/ToggleSwitch';
 import { UserAgentPresetSelect } from '../../index';
 import { browserScraperState, describeUnusableBrowser } from '../../../browserScraperState';
 import { adminSystemSettingsQuery } from '../../../../../api/queries';
+import PriceSourceSection from './PriceSourceSection';
 
 interface ScraperEngineSectionProps {
   draftConfig: Partial<RetailerConfig>;
@@ -225,6 +226,8 @@ export default function ScraperEngineSection({ draftConfig, onUpdateConfig }: Sc
           />
         </div>
       </div>
+
+      <PriceSourceSection draftConfig={draftConfig} onUpdateConfig={onUpdateConfig} />
 
       <div className="form-group">
         <UserAgentPresetSelect

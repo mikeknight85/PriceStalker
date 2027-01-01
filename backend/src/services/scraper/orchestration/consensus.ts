@@ -214,7 +214,10 @@ export async function runConsensusPhase(
       // was (issue #167). The old `!winningGroupSources ||` read a missing set
       // as proof of corroboration, so an uncorroborated json-ld price walked
       // straight through the guardrail this block exists to apply.
-      const isCorroborated = !!winningGroupSources && winningGroupSources.size > 1;
+      // Nor does an agreeing price API corroborate it (issue #352): that a
+      // listing has a price elsewhere says nothing about this page's stock.
+      const pageSources = [...(winningGroupSources ?? [])].filter(source => !source.startsWith('price-source:'));
+      const isCorroborated = pageSources.length > 1;
 
       const isStructuredDataWithoutCorroboration =
         (method === 'json-ld' || method === 'schema-microdata') && !isCorroborated;

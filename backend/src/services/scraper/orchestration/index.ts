@@ -11,12 +11,13 @@ import {
 
 import { RetailerConfig, retailerRepository } from '../../../models';
 import { PageNotAvailableError, SiteMaintenanceError } from '../transport';
-import { acquireHtml } from '../acquisition';
+import { acquireHtml, type AcquisitionResult } from '../acquisition';
 
 import { initScrapeSession } from './init';
 import { runExtractionPhase } from './extraction';
 import { runConsensusPhase } from './consensus';
 import { runVerificationPhase } from './verification';
+import { applyPriceSourceQuote, startPriceSourceQuote, PRICE_SOURCE_METHOD, type PriceSourceOptions } from './price-source';
 import { looksClientRendered, runBrowserStockPass } from './browser-stock';
 import { pageAddressVerdict, renderForPrice } from './browser-render';
 import { handleRetailerMaintenance, handleAutoMapping, handleHeuristicAutoMapping, handleRestoreStatus } from './maintenance';
@@ -127,7 +128,8 @@ export async function scrapeProductWithVoting(
   /** Lets the browser scraper supply a stock status HTTP does not show. Left out by tests and previews. */
   browserStock?: BrowserStockRequest,
   /** A product is being added. Lets the browser scraper find a price HTTP does not show. */
-  isAdding = false
+  isAdding = false,
+  priceSourceOptions?: PriceSourceOptions
 ): Promise<ScrapedProductWithVoting> {
   const requestId = getLogContext()?.requestId || `REQ-${randomUUID()}`;
   return runWithLogContext({ requestId }, async () => {
@@ -158,15 +160,39 @@ export async function scrapeProductWithVoting(
     extractionSteps.push(`Scraper | Identify | URL: ${url}`);
     extractionSteps.push(`Retailer | Config | ${domainConfig ? `Found for ${session.domain}` : 'Using generic'}`);
 
+    // Optional price source (issue #352), asked while the page is fetched.
+    // Resolves to null for a retailer without one, and never rejects.
+    const priceSourcePending = startPriceSourceQuote(url, domainConfig, priceSourceOptions, variantTarget);
+
     // --- Phase 1: HTML Acquisition ---
-    const acqResult = await acquireHtml({
-      url,
-      domain: session.domain,
-      domainConfig: domainConfig || undefined,
-      productId,
-      requestId,
-      extractionSteps
-    });
+    let acqResult: AcquisitionResult;
+    // Why the page could not be fetched, when the price source answered and the
+    // scrape goes on with its price alone.
+    let fetchError: unknown = null;
+    try {
+      acqResult = await acquireHtml({
+        url,
+        domain: session.domain,
+        domainConfig: domainConfig || undefined,
+        productId,
+        requestId,
+        extractionSteps
+      });
+    } catch (error) {
+      // A page that is gone stays gone, and a shop under maintenance keeps its
+      // last price, whatever an API says.
+      if (error instanceof PageNotAvailableError || classifyTransportError(error) === 'site_maintenance') throw error;
+      if (!(await priceSourcePending)?.quote) {
+        extractionSteps.push(...((await priceSourcePending)?.steps ?? []));
+        throw error;
+      }
+      fetchError = error;
+      extractionSteps.push(`Scraper | Fetch | Page could not be read: ${error instanceof Error ? error.message : String(error)}`);
+      const { load } = await import('cheerio');
+      acqResult = { html: '', $: load(''), challengeReason: null, usedRemoteFallback: false, askedBrowser: false, learnedFlags: {} };
+    }
+    const priceSource = await priceSourcePending;
+    extractionSteps.push(...(priceSource?.steps ?? []));
 
     html = acqResult.html;
     $ = acqResult.$;
@@ -190,26 +216,28 @@ export async function scrapeProductWithVoting(
     result.learnedFlags = mergedLearnedFlags;
 
     // --- Phase 2: Extraction ---
-    const extResults = await runExtractionPhase({
-      url,
-      userId,
-      html,
-      $,
-      domainConfig,
-      currencyHint,
-      localeHint,
-      variantTarget,
-      extractionSteps
-    }, result);
-    
-    currencyHint = extResults.currencyHint;
-    localeHint = extResults.localeHint;
+    if (!fetchError) {
+      const extResults = await runExtractionPhase({
+        url,
+        userId,
+        html,
+        $,
+        domainConfig,
+        currencyHint,
+        localeHint,
+        variantTarget,
+        extractionSteps
+      }, result);
+
+      currencyHint = extResults.currencyHint;
+      localeHint = extResults.localeHint;
+    }
 
     // Whether the browser read a page over HTTP had no price on, so that a price
     // from it proves the retailer needs the browser.
     let isRendered = false;
     const lacksPrice = result.priceCandidates.length === 0 && !hasChosenVariant(result);
-    const needsJavaScript = isAdding && !overrideConfig && !challenge && !maintenance && lacksPrice
+    const needsJavaScript = isAdding && !overrideConfig && !fetchError && !challenge && !maintenance && lacksPrice
       && !acqResult.usedRemoteFallback
       && (result.stockStatus === 'unknown' || result.stockStatus === 'in_stock')
       && looksClientRendered(html);
@@ -343,8 +371,9 @@ export async function scrapeProductWithVoting(
       result.isMarketplace = undefined;
       result.isOnlineOnly = undefined;
     } else {
+      // Retailer health is judged from the page, so not without one.
       // While its browser is off, a shop's answer to HTTP teaches nothing about it.
-      const maintainedConfig = isBrowserPaused ? null : await handleRetailerMaintenance(
+      const maintainedConfig = isBrowserPaused || fetchError ? null : await handleRetailerMaintenance(
         domainConfig,
         challenge,
         !!overrideConfig,
@@ -392,7 +421,7 @@ export async function scrapeProductWithVoting(
       const priceExtracted = result.price !== null;
 
       // Never auto-map against anti-bot walls or 404/410 unavailable pages (issue #265, #274)
-      const canAttemptAutoMap = !challenge && !isDefinitivelyUnavailable && !isBrowserPaused;
+      const canAttemptAutoMap = !challenge && !fetchError && !isDefinitivelyUnavailable && !isBrowserPaused;
       const wantsReAutoMap = canAttemptAutoMap && domainConfig?.re_auto_map === true;
       const isNewRetailerWithoutPrice = canAttemptAutoMap && !priceExtracted && (!domainConfig || isShellConfig);
 
@@ -460,12 +489,16 @@ export async function scrapeProductWithVoting(
       }
 
       // --- Phase 5: Consensus & Arbitration ---
-      if (!challenge) {
+      // A shop whose browser is switched off counts as unread when HTTP found no
+      // price, so its stock is not taken from that page either.
+      const pageUnread = !!challenge || !!fetchError || (isBrowserPaused && !hasPriceData && !!priceSource?.quote);
+      if (!pageUnread) {
         const choice = result.variantChoice ?? { by: 'none' };
         const isResolvedHere = choice.by === 'user' || (choice.by === 'url' && result.variantStrategy !== 'schema');
         const needsPagePrice = !isResolvedHere || applyChosenVariant(choice, result, extractionSteps);
 
         if (needsPagePrice) {
+          applyPriceSourceQuote(priceSource, result, extractionSteps, true);
           const variantStock = isResolvedHere ? result.stockStatus : null;
           await runConsensusPhase({
             url,
@@ -484,7 +517,10 @@ export async function scrapeProductWithVoting(
           holdPriceOfOpenChoice(choice, result, anchorPrice, extractionSteps);
         }
 
-        await handleRestoreStatus(result, domainConfig, !!overrideConfig, challenge, extractionSteps);
+        // An API price does not show that the page can be read again.
+        if (result.selectedMethod !== PRICE_SOURCE_METHOD) {
+          await handleRestoreStatus(result, domainConfig, !!overrideConfig, challenge, extractionSteps);
+        }
 
         // --- Phase 6: AI Verification ---
         // Not for a chosen variant: the AI judges the page as a whole and would
@@ -525,6 +561,34 @@ export async function scrapeProductWithVoting(
             extractionSteps
           }, result);
         }
+      } else if (priceSource?.quote) {
+        // The page gave nothing to vote on or to verify, so no AI here either.
+        applyPriceSourceQuote(priceSource, result, extractionSteps, false);
+        // Undefined means "not observed", so persistence keeps the stored badges.
+        result.isMarketplace = undefined;
+        result.isOnlineOnly = undefined;
+        await runConsensusPhase({
+          url,
+          html: '',
+          userId,
+          productId,
+          finalSkipAiExtraction: true,
+          anchorPrice,
+          preferredMethod,
+          extractionSteps
+        }, result);
+        // The price does not hide that the page failed: a refresh still counts
+        // it, and sends no alert for a price or status the page did not show.
+        result.unavailableReason = isBrowserPaused ? 'browser_scraper_disabled'
+          : challenge ? 'bot_or_challenge'
+          : classifyTransportError(fetchError);
+      }
+
+      if (
+        priceSource?.quote && result.price && result.selectedMethod === PRICE_SOURCE_METHOD
+        && (pageUnread || preferredMethod !== PRICE_SOURCE_METHOD)
+      ) {
+        result.priceSourceOnly = priceSource.provider.id;
       }
     }
 

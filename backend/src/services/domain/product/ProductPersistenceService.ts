@@ -177,8 +177,11 @@ export class ProductPersistenceService {
     // 'unknown' means the scrape could not determine anything (blocked page,
     // failed extraction) — it is not an observation, so never let it
     // overwrite a real previously-known status.
-    if (scrapedData.stockStatus === 'unknown' && product.stock_status && product.stock_status !== 'unknown' && !isAbandoned) {
-      logger.debug(`Product ${productId} | Stock | Scrape returned unknown; keeping '${product.stock_status}'`, 'Products', { product_id: productId });
+    // Nor may a price API replace it when the page was not read (issue #352).
+    const notObserved = scrapedData.stockStatus === 'unknown'
+      || (!!scrapedData.priceSourceOnly && !!scrapedData.unavailableReason);
+    if (notObserved && product.stock_status && product.stock_status !== 'unknown' && !isAbandoned) {
+      logger.debug(`Product ${productId} | Stock | Status not read from the page; keeping '${product.stock_status}'`, 'Products', { product_id: productId });
       return null;
     }
 
@@ -273,13 +276,16 @@ export class ProductPersistenceService {
       // A manual confirmation always records, even at an unchanged price: the
       // user explicitly verified it, and the fresh row is what repopulates a
       // stale product's history and anchor (issue #55).
-      if (source === 'manual-confirm' || this.hasChanged(latestStandardPrice, scrapedData.price)) {
+      // A page price is also recorded when it equals the last API-only one, or
+      // it could not be told apart from it afterwards.
+      const confirmsSourcePrice = !scrapedData.priceSourceOnly && !!latestStandardPrice?.details?.price_source;
+      if (source === 'manual-confirm' || confirmsSourcePrice || this.hasChanged(latestStandardPrice, scrapedData.price)) {
         await priceHistoryRepository.create(
           productId,
           scrapedData.price.price,
           scrapedData.price.currency,
           scrapedData.aiStatus,
-          null,
+          scrapedData.priceSourceOnly ? { price_source: scrapedData.priceSourceOnly } : null,
           'standard',
           client
         );
@@ -287,10 +293,16 @@ export class ProductPersistenceService {
         logger.info(`Product ${productId} | Price | Recorded: ${scrapedData.price.currency} ${scrapedData.price.price} (${source})`, 'Products', { product_id: productId });
 
         // Update anchor price for drift tracking
-        await productRepository.updateAnchorPrice(productId, scrapedData.price.price, client);
+        if (!scrapedData.priceSourceOnly) {
+          await productRepository.updateAnchorPrice(productId, scrapedData.price.price, client);
+        }
 
-        // Record extraction method if we're moving to a stable one
-        if (scrapedData.selectedMethod) {
+        // Record extraction method if we're moving to a stable one. A saved
+        // method beats consensus on the next check, so a price API is saved only
+        // when the user picked it. Otherwise one failed page load would keep the
+        // product on the API's price for good (issue #352).
+        const isPreferable = scrapedData.selectedMethod !== 'price-source' || scrapedData.methodPickedByUser;
+        if (scrapedData.selectedMethod && isPreferable) {
           await productRepository.updateExtractionMethod(productId, scrapedData.selectedMethod, client);
         }
       }

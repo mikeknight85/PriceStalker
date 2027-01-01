@@ -22,7 +22,9 @@ export class RetailerTestingService {
     logger.info(`Retailer ${config?.domain || 'generic'} | Config Test | ${scrubUrlCredentials(url)}`, 'Retailers');
 
     // Run the scraper with this temporary config
-    const result = await scrapeProductWithVoting(url, undefined, undefined, undefined, undefined, true, config);
+    const result = await scrapeProductWithVoting(
+      url, undefined, undefined, undefined, undefined, true, config, undefined, undefined, undefined, undefined, { mode: 'stored' }
+    );
 
     return {
       success: !!result.price,

@@ -9,6 +9,7 @@ import { acquireRemoteHtml } from '../acquisition/remote';
 import { pricesMatch } from '../arbitrators/utils';
 import { detectBotChallenge, detectSiteMaintenance } from '../transport';
 import { runExtractionPhase } from './extraction';
+import { PRICE_SOURCE_METHOD } from './price-source';
 
 /**
  * Asking the browser scraper for the stock status, and nothing else (issue #391).
@@ -49,6 +50,9 @@ export type BrowserStockReading =
 const words = (name: string | null | undefined) =>
   (name ?? '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 
+/** The prices the page itself showed. A price API's answer (issue #352) says nothing about the page. */
+const pagePrices = (result: ScrapedProductWithVoting) => result.priceCandidates.filter(c => c.method !== PRICE_SOURCE_METHOD);
+
 /**
  * Whether the browser ended up on the page HTTP read, rather than on a consent
  * screen, a home page or another product. Any price on a home page can happen to
@@ -60,7 +64,7 @@ function isSamePage(http: ScrapedProductWithVoting, browser: ScrapedProductWithV
   if (shorter > 0 && a === b) return true;
   if (shorter >= 8 && (a.includes(b) || b.includes(a))) return true;
   return browser.priceCandidates.some(
-    c => c.method === 'json-ld' && http.priceCandidates.some(h => h.currency === c.currency && pricesMatch(h.price, c.price))
+    c => c.method === 'json-ld' && pagePrices(http).some(h => h.currency === c.currency && pricesMatch(h.price, c.price))
   );
 }
 
@@ -158,7 +162,7 @@ export async function runBrowserStockPass(context: BrowserStockContext, result: 
     && mode === null
     && context.mayLearn
     && result.stockUnknownReason === 'stock_not_found'
-    && result.priceCandidates.length > 0
+    && pagePrices(result).length > 0
     && looksClientRendered(context.html)
     && (await settingsCache.get('retailer_updates_disabled')) !== 'true';
   if (!enabled && !learning) return;

@@ -10,6 +10,8 @@ Enter a product URL, or the ID of a tracked product. An ID also uses the option 
 
 Like any other scrape, an inspection of a retailer with AI auto-mapping can teach PriceStalker new selectors. Trying selectors afterwards does not.
 
+If the retailer has a [price source](price_sources.md), an inspection asks it only for the last known price, which spends no credits. It appears among the candidates as `price-source`.
+
 ## Reading the selector table
 
 | Status | Meaning |

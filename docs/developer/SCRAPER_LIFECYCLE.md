@@ -47,6 +47,11 @@ Phase 6: runVerificationPhase → Optional AI cross-verification of selected pri
    For a retailer with no configuration, `impit` counts as a success only when its page has a structured price with a value (JSON-LD, microdata or price meta tags), because `impit` runs no JavaScript and may have been served an empty shell. Without one it learns nothing and step 4 runs. Retailers that already have a configuration are not held to this.
 4. **Conditional browser fallback** — If HTTP (including `impit` and proxy retry) encounters a challenge, or `impit` returned a page without a structured price, and there is no existing retailer configuration, use the configured remote scraper or local browser fallback (retrying with `use_proxy_browser` if direct browser is challenged and a proxy is configured). A fallback that **succeeds** teaches the domain `use_browser_scraper` (and optionally `use_proxy_browser`) and `orchestration/maintenance.ts` persists a retailer config; a fallback that produces nothing teaches nothing, so a transient 403 still self-heals on the next scrape. Neither is written on an install with no `Browser Scraper URL`, where there is no browser path to learn. When the trigger was a page without a structured price, `orchestration/index.ts` also extracts that `impit` page: it is used if the browser page has no price, and if both pages give the same prices and stock status the domain learns `use_impersonated_http` instead of the browser. If the browser is missing, fails or is challenged, the `impit` page is returned and nothing is learned.
 5. **Page-unavailable & site-maintenance detection** — HTTP 404/410, error/root redirects, soft-404 titles, no-index pages without product evidence, and known error selectors raise `PageNotAvailableError`. HTTP 200 maintenance/outage splash pages (`detectSiteMaintenance` with product-evidence and size guards), maintenance redirects (`/maintenance`, `/site-maintenance`, `/under-maintenance`, `/downtime`, `/service-unavailable`), and HTTP 502/503/504/520–526 responses (after bot-challenge precedence) surface `site_maintenance` (`SiteMaintenanceError` or `maintenanceReason`) and bypass soft-404/auto-mapping. Every path that yields HTML — Axios, `impit`, and either proxy retry — applies the same order: challenge, then maintenance, then soft-404. A maintenance page never teaches a transport flag.
+6. **Optional price source** — When the retailer has a `price_source` and the instance has its API key (issue #352), `orchestration/price-source.ts` starts the API call before step 1, alongside acquisition. Its answer never clears a detected challenge.
+   - **Page read:** the price joins Phase 5 as one `price-source` candidate. Its stock status is ignored.
+   - **Page challenged, a transport error, or no price over HTTP while the browser this shop needs is switched off:** Phases 2–4 learn nothing from it, and Phase 5 runs on that candidate alone, without AI. The result keeps its `unavailableReason`, so the refresh still counts the failure.
+   - **Page gone, or under maintenance:** the API's answer is ignored.
+   - **`priceSourceOnly`** is set on the result when the API's price won and the user had not picked it (always when the page was not read). Persistence then records the price with `details.price_source`, and neither the anchor nor the preferred method changes. A refresh compares such a price only with others of its kind, and sends no alert when the page was not read.
 
 Generic acquisition errors are returned to the orchestration error path. They do not currently create a product-level exponential backoff counter; normal scheduling continues through `next_check_at` and `refresh_interval`.
 
@@ -191,11 +196,14 @@ Weights:
 | Method | Weight |
 |--------|--------|
 | `expert-*` | 5.0 |
+| `custom-regex` | 2.6 |
+| `custom-css` | 2.5 |
 | `json-ld` | 2.0 |
-| `custom-regex` | 1.6 |
-| `custom-css` | 1.5 |
+| `price-source` | 2.0 |
 | `generic-css` | 0.2 |
 | All others | 1.0 |
+
+`custom-css` and `custom-regex` were raised above `json-ld` in #308 (finding 1). `price-source` is the optional per-retailer price API (issue #352, see [Optional Price Sources](../admin/price_sources.md)): level with JSON-LD, so it can reach consensus alone when the page yields nothing but is outvoted by a retailer's own rule.
 
 If the top two groups have effectively equal scores, `hasConsensus` is false and arbitration may be attempted. The no-AI/no-anchor fallback then sorts by candidate confidence and chooses the lowest price when confidence is tied. This remains a known issue; it is not a median or anchor-aware tie-breaker.
 

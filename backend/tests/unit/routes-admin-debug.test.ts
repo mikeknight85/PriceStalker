@@ -101,6 +101,20 @@ describe('Admin Debug Routes (/api/admin/debug)', () => {
       expect(data.error).toContain('Debug page is currently disabled');
     });
 
+    it('never spends credits of a price source, and ignores one named in the request', async () => {
+      systemServiceMock.getSettings.mockResolvedValue({ debug_page_enabled: 'true' });
+      scrapeProductWithVotingMock.mockResolvedValue({ price: null });
+      const extract = async (body: object) => {
+        await fetch(`${baseUrl}/api/admin/debug/extract`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ url: 'https://www.amazon.com/dp/B0B92YY65J', ...body }),
+        });
+        return scrapeProductWithVotingMock.mock.lastCall![11];
+      };
+      expect(await extract({})).toEqual({ mode: 'stored' });
+      expect(await extract({ config: { price_source: 'asin' } })).toEqual({ mode: 'off' });
+    });
+
     it('runs scraper extraction when enabled', async () => {
       systemServiceMock.getSettings.mockResolvedValueOnce({ debug_page_enabled: 'true' });
       scrapeProductWithVotingMock.mockResolvedValueOnce({

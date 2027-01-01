@@ -142,6 +142,8 @@ pass an explicit list to narrow the token. An unknown scope is rejected with
 | `GET` | `/api/admin/retailers/domain/:domain` | Fetch config for a specific domain |
 | `POST` | `/api/admin/retailers/selectors` | Change single selector lists, only if they are still what the caller last saw |
 | `POST` | `/api/admin/retailers/test` | Test a retailer configuration live |
+| `GET` | `/api/admin/price-sources` | List the optional price sources with `has_api_key` (never the key), the data notice and the last failed call |
+| `PUT` | `/api/admin/price-sources/:id` | Set (`api_key` string) or remove (`null` / `""`) a price source API key |
 </details>
 
 <details><summary><b>System Logs & Health</b></summary>

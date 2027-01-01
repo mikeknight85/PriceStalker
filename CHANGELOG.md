@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Optional price source per retailer (#352): Admin -> Retailers -> Page
+  acquisition can ask a price API alongside the page, Asin for Amazon stores,
+  through a small `PriceSourceProvider` registry. Off by default and inert
+  without an API key. The answer is one weighted `price-source` candidate in
+  consensus (2.0, below a retailer's own rules) and never bypasses the
+  out-of-stock guardrails. When the page cannot be read it is used alone: the
+  price is recorded without alerts, the failed page is still counted, and the
+  known stock status is kept. A page price is only ever compared with another
+  page price. Tests, the Scrape Inspector and `debug_extract` spend no credits. Keys are instance-wide and write-only, and
+  `GET /api/admin/price-sources` reports `has_api_key` and the last failed call.
+  Adds migration 040 (`retailer_configs.price_source`).
+
 ## [2.3.0-beta.2] - 2026-12-31
 
 Two fixes for wrong prices. There is no new migration.

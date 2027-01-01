@@ -43,6 +43,7 @@ const METHOD_LABELS: Record<string, string> = {
   'custom-css': 'Retailer Rule',
   'custom-regex': 'Pattern Match',
   'standard-css': 'CSS Selector',
+  'price-source': 'Price API',
   'site-specific': 'Site Scraper',
   'generic-css': 'CSS Selector',
   'ai': 'AI Extraction',

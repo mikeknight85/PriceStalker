@@ -20,6 +20,7 @@ import tokensRoutes from './tokens';
 import logsRoutes from './logs';
 import commandsRoutes from './commands';
 import authConfigRoutes from './auth-config';
+import priceSourcesRoutes from './price-sources';
 import aboutRoutes from './about';
 
 const router = Router();
@@ -61,6 +62,9 @@ const adminConfig = requireScopeByMethod({
 router.use('/users', adminConfig, usersRoutes);
 router.use('/settings', adminConfig, settingsRoutes);
 router.use('/retailers', adminConfig, retailersRoutes);
+// Optional price-source API keys (issue #352). Reads report only whether a key
+// is set, so they sit with the other configuration reads.
+router.use('/price-sources', adminConfig, priceSourcesRoutes);
 router.use('/about', adminConfig, aboutRoutes);
 
 // `POST /debug/extract` fetches a URL the caller chooses, which is the SSRF

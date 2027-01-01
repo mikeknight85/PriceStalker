@@ -6,6 +6,21 @@ import {
   FALLBACK_REFRESH_INTERVAL_SECONDS,
   normaliseDefaultRefreshInterval,
 } from '../../../../utils/system/check-interval';
+import { PRICE_SOURCE_KEY_SETTING_PATTERN } from '../../../scraper/sources/registry';
+
+/**
+ * Removes price-source API keys (issue #352) from a settings map before it
+ * leaves the server. They share `system_settings` with everything else, and
+ * this map is what `GET /api/admin/settings` returns; the keys are write-only
+ * and reported only as `has_api_key` by `/api/admin/price-sources`.
+ */
+export function withoutPriceSourceKeys(settings: Record<string, string>): Record<string, string> {
+  const visible: Record<string, string> = {};
+  for (const [key, value] of Object.entries(settings)) {
+    if (!PRICE_SOURCE_KEY_SETTING_PATTERN.test(key)) visible[key] = value;
+  }
+  return visible;
+}
 
 const FULFILLMENT_NEGATION_KEY = 'generic_fulfillment_negation_phrases';
 const MAX_FULFILLMENT_NEGATION_PHRASES = 200;
@@ -45,7 +60,7 @@ function serialiseFulfillmentNegationPhrases(value: unknown): string {
 
 export class SystemSettingsService {
   async getSettings(): Promise<Record<string, string>> {
-    return await systemSettingsRepository.getAll();
+    return withoutPriceSourceKeys(await systemSettingsRepository.getAll());
   }
 
   async getSetting(key: string): Promise<string | null> {
@@ -111,7 +126,7 @@ export class SystemSettingsService {
       settingsCache.clear();
     }
 
-    return await systemSettingsRepository.getAll();
+    return withoutPriceSourceKeys(await systemSettingsRepository.getAll());
   }
 
   /**
@@ -200,7 +215,7 @@ export class SystemSettingsService {
     }
 
     return {
-      settings: await systemSettingsRepository.getAll(),
+      settings: withoutPriceSourceKeys(await systemSettingsRepository.getAll()),
       reset_count: resetKeys.length,
     };
   }

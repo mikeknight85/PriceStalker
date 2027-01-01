@@ -70,6 +70,34 @@ describe('Price history persistence rules', () => {
     });
   });
 
+  describe('a price API answer is kept apart from page prices (issue #352)', () => {
+    const fromApi = { price: price(25.99), selectedMethod: 'price-source', priceSourceOnly: 'asin' };
+
+    it('records it with its source, and changes neither the anchor nor the preferred method', async () => {
+      await record(fromApi);
+      expect(priceHistory.create.mock.calls[0][4]).toEqual({ price_source: 'asin' });
+      expect(product.updateAnchorPrice).not.toHaveBeenCalled();
+      expect(product.updateExtractionMethod).not.toHaveBeenCalled();
+    });
+
+    it.each(['refresh', 'manual-add', 'manual-confirm'])('prefers it only when the user picked it (%s)', async (source) => {
+      await record({ price: price(25.99), selectedMethod: 'price-source' }, source);
+      expect(product.updateExtractionMethod).not.toHaveBeenCalled();
+      await record({ price: price(25.99), selectedMethod: 'price-source', methodPickedByUser: true }, source);
+      expect(product.updateExtractionMethod).toHaveBeenCalledWith(42, 'price-source', CLIENT);
+    });
+
+    it('records a page price that equals the last API price, but not the reverse', async () => {
+      priceHistory.getLatest.mockResolvedValue({ price: 25.99, currency: 'USD', details: { price_source: 'asin' } });
+      await record({ price: price(25.99), selectedMethod: 'custom-css' });
+      expect(priceHistory.create).toHaveBeenCalledTimes(1);
+
+      priceHistory.getLatest.mockResolvedValue({ price: 25.99, currency: 'USD', details: null });
+      await record(fromApi);
+      expect(priceHistory.create).toHaveBeenCalledTimes(1);
+    });
+  });
+
   describe('currency is part of change detection', () => {
     it('records when only the currency changed', async () => {
       priceHistory.getLatest.mockResolvedValue({ price: 100, currency: 'USD' });

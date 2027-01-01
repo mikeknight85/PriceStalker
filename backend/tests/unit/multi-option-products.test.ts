@@ -361,6 +361,13 @@ describe('Issue #277: Multi-option and variant product selection', () => {
   });
 
   describe('hasMultiplePriceOptions & ProductDiscoveryService', () => {
+    it('still sees the options of a page when a price API answered as well (issue #352)', () => {
+      const option = (price: number): PriceCandidate => ({ price, currency: 'USD', method: 'generic-css', selector: '.price', confidence: 0.5 });
+      const api: PriceCandidate = { price: 25, currency: 'USD', method: 'price-source', confidence: 0.9 };
+      expect(hasMultiplePriceOptions([option(20), option(30), api])).toBe(true);
+      expect(hasMultiplePriceOptions([option(20), api])).toBe(false);
+    });
+
     const discoveryService = new ProductDiscoveryService();
 
     it('triggers reviewReason=multiple_options for Apple Store AggregateOffer even if consensus did not flag review', async () => {

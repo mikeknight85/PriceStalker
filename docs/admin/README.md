@@ -48,6 +48,9 @@ This portal contains detailed guides for administrators managing retailers, cust
 * **[10. Docker Swarm Deployment](swarm.md)**
   Settings, deploy steps and Portainer setup for `deploy/swarm-stack.yml`.
 
+* **[11. Optional Price Sources](price_sources.md)**
+  Per-retailer price APIs (Asin for Amazon): opt-in setup, what is shared, how the answer enters the price vote, and cost.
+
 
 
 ---
