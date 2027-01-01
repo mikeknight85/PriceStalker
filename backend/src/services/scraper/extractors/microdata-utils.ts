@@ -8,6 +8,7 @@ import {
   normalizeSchemaTypeToken,
 } from './jsonld-utils';
 
+import { readPriceText } from './price-text';
 import { classifySchemaPriceType, formatSchemaToken, type SchemaPriceClass } from './schema-price-type';
 
 const IGNORED_MICRODATA_PROPS: ReadonlySet<string> = new Set(
@@ -280,7 +281,7 @@ export function extractMicrodataPriceCandidates(
     if (!scope) return;
 
     const node = $(el);
-    const rawVal = (node.attr('content') || node.text() || '').trim();
+    const rawVal = (node.attr('content') || readPriceText($, el)).trim();
     if (!rawVal) return;
 
     const rawCurrency = findScopedCurrency($, scope, el);

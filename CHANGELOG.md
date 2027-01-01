@@ -9,6 +9,112 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Optional price source per retailer (#352): Admin -> Retailers -> Page
+  acquisition can ask a price API alongside the page, Asin for Amazon stores,
+  through a small `PriceSourceProvider` registry. Off by default and inert
+  without an API key. The answer is one weighted `price-source` candidate in
+  consensus (2.0, below a retailer's own rules) and never bypasses the
+  out-of-stock guardrails. When the page cannot be read it is used alone: the
+  price is recorded without alerts, the failed page is still counted, and the
+  known stock status is kept. A page price is only ever compared with another
+  page price. Tests, the Scrape Inspector and `debug_extract` spend no credits. Keys are instance-wide and write-only, and
+  `GET /api/admin/price-sources` reports `has_api_key` and the last failed call.
+  Adds migration 040 (`retailer_configs.price_source`).
+
+## [2.3.0-beta.2] - 2026-12-31
+
+Two fixes for wrong prices. There is no new migration.
+
+### Fixed
+
+- **Prices whose cents have their own element were stored 10 or 100 times too
+  high.** Some shops, bonprix among them, show `20` and `95` in two elements
+  without a point between them. The scraper read that as 2095. It now puts the
+  point back, from a price the element publishes itself (such as `content`) or
+  from the way the two parts are marked up. This covers default and retailer
+  selectors, deal, member, pre-order and original prices, variant buttons, the
+  Scrape Inspector and the page sent to an AI provider.
+  - The next check stores the right price without a review if the product is in
+    stock. That looks like a large price drop, so a price-drop or target-price
+    alert can be sent once. The wrong prices already in the history stay there.
+- **The old price of a reduced product could be stored as its current price.**
+  The built-in price selectors, such as `.price`, also match a former price
+  (`class="price former-price"`, `<s>`, `<del>`) and a bare discount (`-60%`).
+  They now leave both out, unless nothing else is left on the page. Retailer
+  selectors, and default selectors you added yourself, work as before.
+
+## [2.3.0-beta.1] - 2026-12-31
+
+The first beta of 2.3.0. It adds the Scrape Inspector, tracking one option of a
+product page, stock read by the browser alone, a switch for the Browser Scraper,
+and one page that compares a product across all its stores.
+
+### Upgrading
+
+- **Back up your database first.** Migrations run when the backend starts.
+  Going back means restoring the backup and starting the old image. The
+  [Docker Swarm guide](docs/admin/swarm.md#back-up-update-and-go-back) has tested
+  commands for both.
+- **Migrations:** from 2.2.0, fourteen run: 028-030, 032-035, 037-039 and
+  041-044. From a `beta` image of late December 2026, only 039 and 041-044 are
+  left. 040 is missing on purpose; it is reserved for a later change.
+- **Stop the old backend before the new one starts.** If both run for a moment,
+  each checks the same products and alerts can be sent twice. Docker Compose and
+  the stack file in this repository already stop it first. A service set to
+  `start-first` does not: scale the backend to 0 before you update it.
+- **Docker Swarm, compare the database first.** `deploy/swarm-stack.yml` starts
+  `postgres:16-alpine` with the volume `postgres`. If your stack already runs a
+  newer PostgreSQL version or another volume, do not deploy the file unchanged:
+  the database would not start, or would come up old or empty.
+  [How to check](docs/admin/swarm.md#check-the-database-before-you-deploy-the-file).
+- **Docker Swarm, set your own values** (#349). `deploy/swarm-stack.yml` needs
+  eight variables: `PRICESTALKER_DOMAIN`, `ENABLE_SSO`, `POSTGRES_NODE`,
+  `POSTGRES_PASSWORD_SECRET`, `JWT_SECRET_NAME`, `TRAEFIK_NETWORK`,
+  `TRAEFIK_ENTRYPOINT` and `TRAEFIK_CERTRESOLVER`. The deploy stops and names the
+  first one that is missing.
+  - Use the values your running stack has now. `POSTGRES_NODE` must be the node
+    that already holds the database, and the secret names must be the existing
+    ones. Set `ENABLE_SSO=true` if you sign in through SSO.
+  - Set `PRICESTALKER_TAG=2.3.0-beta.1` for this beta. The default, `stable`,
+    stays on 2.2.0.
+  - `docker stack deploy` does not read `.env` files. `deploy/.env.example`
+    explains every variable, and the [Docker Swarm guide](docs/admin/swarm.md)
+    has the steps for the command line and Portainer.
+- **Some products may ask you to choose an option** (#277). This affects pages
+  that sell several options at different prices. When no option costs about what
+  was last recorded any more, the last price is kept until you choose one with
+  **Troubleshoot Price**.
+- **Saved debug pages could read the sign-in before this version** (#376). Pages
+  saved on the debug page ran the shop's scripts on PriceStalker's own address.
+  If you opened one from a shop you do not trust, replace the JWT secret after
+  the update. That signs everyone out.
+- **SearXNG product search** now uses the engines your SearXNG instance enables,
+  instead of always Google, Bing and DuckDuckGo (#287). You can set a list under
+  **Admin → System → Product Discovery**.
+
+### Security
+
+- Saved debug pages could run the retailer's scripts on PriceStalker's own address,
+  where they could read the sign-in. Their scripts no longer run, and the pages are
+  kept apart from the app (#376).
+
+- The log scrubber now redacts every notification credential, not just the ones
+  whose field name happens to contain `password`, `token` or `secret`. It
+  matched key names by substring, so `smtp_pass`, `pushover_user_key`,
+  `apprise_config_key`, `apprise_urls`, `webhook_url`, `discord_webhook_url` and
+  `webhook_headers` were written verbatim -- six of the ten fields the API
+  already refuses to return. A test now fails if a field is added to
+  `NOTIFICATION_CREDENTIALS` and not to the scrubber.
+
+- Request logs no longer store sign-in codes, tokens or keys from query strings.
+  Email addresses, SMTP and ntfy usernames, Telegram chat IDs and ntfy topics are
+  redacted from the logged request body; the field names stay visible.
+
+- The log scrubber redacts URL credentials that contain an `@` or have no
+  password, such as `http://apikey@proxy`. Part or all of them was logged.
+
+### Added
+
 - **Scrape Inspector** (#376): **Debug** in the user menu now opens a new page that
   shows what was read from a product page and why each selector won, matched, was
   removed or found nothing.
@@ -25,6 +131,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     Retailers set to it are read over plain HTTP. If that finds no price, the
     last price and stock stay, and the product says why.
   - **Admin → Retailers** marks the retailers this affects.
+
 - **Adding products from shops that need JavaScript** (#306): when a page from a
   new retailer has no price and looks like a JavaScript app, the Browser Scraper
   now opens it once. If it finds the price on that product's page, the product is
@@ -43,6 +150,139 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - If it was turned on automatically and three runs in a row find no stock, it
     turns itself off and the stores show "Stock unknown" again.
 
+- **Track one option of a product page** (#277). A page that sells several sizes,
+  colours or configurations can now be tracked per option, and one URL can be
+  tracked once for each option.
+  - Adding such a page asks which option you want. The one you pick is stored, so
+    a check follows it by its ID when prices change, options are reordered or
+    renamed, and reports its price and its stock rather than the page's.
+  - An option is never swapped for another. If yours is no longer listed, the
+    last price and stock are kept, the product page says so, and **Troubleshoot
+    Price** lets you choose again.
+  - Changing the option starts a new comparison: no price-drop or back-in-stock
+    alert compares two different options. The price history is kept.
+  - Admin -> Retailers has a **Variant tracking** section for shops whose options
+    are not in their Schema.org data, with **Detect Strategy** for WooCommerce,
+    Shopify and Next.js.
+  - Adds migration 041.
+
+- Combined Product View (`/items/$itemId`): dedicated canonical product page
+  showing side-by-side price aggregates, dashboard-styled store listing cards
+  with per-store sparklines and status badges, a multi-store price history
+  comparison chart with store toggling, a synchronized multi-store stock
+  availability swimlane timeline, a live store stock comparison matrix, and
+  item-level alert settings.
+
+- Direct "Track New Store" and "Link Existing Store" actions on the Combined
+  Product View to attach multiple retailer URLs to a canonical product.
+
+- Navigation from the dashboard's "By product" view directly to the Combined
+  Product View, preserving view state when returning to the dashboard, and
+  cross-links from single-store listing pages.
+
+- Bi-directional category/tag synchronization between parent items and child
+  product listings on merge, attach, and product update.
+
+- A "Stock unknown" badge on the dashboard, product pages and store lists when
+  a check read the page but could not tell whether the item is available (#391).
+  Selecting it explains why: either the page had no stock information, or it
+  stated a status PriceStalker does not recognise. Administrators also see what
+  to do about it. Stores that are paused, failing or not checked yet are not
+  marked, and a product is no longer called "Not in stock" or "Out of Stock
+  Everywhere" while a store's stock is unknown.
+
+- Browser-impersonating HTTP transport (`impit`) as an automatic middle tier in Phase 1 acquisition between standard Axios and the remote Chromium browser scraper (#363). Standard HTTP requests that hit a TLS/HTTP2 fingerprint block or HTTP 403/406/429 automatically retry via `impit` (and `impit` + HTTP proxy if configured) before escalating to Chromium, persisting `use_impersonated_http` on `retailer_configs` (migration 039) and exposing a 3-tier **Scrape Engine** selector (`Standard HTTP (Auto)`, `Impersonated HTTP (Impit)`, `Browser Scraper (Chromium)`) in Admin -> Retailers and the Scrape Inspector. A retailer that later starts refusing `impit` falls back to standard HTTP on each scrape. For a retailer without a config, an `impit` page with no structured price still goes on to the browser scraper, so shops that need JavaScript are not mistaken for a success.
+
+- The Browser Scraper now runs a normal, visible Chromium window on an internal
+  virtual display (`Xvfb`) by default, because shops flag headless browsers more
+  often (#313). Set `BROWSER_HEADLESS=true` (`SCRAPER_BROWSER_HEADLESS` in Compose
+  and Swarm) to go back to headless mode, which uses less memory and CPU.
+
+- Website-down and scheduled-maintenance detection (`site_maintenance`) across HTML acquisition and orchestration:
+  - Detects HTTP 200 maintenance and outage splash pages (with product-evidence and page-size guards so live product pages and out-of-stock notices are unaffected), maintenance redirects (`/maintenance`, `/site-maintenance`, `/under-maintenance`, `/downtime`, `/service-unavailable`), and HTTP 502/503/504/520–526 server outage responses (preserving bot-challenge precedence on 503 WAF walls).
+  - Classifies `site_maintenance` as a **transient** unavailable reason so scheduled refreshes count the failure without overwriting product stock status, triggering AI auto-mapping, or pausing monitoring, and product discovery surfaces an actionable maintenance message.
+
+- Kasada bot-challenge detection (`Kasada Challenge`) in backend challenge classification and browser scraper interstitial recognition, size-gated so passive Kasada SDK scripts on loaded product pages do not false-positive.
+
+- Configurable `generic_fulfillment_negation_phrases` system setting under
+  Admin -> Extraction Rules -> Status phrases, plus `'Online Only'` and
+  `'Marketplace'` badges on product cards, item store cards, and product detail
+  pages when marketplace seller or online-only fulfillment signals are detected
+  (#261). Adds migration 042.
+
+- Configurable, data-driven URL canonicalization rules for retailers under
+  Admin -> Extraction Rules (#289, generalizing #282). Normalizes product URLs
+  to canonical formats (rewriting Amazon ASINs, eBay item IDs, AliExpress item
+  IDs, and Shopify collection hierarchies) and strips non-essential path slugs
+  and tracking parameters while preserving product variation parameters like `th=1`.
+  Includes migration 029 with default rules, backend path rewrite execution,
+  and an interactive URL testing playground in the Admin interface.
+
+- Decoupled proxy routing for standard Axios HTTP fetches and remote browser
+  scraper sessions (#284). Retailers now configure proxy behavior via a clean
+  tri-state selector (`System Default`, `Always Proxy`, `Direct Only`) with
+  independent `use_proxy_http` and `use_proxy_browser` backend controls, allowing
+  local homelab backends to keep Axios egress on residential IPs while routing
+  remote cloud scrapers through proxies, and allowing cloud backends to route raw
+  HTTP fetches through residential tunnels without spinning up heavy Chromium
+  sessions. Adds migration 028, unified system proxy configuration with an optional
+  browser scraper proxy override, and intelligent proxy retry/fallback in
+  the auto-learning loop before escalating to browser rendering.
+
+- Configurable SearXNG search engines in Admin -> Core System Settings. Defaults to inheriting the SearXNG instance's own `settings.yml` active engines without overriding query parameters. Administrators can optionally switch to custom engine selection with interactive tag chips, dynamic quick-add presets (`brave`, `startpage`, `duckduckgo_web`, `google`, `bing`, `qwant`, `mojeek`), and custom engine inputs (#287). Adds migration 030.
+  **This changes search behaviour on upgrade**: queries previously forced
+  `engines=google,bing,duckduckgo` regardless of the instance's own configuration,
+  which also meant no results at all from an instance where none of those three is
+  enabled. Existing installs will now see whatever their SearXNG enables until an
+  administrator sets an explicit list.
+
+- Event-aware HTML + plain-text email notifications with new template variables
+  (`{{app_url}}`, `{{title}}`, `{{headline}}`, `{{detail}}`, `{{savings}}`,
+  `{{discount_percent}}`), always including a direct link to the product page in
+  PriceStalker alongside the retailer link.
+
+- Per-user email event filters (migration `034_email_notification_filters.ts`)
+  so transient scrape failures ("Still retrying", e.g. bot checks) stay in the
+  in-app feed by default without spamming the user's inbox.
+
+- Per-user SMTP authentication and TLS settings in Notification Channels
+  (`smtp_user`, write-only `smtp_pass`, `smtp_tls_mode`, `smtp_reject_unauthorized`,
+  migration `035_email_smtp_tls_auth.ts`), plus `smtp_host`, `smtp_port`, and
+  `email_from` inputs with automatic fallback to `SMTP_FALLBACK_*` env vars
+  (including `SMTP_FALLBACK_TLS_MODE` and `SMTP_FALLBACK_REJECT_UNAUTHORIZED`).
+
+- The User-Agent dropdown in the retailer settings now offers only presets that fit the selected scrape engine, and says why the
+  others are disabled (#399). The Browser Scraper accepts Chromium presets.
+  Impersonated HTTP accepts Chrome and Firefox: it has no Safari profile, so a
+  Safari preset was sent as Chrome without saying so. A saved User-Agent that
+  does not fit is kept and shown with a warning, and custom text still works.
+
+- Application-wide mobile layout override support: the User Settings
+  Appearance layout mode (`auto`, `desktop`, `mobile`) now applies across the
+  entire application, including the Products Dashboard, Product Cards, Product
+  Detail, and Combined Item Detail.
+
+- Retail stepped sparkline for dashboard product cards. Prices are drawn as
+  discrete step-after curves scaled across the 7-day window with high/low
+  micro-bounds, interactive mouse scrubber with price/date hover pill, and
+  endpoint halo indicators.
+
+- Detailed schedule tooltip on dashboard cards showing exact next scheduled check
+  timestamp and relative time since last check, relocated to the card's
+  bottom-left for improved balance beside the sparkline.
+
+- 2px primary cadence bar replacing the bottom rainbow gradient.
+
+- **Admin -> About** tab (`GET /api/admin/about`) displaying running versions, channels, commit SHAs, and build dates for Frontend, Backend, and Scraper (with version-mismatch alerts), runtime and PostgreSQL/migration metadata, active integration flags, and a one-click sanitized **Copy Diagnostic Summary** button for bug reports.
+
+- Accurate `APP_VERSION`, `APP_CHANNEL`, `GIT_SHA`, and `BUILD_DATE` build metadata injection across CI and Dockerfiles (`backend`, `frontend`, `scraper`), so `:beta` images report `<version>-beta+<sha>` while `:stable` release tags remain `<version>`.
+
+- Model Context Protocol (MCP) server workspace (`pricestalker-mcp`) providing diagnostic and operational tools (including live URL debug extraction), 3 context resources, and a `debug-retailer` prompt over `stdio`, authenticated with scoped system API tokens and egress output scrubbing (#163, ADR 001).
+
+- Optional Cloudflare Access Service Token (`PRICESTALKER_CF_ACCESS_CLIENT_ID` / `PRICESTALKER_CF_ACCESS_CLIENT_SECRET`), custom proxy header (`PRICESTALKER_HEADERS`), and proxy-aware `302`/HTML error detection in `pricestalker-mcp` for instances behind Cloudflare Access, Authentik, or custom reverse proxies.
+
+- Documentation highlighting PriceStalker's architecture, lightweight HTTP extraction engine, on-demand browser offloading, and low-resource homelab footprint in `README.md` and user guides.
+
 ### Changed
 
 - The Scrape Inspector replaces the Scraper Workstation at `/admin/debug` (#376).
@@ -51,29 +291,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   **Troubleshoot Price** on a product. The page is now fetched exactly as pasted,
   including tracking parameters.
 
-- **Docker Swarm: set your own values before the next deploy** (#349).
-  `deploy/swarm-stack.yml` no longer contains the settings of one particular
-  server. If you deploy this file, do this before you update it:
-  - Set these eight variables: `PRICESTALKER_DOMAIN`, `ENABLE_SSO`,
-    `POSTGRES_NODE`, `POSTGRES_PASSWORD_SECRET`, `JWT_SECRET_NAME`,
-    `TRAEFIK_NETWORK`, `TRAEFIK_ENTRYPOINT` and `TRAEFIK_CERTRESOLVER`. The
-    deploy stops with the variable's name if one is missing.
-  - Use the values your running stack has now. `POSTGRES_NODE` must be the node
-    that already holds the database, and the secret names must be the existing
-    ones. Set `ENABLE_SSO=true` if you sign in through SSO.
-  - Keep setting `PRICESTALKER_TAG` if you deploy another tag than `stable`.
-  - `docker stack deploy` does not read `.env` files. `deploy/.env.example`
-    explains every variable, and the [Docker Swarm guide](docs/admin/swarm.md)
-    has the steps for the command line and Portainer.
-
-  Docker Compose installs are not affected.
-
 - **Products on pages with several options and no chosen one** (#277): a check no
   longer moves to a different option when prices change. The price is followed
-  while one option still costs what was last recorded. After that the last price
-  is kept and the product page asks you to choose an option once, with
+  while one option still costs about what was last recorded (within 5%). After
+  that the last price is kept and the product page asks you to choose an option once, with
   **Troubleshoot Price**.
   Pages with one price, and pages that only state a price range, are unaffected.
+
+- **Docker Swarm: `deploy/swarm-stack.yml` no longer contains the settings of one
+  particular server** (#349). It now needs eight variables of your own, see
+  **Upgrading** above.
+
+- Migrated the remote browser scraper from `puppeteer` + `puppeteer-extra-plugin-stealth` to `patchright-core` + `@ghostery/adblocker-playwright`, and stopped sending a spoofed system-default `User-Agent` override when no retailer-specific `user_agent` is configured so Chromium uses its native identity.
+
+- Added automatic per-session cold-origin warm-up in the browser scraper when a challenge or soft-block wall is encountered.
 
 - **Logging signal-to-noise, correlation, and Log Viewer UX:**
   - HTTP `4xx`/`5xx` logs now carry structured error context (`error`, `requestId`,
@@ -96,15 +327,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     correlation, in-place domain/product filters, clean Process Flow rendering
     without raw HTML tags, dedicated SQL display, hiding empty `View` actions,
     and fixed-layout responsive table wrapping without horizontal overflow.
+
 - Improved `PriceSelectionModal` clarity: enriched JSON-LD and Schema.org Microdata candidates with human-readable context (variant name, SKU fallback, seller, price type, and availability), updated extraction method labels (`JSON-LD (Schema.org)`, `Microdata (Schema.org)`, `Retailer Rule`, `Pattern Match`, `CSS Selector`), added `pre-order-price` to the summary banner, deduplicated price-only CSS context lines, and removed the redundant filter tab bar.
-- Migrated the remote browser scraper from `puppeteer` + `puppeteer-extra-plugin-stealth` to `patchright-core` + `@ghostery/adblocker-playwright`, defaulted `BROWSER_HEADLESS` to `false` (Xvfb), and stopped sending a spoofed system-default `User-Agent` override when no retailer-specific `user_agent` is configured so Chromium uses its native identity.
-- Added automatic per-session cold-origin warm-up in the browser scraper when a challenge or soft-block wall is encountered.
 
 ### Fixed
 
-- Saved debug pages could run the retailer's scripts on PriceStalker's own address,
-  where they could read the sign-in. Their scripts no longer run, and the pages are
-  kept apart from the app (#376).
 - A regex selector that can match nothing, such as `[0-9]*`, no longer makes a price
   check hang (#376).
 
@@ -112,11 +339,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   what to change, instead of only "Failed to add product". Administrators get a
   link to the setting, other users are told what to ask for. The message no
   longer refers to a retailer that does not exist.
+
 - A failed attempt to add a product could leave a retailer behind that changed how
   the next attempt worked. Such a retailer is now ignored while adding, unless an
   administrator has edited it (#306).
+
 - **Admin → About** shows the Browser Scraper's version when its URL ends in
   `/scrape`, as the documentation recommends (#306).
+
 - Marketplace and online-only products displaying store-level unavailability
   notices (such as `"Not available in store"`, `"Not available for pickup"`, or
   `"Unavailable for click & collect"`) alongside an active `"Add to cart"`
@@ -126,22 +356,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `schema.org/onlineonly` in generic token matching. A store notice alone never
   makes a product in stock: that takes an enabled buy button or an explicit
   in-stock status.
+
 - The buy-button check now recognizes German, French, Spanish and Italian cart
   buttons as well as `"Buy it now"`, `"Purchase now"` and `"Order now"`, and
   ignores instalment-plan links, back-order buttons, and buttons in
   recommendation or carousel sections (#261).
-
-- Backend route tests no longer fail at random with a `404` on macOS. The test
-  servers listened on all interfaces but were called on `127.0.0.1`, where macOS
-  lets another process hold the same port and answer instead. They now listen on
-  `127.0.0.1` through a shared helper.
-
-- The Playwright route suite is far less likely to time out on clicks when the
-  machine is busy (#402). A click waits for the browser to deliver animation
-  frames, and recording a screencast of every test took most of the capacity
-  that produces them. Traces no longer include it, and the suite runs one worker
-  by default. A failed test still keeps its trace, with DOM snapshots, and a
-  screenshot of the final state.
 
 - Persistent bot challenges, failed extractions, browser-scraper failures,
   non-Chromium UA mismatch warnings, and AI failures now log at appropriate
@@ -151,35 +370,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   active filter. The search text was ignored, so a purge removed more than the
   list showed.
 
-- The log scrubber redacts URL credentials that contain an `@` or have no
-  password, such as `http://apikey@proxy`. Part or all of them was logged.
-
-- Request logs no longer store sign-in codes, tokens or keys from query strings.
-  Email addresses, SMTP and ntfy usernames, Telegram chat IDs and ntfy topics are
-  redacted from the logged request body; the field names stay visible.
-
 - Retailers behind a WAF that answers plain HTTP with a bare `HTTP 406 Not
   Acceptable` are now retried through the proxy and the browser scraper (#394).
   Only `403` and `429` escalated as a bot challenge, so a `406` surfaced as
   `unknown_scrape_failure`: no proxy retry, no browser fallback, and nothing
   learned, so every later scrape repeated the same dead request.
-
-- The log scrubber now redacts every notification credential, not just the ones
-  whose field name happens to contain `password`, `token` or `secret`. It
-  matched key names by substring, so `smtp_pass`, `pushover_user_key`,
-  `apprise_config_key`, `apprise_urls`, `webhook_url`, `discord_webhook_url` and
-  `webhook_headers` were written verbatim -- six of the ten fields the API
-  already refuses to return. A test now fails if a field is added to
-  `NOTIFICATION_CREDENTIALS` and not to the scrubber.
-
-- `make dev` no longer runs the every-minute price sweep against the whole
-  catalogue (#392). A local database is frequently a restored production
-  backup, so a development session scraped every due product alongside the
-  developer's live instance -- doubling the request rate a retailer sees from
-  one IP, and burying the URL being debugged in background scrapes. `make
-  dev-env` now writes `DISABLE_PRICE_CHECK_SCHEDULER=true`, which stops only
-  the scheduled sweep: manual adds and rescans, and the other scheduled jobs,
-  are unaffected.
 
 - Products on pages without structured image data get an image again. Six
   gallery and media fallbacks in `CANONICAL_SELECTOR_ARRAYS.generic_image_selectors`
@@ -187,12 +382,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   TypeScript default, so they were dead on every install (#361, a regression
   from #263). Repaired for both the extraction and the AI evidence list, which
   has to stay at least as broad.
-
-- "Coming soon" is recognised as a pre-order again. #316 removed the phrase from
-  the generic out-of-stock list on the stated premise that the pre-order list
-  already carried it -- true of the TypeScript defaults, but it had never been
-  seeded, so the phrase matched neither list and a page whose only signal was
-  "Coming soon" resolved to unknown.
 
 - Lazy-load placeholder images are no longer stored as the product image
   (#389). Salesforce Commerce Cloud / Demandware serves `images/empty.gif`
@@ -206,8 +395,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `/d_transparent.gif/` segment and were rejected for it.
 
 - Recognised soft-block challenge pages (`"sorry, we couldn't load this page right now"`) in challenge/block detection (migration `037_seed_soft_block_challenge_phrase`) and raised the challenge body size guard from `15000` to `25000` bytes to account for adblocker `<style>` injection.
-- Stripped `header`, `footer`, and `nav` elements in `checkGenericStockPhrases` so navigation links (such as `"Pre-Order"` category links) do not falsely mark in-stock products as `pre_order`.
 
+- Stripped `header`, `footer`, and `nav` elements in `checkGenericStockPhrases` so navigation links (such as `"Pre-Order"` category links) do not falsely mark in-stock products as `pre_order`.
 
 - False-positive bot challenge detection on full-size loaded product pages that embed Imperva/Incapsula resource scripts (`_Incapsula_Resource`) or Product/Offer JSON-LD structured data (#345). Size-gating `_Incapsula_Resource` and skipping challenge waits when Product/Offer JSON-LD is already present avoids ~24s of wasted auto-resolve retries and misleading `Unresolved challenge wall returned` warnings.
 
@@ -218,43 +407,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Warnings logged with an error keep its message and stack, instead of only
   `{"name":"AxiosError"}` (#398).
-
-### Added
-
-- **Track one option of a product page** (#277). A page that sells several sizes,
-  colours or configurations can now be tracked per option, and one URL can be
-  tracked once for each option.
-  - Adding such a page asks which option you want. The one you pick is stored, so
-    a check follows it by its ID when prices change, options are reordered or
-    renamed, and reports its price and its stock rather than the page's.
-  - An option is never swapped for another. If yours is no longer listed, the
-    last price and stock are kept, the product page says so, and **Troubleshoot
-    Price** lets you choose again.
-  - Changing the option starts a new comparison: no price-drop or back-in-stock
-    alert compares two different options. The price history is kept.
-  - Admin -> Retailers has a **Variant tracking** section for shops whose options
-    are not in their Schema.org data, with **Detect Strategy** for WooCommerce,
-    Shopify and Next.js.
-  - Adds migration 041.
-
-- Documentation highlighting PriceStalker's architecture, lightweight HTTP extraction engine, on-demand browser offloading, and low-resource homelab footprint in `README.md` and user guides.
-
-- A "Stock unknown" badge on the dashboard, product pages and store lists when
-  a check read the page but could not tell whether the item is available (#391).
-  Selecting it explains why: either the page had no stock information, or it
-  stated a status PriceStalker does not recognise. Administrators also see what
-  to do about it. Stores that are paused, failing or not checked yet are not
-  marked, and a product is no longer called "Not in stock" or "Out of Stock
-  Everywhere" while a store's stock is unknown.
-
-- The User-Agent dropdown in the retailer settings and the Scraper Workstation
-  now offers only presets that fit the selected scrape engine, and says why the
-  others are disabled (#399). The Browser Scraper accepts Chromium presets.
-  Impersonated HTTP accepts Chrome and Firefox: it has no Safari profile, so a
-  Safari preset was sent as Chrome without saying so. A saved User-Agent that
-  does not fit is kept and shown with a warning, and custom text still works.
-
-### Fixed
 
 - Member and struck-through prices published as HTML microdata are classified
   instead of competing with the real price (#377). The microdata extractor
@@ -284,13 +436,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   unauthenticated page load; it now answers `200` with a disabled view, while
   the SSO flow routes still return `404`. The register page no longer requests
   it at all, since only the login screen renders anything from it.
-
-- `make dev` no longer reports local development instances to the production
-  telemetry collector (#374). The scheduler sends a boot ping 120 seconds after
-  startup and a daily ping thereafter, and nothing at runtime tells a dev
-  session apart from a real install, so every local workspace was counted as a
-  deployment. `make dev-env` now writes `DISABLE_TELEMETRY=true` into `.env`,
-  and leaves an existing value alone.
 
 - The startup exchange-rate check no longer warns on every boot because of a
   currency that no longer exists (#379). It judged freshness by the *oldest*
@@ -368,6 +513,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Email `email_to` now falls back to the user's profile email when left blank,
   and Test Email previews the real `price_drop` alert template.
+
 - Fixed `.form-group input` CSS stretching checkboxes across settings forms.
 
 - Multiple JSON-LD offers now respect primary/buybox offer precedence for stock
@@ -375,91 +521,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   marked in-stock no longer falsely mark an out-of-stock retail item as
   available, while variant listings match the tracked variant URL or preserve
   in-stock availability across available product options.
-
-### Added
-
-- Optional price source per retailer (#352): Admin -> Retailers -> Page
-  acquisition can ask a price API alongside the page, Asin for Amazon stores,
-  through a small `PriceSourceProvider` registry. Off by default and inert
-  without an API key. The answer is one weighted `price-source` candidate in
-  consensus (2.0, below a retailer's own rules) and never bypasses the
-  out-of-stock guardrails. When the page cannot be read it is used alone: the
-  price is recorded without alerts, the failed page is still counted, and the
-  known stock status is kept. A page price is only ever compared with another
-  page price. Tests, the Scrape Inspector and `debug_extract` spend no credits. Keys are instance-wide and write-only, and
-  `GET /api/admin/price-sources` reports `has_api_key` and the last failed call.
-  Adds migration 040 (`retailer_configs.price_source`).
-
-- Configurable `generic_fulfillment_negation_phrases` system setting under
-  Admin -> Extraction Rules -> Status phrases, plus `'Online Only'` and
-  `'Marketplace'` badges on product cards, item store cards, and product detail
-  pages when marketplace seller or online-only fulfillment signals are detected
-  (#261). Adds migration 042.
-
-- Browser-impersonating HTTP transport (`impit`) as an automatic middle tier in Phase 1 acquisition between standard Axios and the remote Chromium browser scraper (#363). Standard HTTP requests that hit a TLS/HTTP2 fingerprint block or HTTP 403/406/429 automatically retry via `impit` (and `impit` + HTTP proxy if configured) before escalating to Chromium, persisting `use_impersonated_http` on `retailer_configs` (migration 039) and exposing a 3-tier **Scrape Engine** selector (`Standard HTTP (Auto)`, `Impersonated HTTP (Impit)`, `Browser Scraper (Chromium)`) in Admin -> Retailers and Debug Workstation. A retailer that later starts refusing `impit` falls back to standard HTTP on each scrape. For a retailer without a config, an `impit` page with no structured price still goes on to the browser scraper, so shops that need JavaScript are not mistaken for a success.
-- Scraper-wide headful Chromium under Xvfb, controlled via `BROWSER_HEADLESS` (`SCRAPER_BROWSER_HEADLESS` in Compose/Swarm; defaults to `true`, set to `false` to run genuine headful Chromium against an internal `Xvfb` virtual display to bypass headless-detecting bot walls) (#313).
-
-- Kasada bot-challenge detection (`Kasada Challenge`) in backend challenge classification and browser scraper interstitial recognition, size-gated so passive Kasada SDK scripts on loaded product pages do not false-positive.
-
-- **Admin -> About** tab (`GET /api/admin/about`) displaying running versions, channels, commit SHAs, and build dates for Frontend, Backend, and Scraper (with version-mismatch alerts), runtime and PostgreSQL/migration metadata, active integration flags, and a one-click sanitized **Copy Diagnostic Summary** button for bug reports.
-- Accurate `APP_VERSION`, `APP_CHANNEL`, `GIT_SHA`, and `BUILD_DATE` build metadata injection across CI and Dockerfiles (`backend`, `frontend`, `scraper`), so `:beta` images report `<version>-beta+<sha>` while `:stable` release tags remain `<version>`.
-
-- Website-down and scheduled-maintenance detection (`site_maintenance`) across HTML acquisition and orchestration:
-  - Detects HTTP 200 maintenance and outage splash pages (with product-evidence and page-size guards so live product pages and out-of-stock notices are unaffected), maintenance redirects (`/maintenance`, `/site-maintenance`, `/under-maintenance`, `/downtime`, `/service-unavailable`), and HTTP 502/503/504/520–526 server outage responses (preserving bot-challenge precedence on 503 WAF walls).
-  - Classifies `site_maintenance` as a **transient** unavailable reason so scheduled refreshes count the failure without overwriting product stock status, triggering AI auto-mapping, or pausing monitoring, and product discovery surfaces an actionable maintenance message.
-
-- Event-aware HTML + plain-text email notifications with new template variables
-  (`{{app_url}}`, `{{title}}`, `{{headline}}`, `{{detail}}`, `{{savings}}`,
-  `{{discount_percent}}`), always including a direct link to the product page in
-  PriceStalker alongside the retailer link.
-- Per-user email event filters (migration `034_email_notification_filters.ts`)
-  so transient scrape failures ("Still retrying", e.g. bot checks) stay in the
-  in-app feed by default without spamming the user's inbox.
-- Per-user SMTP authentication and TLS settings in Notification Channels
-  (`smtp_user`, write-only `smtp_pass`, `smtp_tls_mode`, `smtp_reject_unauthorized`,
-  migration `035_email_smtp_tls_auth.ts`), plus `smtp_host`, `smtp_port`, and
-  `email_from` inputs with automatic fallback to `SMTP_FALLBACK_*` env vars
-  (including `SMTP_FALLBACK_TLS_MODE` and `SMTP_FALLBACK_REJECT_UNAUTHORIZED`).
-
-- Model Context Protocol (MCP) server workspace (`pricestalker-mcp`) providing diagnostic and operational tools (including live URL debug extraction), 3 context resources, and a `debug-retailer` prompt over `stdio`, authenticated with scoped system API tokens and egress output scrubbing (#163, ADR 001).
-- Optional Cloudflare Access Service Token (`PRICESTALKER_CF_ACCESS_CLIENT_ID` / `PRICESTALKER_CF_ACCESS_CLIENT_SECRET`), custom proxy header (`PRICESTALKER_HEADERS`), and proxy-aware `302`/HTML error detection in `pricestalker-mcp` for instances behind Cloudflare Access, Authentik, or custom reverse proxies.
-
-- Configurable SearXNG search engines in Admin -> Core System Settings. Defaults to inheriting the SearXNG instance's own `settings.yml` active engines without overriding query parameters. Administrators can optionally switch to custom engine selection with interactive tag chips, dynamic quick-add presets (`brave`, `startpage`, `duckduckgo_web`, `google`, `bing`, `qwant`, `mojeek`), and custom engine inputs (#287). Adds migration 030.
-  **This changes search behaviour on upgrade**: queries previously forced
-  `engines=google,bing,duckduckgo` regardless of the instance's own configuration,
-  which also meant no results at all from an instance where none of those three is
-  enabled. Existing installs will now see whatever their SearXNG enables until an
-  administrator sets an explicit list.
-
-- Configurable, data-driven URL canonicalization rules for retailers under
-  Admin -> Extraction Rules (#289, generalizing #282). Normalizes product URLs
-  to canonical formats (rewriting Amazon ASINs, eBay item IDs, AliExpress item
-  IDs, and Shopify collection hierarchies) and strips non-essential path slugs
-  and tracking parameters while preserving product variation parameters like `th=1`.
-  Includes migration 029 with default rules, backend path rewrite execution,
-  and an interactive URL testing playground in the Admin interface.
-
-- Decoupled proxy routing for standard Axios HTTP fetches and remote browser
-  scraper sessions (#284). Retailers now configure proxy behavior via a clean
-  tri-state selector (`System Default`, `Always Proxy`, `Direct Only`) with
-  independent `use_proxy_http` and `use_proxy_browser` backend controls, allowing
-  local homelab backends to keep Axios egress on residential IPs while routing
-  remote cloud scrapers through proxies, and allowing cloud backends to route raw
-  HTTP fetches through residential tunnels without spinning up heavy Chromium
-  sessions. Adds migration 028, unified system proxy configuration with an optional
-  browser scraper proxy override, and intelligent proxy retry/fallback in
-  the auto-learning loop before escalating to browser rendering.
-
-### Fixed
-
-- CI now runs the backend suite against a real Postgres 16 and applies every
-  migration to a fresh database on each pull request. Some invariants are
-  invisible without one: the retailer upsert numbers its query parameters by
-  hand, so two branches that each append a field to the next free slot collide
-  silently -- the query is a template string and the bindings are a positional
-  array, so the typecheck passes and every unit test mocks the repository. That
-  collision reached a merge once already. The integration tests still skip
-  cleanly for anyone running the suite without a database.
 
 - **Reset to Defaults** now restores the two AI selector lists
   (`generic_ai_price_selectors`, `generic_ai_image_selectors`) as well (#264).
@@ -469,12 +530,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   reachable from the **all** scope, because the defaults dictionary is derived
   automatically while the scopes are hand-written -- so the next list added
   would have gone the same way.
-
-- The notification provider test suite no longer fails roughly one run in a
-  thousand. The check that an unavailable alert does not report a bogus `404`
-  matched the substring anywhere on the wire, and Discord's payload embeds an
-  ISO timestamp -- so a clock landing on `.404Z` failed it. The assertion is
-  now word-bounded, which still catches a real `404` in the rendered reason.
 
 - A heuristic (non-AI) re-map no longer deletes the parts of a retailer's
   configuration it did not rediscover (#318). `retailer_configs` updates are
@@ -486,6 +541,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   currency hint and its **Prefer JSON-LD image** choice, the last of which was
   pinned to off against the global default. The AI path has always omitted what
   it has no values for; this one now does too.
+
 - A heuristic re-map no longer stores the global default price selectors as a
   retailer's own rules (#318). Extraction runs a retailer's price selectors *or*
   the global list, never both, so doing that switched the global pass off and
@@ -520,6 +576,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   there is a standard price rule that outranks the global defaults, so the next
   scrape of that retailer read the pre-order price as the product's normal price,
   for every product on the domain.
+
 - The out-of-stock price guardrail now judges the price that actually won
   arbitration rather than the consensus group that lost it (#308). When consensus
   failed and AI or the anchor price chose a candidate, the corroboration test
@@ -529,49 +586,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   inheriting a single-source group. Arbitration runs precisely when consensus
   failed, which is when the test matters most.
 
-### Added
-
-- Combined Product View (`/items/$itemId`): dedicated canonical product page
-  showing side-by-side price aggregates, dashboard-styled store listing cards
-  with per-store sparklines and status badges, a multi-store price history
-  comparison chart with store toggling, a synchronized multi-store stock
-  availability swimlane timeline, a live store stock comparison matrix, and
-  item-level alert settings.
-- Direct "Track New Store" and "Link Existing Store" actions on the Combined
-  Product View to attach multiple retailer URLs to a canonical product.
-- Navigation from the dashboard's "By product" view directly to the Combined
-  Product View, preserving view state when returning to the dashboard, and
-  cross-links from single-store listing pages.
-- Bi-directional category/tag synchronization between parent items and child
-  product listings on merge, attach, and product update.
-- Application-wide mobile layout override support: the User Settings
-  Appearance layout mode (`auto`, `desktop`, `mobile`) now applies across the
-  entire application, including the Products Dashboard, Product Cards, Product
-  Detail, and Combined Item Detail.
-- Retail stepped sparkline for dashboard product cards. Prices are drawn as
-  discrete step-after curves scaled across the 7-day window with high/low
-  micro-bounds, interactive mouse scrubber with price/date hover pill, and
-  endpoint halo indicators.
-- Detailed schedule tooltip on dashboard cards showing exact next scheduled check
-  timestamp and relative time since last check, relocated to the card's
-  bottom-left for improved balance beside the sparkline.
-- 2px primary cadence bar replacing the bottom rainbow gradient.
-
-### Fixed
-
 - Best price calculation across stores now prioritizes in-stock and purchasable
   listings over cheaper out-of-stock stores, avoiding misleading lowest price badges
   and phantom savings callouts. Grouped dashboard cards now qualify comparisons as
   "best of X in stock" when stores are unavailable, list out-of-stock stores with
   muted "(OOS)" indicators at the bottom, and separate stock status with a middle dot.
+
 - Modal overlay solid background styling in Combined Product View modals to
   prevent transparent backdrop bleed-through.
+
 - Item detail overview mobile hierarchy: promoted product title and full-width
   action buttons to the top on mobile viewports for immediate context.
+
 - Dashboard sparkline query now joins a `prior_anchor` CTE to fetch the most
   recent price recorded prior to the 7-day window. Products whose price changed
   during the week previously showed a flat single-point line and missing trend
   badge because their prior baseline was outside the 7-day boundary.
+
 - Unchanged/steady products in the 7-day window now accurately calculate 0%
   change rather than `null` and render a subtle dotted baseline.
 
@@ -597,6 +628,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
   Migration 032 applies the two settings changes to existing installs,
   preserving any phrases or selectors an admin has added.
+
 - ntfy username and password authentication can now be configured from the
   notification settings (#317). The provider has supported both modes since
   2.2.0 -- a username plus password sends Basic, a password alone sends Bearer
@@ -607,6 +639,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   explain why. The field is now labelled "Access Token or Password" and sits
   beside a new optional username. The username is ordinary data rather than a
   withheld secret, so it is shown as stored.
+
 - Indian lakh and crore grouped prices are no longer read as a thousandth of
   their value (#323). The price patterns assumed every grouping separator is
   followed by exactly three digits, so `1,29,999` was captured as `1,29` and
@@ -616,6 +649,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   1.29, 29999, 30 or 34.57 depending on whether a symbol, a currency code or
   trailing copy followed it. Western, Swiss and French grouping are unaffected,
   verified by differential over 5,936 inputs.
+
 - A product marked "coming soon" is no longer reported out of stock for a
   retailer that has narrowed its own pre-order phrases (#316). The phrase sat in
   both the pre-order and out-of-stock lists; because the two fall back to the
@@ -626,6 +660,53 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   not an absence of stock, and now appears only in the pre-order list.
   Migration 033 removes it from existing installs, matching the exact phrase so
   a longer admin-written one that merely contains it is kept.
+
+- "Coming soon" is recognised as a pre-order on every install. The phrase had
+  never been added to the stored pre-order list, so a page whose only signal was
+  "Coming soon" resolved to unknown.
+
+- Backend route tests no longer fail at random with a `404` on macOS. The test
+  servers listened on all interfaces but were called on `127.0.0.1`, where macOS
+  lets another process hold the same port and answer instead. They now listen on
+  `127.0.0.1` through a shared helper.
+
+- The Playwright route suite is far less likely to time out on clicks when the
+  machine is busy (#402). A click waits for the browser to deliver animation
+  frames, and recording a screencast of every test took most of the capacity
+  that produces them. Traces no longer include it, and the suite runs one worker
+  by default. A failed test still keeps its trace, with DOM snapshots, and a
+  screenshot of the final state.
+
+- `make dev` no longer runs the every-minute price sweep against the whole
+  catalogue (#392). A local database is frequently a restored production
+  backup, so a development session scraped every due product alongside the
+  developer's live instance -- doubling the request rate a retailer sees from
+  one IP, and burying the URL being debugged in background scrapes. `make
+  dev-env` now writes `DISABLE_PRICE_CHECK_SCHEDULER=true`, which stops only
+  the scheduled sweep: manual adds and rescans, and the other scheduled jobs,
+  are unaffected.
+
+- `make dev` no longer reports local development instances to the production
+  telemetry collector (#374). The scheduler sends a boot ping 120 seconds after
+  startup and a daily ping thereafter, and nothing at runtime tells a dev
+  session apart from a real install, so every local workspace was counted as a
+  deployment. `make dev-env` now writes `DISABLE_TELEMETRY=true` into `.env`,
+  and leaves an existing value alone.
+
+- CI now runs the backend suite against a real Postgres 16 and applies every
+  migration to a fresh database on each pull request. Some invariants are
+  invisible without one: the retailer upsert numbers its query parameters by
+  hand, so two branches that each append a field to the next free slot collide
+  silently -- the query is a template string and the bindings are a positional
+  array, so the typecheck passes and every unit test mocks the repository. That
+  collision reached a merge once already. The integration tests still skip
+  cleanly for anyone running the suite without a database.
+
+- The notification provider test suite no longer fails roughly one run in a
+  thousand. The check that an unavailable alert does not report a bogus `404`
+  matched the substring anywhere on the wire, and Discord's payload embeds an
+  ISO timestamp -- so a clock landing on `.404Z` failed it. The assertion is
+  now word-bounded, which still catches a real `404` in the rendered reason.
 
 ## [2.2.0] - 2026-11-30
 

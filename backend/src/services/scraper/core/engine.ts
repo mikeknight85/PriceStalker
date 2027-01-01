@@ -1,8 +1,10 @@
-import { CheerioAPI } from 'cheerio';
+import { load, type CheerioAPI } from 'cheerio';
 import { DOMParser } from '@xmldom/xmldom';
 import * as xpath from 'xpath';
 import { parseSelector, ParsedSelector } from './selectors';
 import { extractByRegex } from '../extractors/price-extraction';
+import { isFormerPrice } from '../extractors/former-price';
+import { readCurrentPriceText, readPriceText } from '../extractors/price-text';
 
 export interface EvaluationResult {
   value: string | null;
@@ -118,13 +120,30 @@ function denoisedHtmlFor($: CheerioAPI, fallback: string): string {
   }
 }
 
+export interface EvaluateOptions {
+  /** The values are prices: read the text so that the decimal point survives. */
+  asPrice?: boolean;
+  /** With `asPrice`: leave out former prices, as marked in the page, and bare discounts. CSS selectors only. */
+  skipFormer?: boolean;
+}
+
+/** `readPriceText` for an XPath result, which is not a Cheerio node. */
+function readXpathPriceText(node: { nodeType?: number; toString(): string }): string | null {
+  const ELEMENT_NODE = 1;
+  if (node.nodeType !== ELEMENT_NODE) return null;
+  const $node = load(node.toString(), { xml: true }, false);
+  const root = $node.root().children().get(0);
+  return root ? readPriceText($node, root) : null;
+}
+
 /**
  * Evaluates a selector against a DOM ($) or raw HTML.
  */
 export function evaluateSelector(
   $: CheerioAPI,
   html: string,
-  selector: string | ParsedSelector
+  selector: string | ParsedSelector,
+  options: EvaluateOptions = {}
 ): EvaluationResult[] {
   const parsed = typeof selector === 'string' ? parseSelector(selector) : selector;
   const results: EvaluationResult[] = [];
@@ -165,6 +184,9 @@ export function evaluateSelector(
           if (val !== null) {
             const modified = applyModifier({ value: val.trim() }, parsed);
             if (modified) {
+              if (options.asPrice && parsed.method === 'text') {
+                modified.value = readXpathPriceText(node as unknown as Node) ?? modified.value;
+              }
               results.push(modified);
             }
           }
@@ -180,6 +202,7 @@ export function evaluateSelector(
   const matched = $(parsed.realSelector);
   const hasMultipleMatches = matched.length > 1 && matched.length <= 60;
   matched.each((_, el) => {
+    if (options.skipFormer && isFormerPrice($, el)) return;
     let val: string | null = null;
     if (parsed.method === 'attr' && parsed.attribute) {
       val = $(el).attr(parsed.attribute) || null;
@@ -199,6 +222,10 @@ export function evaluateSelector(
           if (domContext) {
             modified.domContext = domContext;
           }
+        }
+        // Last, so modifiers and labels still compare the text as the page has it.
+        if (options.asPrice && parsed.method === 'text') {
+          modified.value = options.skipFormer ? readCurrentPriceText($, el) : readPriceText($, el);
         }
         results.push(modified);
       }

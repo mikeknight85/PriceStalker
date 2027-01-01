@@ -33,6 +33,8 @@ By default, any rule you input is treated as a CSS selector. Cheerio parses the 
   * A CSS rule returns the element's **inner** HTML; an XPath rule returns the
     node's outer HTML. That difference is in `evaluateSelector`
     (`backend/src/services/scraper/core/engine.ts`), not a typo here.
+* **Prices**: The decimal point is put back where a shop only shows it through styling: `<span>20</span><span class="cents">95</span>` is read as 20.95, and a price in an attribute such as `content` is used if the text shows the same digits. A plain `2095` stays 2095. An explicit `::attr(...)` or regex is always taken as written.
+* **Former prices**: The built-in default price selectors leave out prices that the page marks as former, by a class such as `old-price`, `<s>`, `<del>` or a line through the text, and bare discounts such as `-60%`. If that leaves nothing, they are used after all. A selector you write yourself always reads what it matches.
 
 ### XPath
 When CSS is not flexible enough (e.g. you need to select elements based on sibling positioning or text contents), you can use XPath queries.

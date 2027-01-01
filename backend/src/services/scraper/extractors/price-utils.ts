@@ -14,13 +14,15 @@ export function evaluatePriceSelectors(
   localeHint?: string,
   limit: number = 0,
   requirePositive: boolean = false,
-  html?: string
+  html?: string,
+  /** Selectors whose matches are left out if the markup marks them as a former price. */
+  skipsFormer: (selector: string) => boolean = () => false
 ): PriceCandidate[] {
   const candidates: PriceCandidate[] = [];
   
   for (const selector of selectors) {
     try {
-      const results = evaluateSelector($, html || '', selector);
+      const results = evaluateSelector($, html || '', selector, { asPrice: true, skipFormer: skipsFormer(selector) });
       const selectorCandidates: Array<{ candidate: PriceCandidate; domContext?: string }> = [];
 
       for (const res of results) {
