@@ -45,6 +45,8 @@ export const ItemOverviewSidebar: React.FC<ItemOverviewSidebarProps> = ({
     try {
       await onSaveImage(imageUrlInput.trim() || null);
       setIsEditingImage(false);
+    } catch {
+      // Error toast is handled by ItemDetailContext; keep the editor open.
     } finally {
       setIsSavingImage(false);
     }
@@ -74,6 +76,8 @@ export const ItemOverviewSidebar: React.FC<ItemOverviewSidebarProps> = ({
       await onSaveTags(finalTags);
       setTagInput('');
       setIsEditingTags(false);
+    } catch {
+      // Error toast is handled by ItemDetailContext; keep the editor open.
     } finally {
       setIsSavingTags(false);
     }

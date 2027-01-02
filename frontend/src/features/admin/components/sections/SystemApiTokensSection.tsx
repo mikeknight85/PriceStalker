@@ -2,6 +2,7 @@ import { useState, type CSSProperties } from 'react';
 import { AdminSystemService } from '../../services/AdminSystemService';
 import { SystemApiToken, TokenScopeOption } from '../../../../types/api';
 import { useToast } from '../../../../context/ToastContext';
+import { apiErrorMessage } from '../../../../api/error';
 import ConfirmationModal from '../../../../components/ConfirmationModal';
 import Icon from '../../../../components/Icon';
 import { useAuth } from '../../../auth';
@@ -127,7 +128,7 @@ export default function SystemApiTokensSection() {
       showToast('System API token created successfully', 'success');
       fetchTokens();
     } catch (err) {
-      showToast('Failed to create system API token', 'error');
+      showToast('Failed to create system API token', 'error', apiErrorMessage(err));
     } finally {
       setIsLoading(false);
     }
@@ -138,8 +139,8 @@ export default function SystemApiTokensSection() {
       await AdminSystemService.deleteSystemApiToken(id);
       showToast('System API token deleted', 'success');
       fetchTokens();
-    } catch {
-      showToast('Failed to delete system API token', 'error');
+    } catch (err) {
+      showToast('Failed to delete system API token', 'error', apiErrorMessage(err));
     }
   };
 

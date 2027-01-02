@@ -3,6 +3,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { ProfileService } from '../services/ProfileService';
 import { UserProfile, GlobalCurrency } from '../../../types/api';
 import { useToast } from '../../../context/ToastContext';
+import { apiErrorMessage } from '../../../api/error';
 import { useAuth } from '../../auth';
 import SearchableSelect from '../../../components/SearchableSelect';
 import LoadingSpinner from '../../../components/LoadingSpinner';
@@ -43,8 +44,8 @@ export default function RegionalSection() {
       });
       updateUser({ name: res.name, currency: res.currency, locale: res.locale });
       showToast('Regional settings updated', 'success');
-    } catch {
-      showToast('Failed to update regional settings', 'error');
+    } catch (err) {
+      showToast('Failed to update regional settings', 'error', apiErrorMessage(err));
     }
   };
 

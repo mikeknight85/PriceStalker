@@ -55,6 +55,18 @@ describe('useAsyncAction', () => {
     });
 
     expect(result).toBeUndefined();
-    expect(mockShowToast).toHaveBeenCalledWith('Failed to refresh price', 'error');
+    expect(mockShowToast).toHaveBeenCalledWith('Failed to refresh price', 'error', 'Network error');
+  });
+
+  it('keeps onErrorMessage short and puts error details in details', async () => {
+    mockShowToast.mockClear();
+    const { execute } = useAsyncAction();
+    const action = vi.fn().mockRejectedValue(new Error('Upstream 502'));
+
+    await execute(action, {
+      onErrorMessage: 'Live test failed',
+    });
+
+    expect(mockShowToast).toHaveBeenCalledWith('Live test failed', 'error', 'Upstream 502');
   });
 });

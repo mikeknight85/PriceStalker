@@ -20,6 +20,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   page price. Tests, the Scrape Inspector and `debug_extract` spend no credits. Keys are instance-wide and write-only, and
   `GET /api/admin/price-sources` reports `has_api_key` and the last failed call.
   Adds migration 040 (`retailer_configs.price_source`).
+- Toast notifications now pause their auto-dismiss timer when the browser tab is hidden or hovered, keep error toasts around longer (with an inline `Details` toggle for error messages and payloads), and truncate long product names.
+- Removed the session activity log from the notification bell drawer and `/notifications` so both focus on persisted Alerts and Alert History.
+
+### Fixed
+
+- Fixed missing `'error'` toast types in password and user creation handlers, surfaced API error details across settings/admin/product actions, passed product names when deleting from the dashboard, reported partial failures when refreshing all stores on an item, and aligned Alert History styling with the rest of the app.
 
 ## [2.3.0-beta.2] - 2026-12-31
 
