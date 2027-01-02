@@ -270,7 +270,7 @@ function ToastContainer({ toasts, onRemove }: ToastContainerProps) {
       <style>{`
         .toast-container {
           position: fixed;
-          bottom: 1.5rem;
+          top: 1.25rem;
           left: 50%;
           transform: translateX(-50%);
           display: flex;
@@ -330,7 +330,7 @@ function ToastContainer({ toasts, onRemove }: ToastContainerProps) {
 
         @keyframes toast-slide-in {
           from {
-            transform: translateY(100%);
+            transform: translateY(-100%);
             opacity: 0;
           }
           to {
@@ -466,7 +466,7 @@ function ToastContainer({ toasts, onRemove }: ToastContainerProps) {
           .toast-container {
             left: 1rem;
             right: 1rem;
-            bottom: 1rem;
+            top: 1rem;
             transform: none;
             align-items: stretch;
           }
