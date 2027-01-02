@@ -13,9 +13,7 @@ export default function App() {
       <ThemeProvider>
         <LayoutProvider>
           <AuthProvider>
-            <ToastProvider>
-              <AppRouter />
-            </ToastProvider>
+            <AppRouter />
           </AuthProvider>
         </LayoutProvider>
       </ThemeProvider>
@@ -25,5 +23,9 @@ export default function App() {
 
 function AppRouter() {
   const auth = useAuth();
-  return <RouterProvider router={router} context={{ auth, queryClient }} />;
+  return (
+    <ToastProvider resetKey={auth.user?.id ?? null}>
+      <RouterProvider router={router} context={{ auth, queryClient }} />
+    </ToastProvider>
+  );
 }

@@ -1,9 +1,19 @@
 import { createContext, useContext, useState, useCallback, ReactNode, useRef, useEffect } from 'react';
 
 const AUTO_DISMISS_MS = 6000;
+const ERROR_AUTO_DISMISS_MS = 12000;
 const TIMER_TICK_MS = 100;
 const MAX_VISIBLE_TOASTS = 3;
 const MAX_QUEUED_TOASTS = 10;
+
+export function selectVisibleToasts<T>(toasts: T[], maxVisible = MAX_VISIBLE_TOASTS): T[] {
+  return toasts.slice(-maxVisible);
+}
+
+function hasOpenDialog(): boolean {
+  if (typeof document === 'undefined') return false;
+  return Boolean(document.querySelector('[role="dialog"], [aria-modal="true"], .modal-overlay'));
+}
 
 interface ToastAction {
   label: string;
@@ -57,12 +67,22 @@ export function truncateToastLabel(text: string, maxLength = 40): string {
 
 interface ToastProviderProps {
   children: ReactNode;
+  resetKey?: string | number | null;
 }
 
-export function ToastProvider({ children }: ToastProviderProps) {
+export function ToastProvider({ children, resetKey }: ToastProviderProps) {
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [isDrawerOpen, setDrawerOpen] = useState(false);
   const nextIdRef = useRef(0);
+  const prevResetKeyRef = useRef(resetKey);
+
+  useEffect(() => {
+    if (prevResetKeyRef.current !== resetKey) {
+      prevResetKeyRef.current = resetKey;
+      setToasts([]);
+      setDrawerOpen(false);
+    }
+  }, [resetKey]);
 
   const showToast = useCallback((message: string, type: 'success' | 'error' | 'info' = 'success', details?: unknown, action?: ToastAction) => {
     nextIdRef.current += 1;
@@ -85,12 +105,15 @@ export function ToastProvider({ children }: ToastProviderProps) {
     setToasts((prev) => prev.filter((toast) => toast.id !== id));
   }, []);
 
-  const visibleToasts = toasts.slice(0, MAX_VISIBLE_TOASTS);
+  const visibleToasts = selectVisibleToasts(toasts, MAX_VISIBLE_TOASTS);
 
   useEffect(() => {
     if (visibleToasts.length === 0 || isDrawerOpen || typeof window === 'undefined') return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        if (e.defaultPrevented || hasOpenDialog()) {
+          return;
+        }
         const newestVisible = visibleToasts[visibleToasts.length - 1];
         if (newestVisible) {
           removeToast(newestVisible.id);
@@ -123,9 +146,9 @@ function ToastItem({ toast, onRemove }: ToastItemProps) {
   const [isWindowFocused, setIsWindowFocused] = useState(() =>
     typeof document === 'undefined' ? true : document.hasFocus()
   );
-  const [remainingMs, setRemainingMs] = useState(AUTO_DISMISS_MS);
+  const dismissMs = toast.type === 'error' ? ERROR_AUTO_DISMISS_MS : AUTO_DISMISS_MS;
+  const [remainingMs, setRemainingMs] = useState(dismissMs);
 
-  const isSticky = toast.type === 'error';
   const formattedDetails = formatToastDetails(toast.details);
 
   useEffect(() => {
@@ -146,24 +169,24 @@ function ToastItem({ toast, onRemove }: ToastItemProps) {
   }, []);
 
   useEffect(() => {
-    if (!isSticky && remainingMs <= 0) {
+    if (remainingMs <= 0) {
       onRemove(toast.id);
     }
-  }, [isSticky, remainingMs, onRemove, toast.id]);
+  }, [remainingMs, onRemove, toast.id]);
 
   // Pause auto-dismiss while the tab is hidden, window is unfocused, hovered, or
   // expanded so backgrounded scrapes aren't missed before returning.
   useEffect(() => {
-    if (isSticky || isHovered || isExpanded || !isTabVisible || !isWindowFocused || remainingMs <= 0) {
+    if (isHovered || isExpanded || !isTabVisible || !isWindowFocused || remainingMs <= 0) {
       return;
     }
     const interval = setInterval(() => {
       setRemainingMs((prev) => Math.max(0, prev - TIMER_TICK_MS));
     }, TIMER_TICK_MS);
     return () => clearInterval(interval);
-  }, [isSticky, isHovered, isExpanded, isTabVisible, isWindowFocused, remainingMs]);
+  }, [isHovered, isExpanded, isTabVisible, isWindowFocused, remainingMs]);
 
-  const progressPercent = Math.max(0, Math.min(100, (remainingMs / AUTO_DISMISS_MS) * 100));
+  const progressPercent = Math.max(0, Math.min(100, (remainingMs / dismissMs) * 100));
 
   return (
     <div
@@ -226,12 +249,10 @@ function ToastItem({ toast, onRemove }: ToastItemProps) {
       {isExpanded && formattedDetails && (
         <pre className="toast-details">{formattedDetails}</pre>
       )}
-      {!isSticky && (
-        <div
-          className="toast-progress"
-          style={{ width: `${progressPercent}%` }}
-        />
-      )}
+      <div
+        className="toast-progress"
+        style={{ width: `${progressPercent}%` }}
+      />
     </div>
   );
 }
@@ -250,9 +271,11 @@ function ToastContainer({ toasts, onRemove }: ToastContainerProps) {
         .toast-container {
           position: fixed;
           bottom: 1.5rem;
-          right: 1.5rem;
+          left: 50%;
+          transform: translateX(-50%);
           display: flex;
           flex-direction: column;
+          align-items: center;
           gap: 0.75rem;
           z-index: 9999;
           pointer-events: none;
@@ -307,11 +330,11 @@ function ToastContainer({ toasts, onRemove }: ToastContainerProps) {
 
         @keyframes toast-slide-in {
           from {
-            transform: translateX(100%);
+            transform: translateY(100%);
             opacity: 0;
           }
           to {
-            transform: translateX(0);
+            transform: translateY(0);
             opacity: 1;
           }
         }
@@ -397,6 +420,10 @@ function ToastContainer({ toasts, onRemove }: ToastContainerProps) {
           background: var(--primary);
         }
 
+        .toast-error .toast-progress {
+          background: var(--danger);
+        }
+
         .toast-action-btn {
           background: var(--primary);
           color: white;
@@ -440,6 +467,8 @@ function ToastContainer({ toasts, onRemove }: ToastContainerProps) {
             left: 1rem;
             right: 1rem;
             bottom: 1rem;
+            transform: none;
+            align-items: stretch;
           }
 
           .toast {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatToastDetails, truncateToastLabel } from './ToastContext';
+import { formatToastDetails, selectVisibleToasts, truncateToastLabel } from './ToastContext';
 
 describe('formatToastDetails', () => {
   it('returns null for empty values', () => {
@@ -29,5 +29,22 @@ describe('truncateToastLabel', () => {
     const result = truncateToastLabel(long, 40);
     expect(result).toHaveLength(40);
     expect(result.endsWith('...')).toBe(true);
+  });
+});
+
+describe('selectVisibleToasts', () => {
+  it('returns the newest toasts when more than maxVisible exist', () => {
+    const toasts = [
+      { id: 1, type: 'error' },
+      { id: 2, type: 'error' },
+      { id: 3, type: 'error' },
+      { id: 4, type: 'success' },
+    ];
+    expect(selectVisibleToasts(toasts, 3).map((t) => t.id)).toEqual([2, 3, 4]);
+  });
+
+  it('returns all toasts when count is within maxVisible', () => {
+    const toasts = [{ id: 1 }, { id: 2 }];
+    expect(selectVisibleToasts(toasts, 3).map((t) => t.id)).toEqual([1, 2]);
   });
 });
